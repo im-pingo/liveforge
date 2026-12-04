@@ -1396,7 +1396,9 @@ func withConsoleBrowserRole(t *testing.T, role string, run func(context.Context)
 		}
 		t.Fatalf("open management console: %v", err)
 	}
-	if err := chromedp.Run(browserCtx, chromedp.Evaluate(`stopActiveViewPolling()`, nil)); err != nil {
+	if err := chromedp.Run(browserCtx,
+		chromedp.Evaluate(`stopActiveViewPolling()`, nil),
+		consoleAwait(`managementRoleBootstrapPromise`, nil)); err != nil {
 		t.Fatalf("stop console polling: %v", err)
 	}
 	run(browserCtx)

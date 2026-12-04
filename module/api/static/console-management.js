@@ -531,13 +531,16 @@ function refreshSecurity(signal) {
   });
 }
 
+var managementRoleBootstrapPromise = null;
+
 function bootstrapManagementRole() {
-  apiFetch("/api/v1/security/status")
+  managementRoleBootstrapPromise = apiFetch("/api/v1/security/status")
     .then(function(status) {
       managementRole = (status && status.console_role) || "viewer";
       applyManagementPermissions();
     })
     .catch(function() { applyManagementPermissions(); });
+  return managementRoleBootstrapPromise;
 }
 
 var activeViewRefreshers = {

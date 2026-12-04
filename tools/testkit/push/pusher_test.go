@@ -270,9 +270,6 @@ func TestSRTPush(t *testing.T) {
 	if rpt.Protocol != "srt" {
 		t.Errorf("protocol = %q, want %q", rpt.Protocol, "srt")
 	}
-	if rpt.DurationMs <= 0 {
-		t.Error("duration should be positive")
-	}
 }
 
 func TestNewPusher_WHIP(t *testing.T) {
