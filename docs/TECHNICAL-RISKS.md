@@ -1,5 +1,15 @@
 # Technical Risks, Performance Bottlenecks, and Issue Log
 
+## 2026-11-06 RTSP Relay and Verification Corrections
+
+- Cluster RTSP forward previously sent fixed RTP payload types that could conflict with ANNOUNCE SDP, and ignored packetizer and marshal failures. It now uses each declared track's payload type and clock and terminates on invalid RTP output.
+- Cluster RTSP origin pull previously wrote individual depacketizer results with zero timestamps and could lose a sequence header when one RTP packet contained both configuration and media. It now assembles video access units by marker, emits all codec frames, initializes H.264/AAC headers from SDP, and converts timestamps independently from each track's first valid media packet. A local RTSP peer test checks both startup headers and incoming media.
+- RTSP publisher receiver reports previously identified source SSRC zero and used a non-wrapping sequence maximum across tracks. They now report the observed source SSRC and extended sequence number for the selected TCP track. Loss fraction, jitter, and RTCP sender-report timing are still not calculated.
+- The SRT testkit push test no longer requires a positive millisecond duration for an upload that may finish in less than one millisecond; frame and byte delivery checks remain.
+- RTSP relay now follows the RTP/RTCP interleaved channels selected by each peer's SETUP response in both directions. AAC RTP rejects zero-sized and mismatched single-AU samples, so malformed input cannot establish the origin-pull timestamp base.
+- The required Console browser gate exposed a test harness race: its initial asynchronous role bootstrap could complete after a test fixture selected admin, making the config editor read-only before typing. Browser test setup now awaits that bootstrap before applying fixture roles; the draft regression passed 20 consecutive required-browser runs after the change.
+
+
 Language update (2026-10-19): the repository and Console now use English.
 Earlier bilingual verification below remains a historical record of its run.
 

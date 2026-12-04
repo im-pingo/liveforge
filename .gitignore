@@ -48,6 +48,11 @@ package-lock.json
 
 # Local build artifacts
 /liveforge-patched
+/lf-test
+/lf-verify
+
+# Local tooling output
+.playwright-mcp/
 
 # Claude Code local files
 .claude/

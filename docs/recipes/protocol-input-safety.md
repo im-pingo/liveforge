@@ -39,6 +39,13 @@ The PES parser recognizes its supported stream IDs `0xBD` through `0xEF`; other 
 The outbound PS muxer writes the MPEG-2 PTS timestamp prefix `0010` for PTS-only PES packets and `0011` when DTS is also present. Its timestamp fields therefore pass the same prefix validation used for inbound PES packets.
 
 For ADTS-wrapped AAC, a frame must contain media after its 7-byte header or its 9-byte CRC-protected header. A shorter or header-only frame, one declaring bytes beyond the remaining PES payload, nonzero reserved layer, reserved sampling-frequency index 13, 14, or 15, or channel configuration zero emits neither an AAC sequence header nor media, so the next valid frame can still initialize the decoder. Without a Program Stream Map, a complete frame at the start of a PES selects AAC. A leading ADTS sync candidate keeps detection open for a later complete frame after a damaged header; a malformed leading candidate alone leaves the codec unknown. If the PES starts with other bytes, detection requires two adjacent complete ADTS frames before selecting AAC. A lone ADTS-shaped run embedded in otherwise unmarked bytes is treated as G.711A, avoiding a permanent AAC lock on ordinary PCMA data. This means a single AAC frame after an arbitrary nonsync prefix cannot be distinguished from PCMA without a Program Stream Map. A synced frame declaring fewer than seven bytes or more bytes than remain resumes bytewise scanning for a later complete frame in the same PES. This validates the declared frame, header lengths, and basic configuration, not the AAC bitstream or CRC value.
+## AAC RTP input
+
+The RFC 3640 AAC-hbr packetizer and depacketizer support one 16-bit AU header
+and one sample per RTP packet. The declared 13-bit AU size must be nonzero and
+match the following payload exactly; unsupported header layouts and empty or
+truncated samples are rejected. The packetizer rejects a sample larger than
+the 13-bit size field instead of wrapping the advertised length.
 
 ## Notification WebSockets
 
@@ -49,9 +56,9 @@ Sender shutdown permanently closes admission. A later handshake receives 503; an
 ## Verification
 
 ```sh
-CGO_ENABLED=0 go test ./module/rtsp ./module/cluster ./module/notify ./module/webrtc ./pkg/rtp ./pkg/muxer/ps -count=1
+CGO_ENABLED=0 go test ./internal/rtspwire ./module/rtsp ./module/cluster ./module/notify ./module/webrtc ./pkg/rtp ./pkg/muxer/ps -count=1
 CGO_ENABLED=1 go test -tags audiocodec -race ./pkg/rtp -count=1
 tools/check-agent-docs_test.sh
 ```
 
-The real TCP incomplete-body regression takes approximately 10 seconds and checks that the server releases its connection slot. WebSocket tests exercise real upgrade/close races and accepted event delivery. RTP tests cover malformed aggregation, fragment/access-unit limits, continuity, parameter caching, recovery and two bounded fuzz targets. RTSP regressions exercise real TCP/UDP recovery, concurrent tracks and independent audio/video clocks; WHIP regressions exercise the actual receive loop. Do not run a second cluster test binary concurrently. Native FFmpeg and full browser acceptance require their own usable toolchain and browser; a passing pure RTP package does not prove those dependencies are available.
+Direct `rtspwire` tests cover valid head/body framing, body preservation, malformed headers, line/section limits, ambiguous or oversized lengths, and truncated bodies. The real TCP incomplete-body regression takes approximately 10 seconds and checks that the server releases its connection slot. WebSocket tests exercise real upgrade/close races and accepted event delivery. RTP tests cover malformed aggregation, fragment/access-unit limits, continuity, parameter caching, recovery and two bounded fuzz targets. RTSP regressions exercise real TCP/UDP recovery, concurrent tracks and independent audio/video clocks; WHIP regressions exercise the actual receive loop. Do not run a second cluster test binary concurrently. Native FFmpeg and full browser acceptance require their own usable toolchain and browser; a passing pure RTP package does not prove those dependencies are available.

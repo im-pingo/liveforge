@@ -83,6 +83,20 @@ The default internal endpoints are `POST /api/relay/push`, `POST /api/relay/pull
 
 RTP relay media admission fails closed: packetizer errors, empty packetizer output, nil packets, RTP marshal errors, UDP write errors, and short writes terminate the affected relay instead of being counted as successful media. Push cancellation remains a normal shutdown path; non-cancellation send failures are reported in bounded logs and relay status.
 
+RTSP forward uses each track's SDP payload type and RTP clock rate when sending
+interleaved packets and the RTP channel accepted in the peer's SETUP response.
+Packetization or marshal failures terminate the relay.
+RTSP origin pull keeps RTP state separate by interleaved channel and payload
+type, emits video only after a complete marker-bounded access unit, preserves
+codec sequence headers, and converts each track's RTP timestamp to
+milliseconds from its first valid media packet. H.264 `sprop-parameter-sets`
+and AAC `config` in DESCRIBE SDP initialize the destination stream when the
+peer sends codec configuration only through SDP. Damaged access units are
+discarded; the next intact unit can recover. Both directions honor the peer's
+negotiated SETUP channel pair, and duplicate or invalid channel assignments
+fail setup. AAC RTP accepts one nonempty AU whose declared size matches its
+payload.
+
 Custom registered signaling paths receive the same authentication and
 `server:mutate` checks even outside `/api/`. Push creates a new destination when
 needed and binds its receive socket and publisher before returning 200. Stream

@@ -109,6 +109,7 @@ Multi-protocol forwarding and on-demand origin pull for building CDN-like topolo
 - **Topologies** — Origin-edge, origin-multi-edge, origin-center-edge (three-tier)
 - **Retry & resilience** — Configurable retry count, interval, and backoff
 - **Forwarding hot path** — Relay readers use independent blocking waits; WHEP uses one condition-backed pump per source or target-audio reader so readiness and atomic reads cannot race; RTMP push reuses FLV encoding buffers, RTSP interleaving uses vectored writes, and relay byte metrics batch after the first observation to reduce per-frame overhead
+- **RTSP relay media** — Forwarded RTP uses SDP-declared payload types and clocks plus negotiated SETUP channels; origin pull emits complete video access units with per-track media timestamps and initializes H.264/AAC headers from SDP
 
 > See [Wiki: Cluster Deployment](../../wiki/Cluster-Deployment) for topology examples and configuration.
 
@@ -397,6 +398,17 @@ After a successful Apply write, the server keeps a pending desired overlay in me
 Operators can inspect the redacted loader state at `GET /api/v1/server/config` (protected by the normal API authentication rules).
 
 ## Testing Tools
+
+### Full project verification
+
+Run the serial Linux/macOS feature and local performance gate after code changes with Go 1.26, FFmpeg development libraries, and Chrome/H.264 installed:
+
+```sh
+CGO_ENABLED=0 go build -o bin/lf-verify ./tools/lf-verify
+bin/lf-verify run
+```
+
+The private report under `.lf-loop/verify-runs/` gives separate functional and performance conclusions, exact results for the 12 protocol capabilities and 11 operations domains, statement coverage, nine hot-path benchmark medians, and before/after source snapshots. Performance budgets are calibrated only for Apple M1 Pro with Go 1.26.0; another host reports `uncalibrated`. See [project verification](docs/recipes/project-verification.md) for scope and thresholds.
 
 ### Loop Engineering executor
 
