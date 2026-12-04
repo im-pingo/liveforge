@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand"
+	"sort"
 	"sync"
 	"time"
 
@@ -29,12 +30,30 @@ type RTSPPublisher struct {
 	tsBases       map[uint8]uint32 // independent RTP clock origins per track
 
 	// RTCP RR support
-	rtcpWriter   io.Writer // TCP conn for sending RTCP
-	rtcpChannel  uint8     // RTCP channel (odd, e.g. 1 for video)
-	localSSRC    uint32
-	receivedPkts uint32
-	highestSeq   uint32
-	done         chan struct{}
+	rtcpWriter  io.Writer // TCP conn for sending RTCP
+	rtcpChannel uint8     // RTCP channel (odd, e.g. 1 for video)
+	rtcpCodec   avframe.CodecType
+	localSSRC   uint32
+	reception   map[uint8]*rtspReceptionState
+	done        chan struct{}
+}
+
+type rtspReceptionState struct {
+	ssrc       uint32
+	highestSeq uint32
+	seen       bool
+}
+
+func (s *rtspReceptionState) observe(pkt *pionrtp.Packet) {
+	if !s.seen || s.ssrc != pkt.SSRC {
+		s.ssrc, s.highestSeq, s.seen = pkt.SSRC, uint32(pkt.SequenceNumber), true
+		return
+	}
+	previous := uint16(s.highestSeq)
+	delta := pkt.SequenceNumber - previous
+	if delta != 0 && delta < 1<<15 {
+		s.highestSeq += uint32(delta)
+	}
 }
 
 // Verify interface compliance.
@@ -53,6 +72,7 @@ func NewRTSPPublisher(id string, info *avframe.MediaInfo, stream *core.Stream, p
 		assemblers:    make(map[uint8]*pkgrtp.AccessUnitAssembler),
 		tsBases:       make(map[uint8]uint32),
 		localSSRC:     rand.Uint32(),
+		reception:     make(map[uint8]*rtspReceptionState),
 		done:          make(chan struct{}),
 	}
 
@@ -105,10 +125,11 @@ func (p *RTSPPublisher) Close() error {
 }
 
 // SetRTCPWriter configures the writer and channel for sending RTCP RR to the client.
-func (p *RTSPPublisher) SetRTCPWriter(w io.Writer, rtcpChannel uint8) {
+func (p *RTSPPublisher) SetRTCPWriter(w io.Writer, rtcpChannel uint8, codec avframe.CodecType) {
 	p.mu.Lock()
 	p.rtcpWriter = w
 	p.rtcpChannel = rtcpChannel
+	p.rtcpCodec = codec
 	p.mu.Unlock()
 	go p.rtcpLoop()
 }
@@ -127,22 +148,30 @@ func (p *RTSPPublisher) rtcpLoop() {
 			}
 			w := p.rtcpWriter
 			ch := p.rtcpChannel
-			received := p.receivedPkts
-			highest := p.highestSeq
+			codec := p.rtcpCodec
 			p.mu.Unlock()
-
-			rr := pkgrtp.BuildRR(p.localSSRC, []pkgrtp.ReceptionReport{
-				{
-					SSRC:       0, // remote SSRC (unknown until first packet)
-					HighestSeq: highest,
-				},
-			})
-			_ = received // tracked for future loss calculation
+			rr := pkgrtp.BuildRR(p.localSSRC, p.receptionReports(codec))
 			WriteInterleaved(w, ch, rr)
 		case <-p.done:
 			return
 		}
 	}
+}
+
+func (p *RTSPPublisher) receptionReports(codec avframe.CodecType) []pkgrtp.ReceptionReport {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var reports []pkgrtp.ReceptionReport
+	for pt, state := range p.reception {
+		if state.seen && p.codecs[pt] == codec {
+			reports = append(reports, pkgrtp.ReceptionReport{SSRC: state.ssrc, HighestSeq: state.highestSeq})
+		}
+	}
+	sort.Slice(reports, func(i, j int) bool { return reports[i].SSRC < reports[j].SSRC })
+	if len(reports) > 31 {
+		reports = reports[:31]
+	}
+	return reports
 }
 
 // FeedRTP processes an incoming RTP packet. Video access units are bounded and
@@ -161,10 +190,16 @@ func (p *RTSPPublisher) FeedRTP(pkt *pionrtp.Packet) error {
 		return nil
 	}
 	dp, ok := p.depacketizers[pkt.PayloadType]
-	p.receivedPkts++
-	seq := uint32(pkt.SequenceNumber)
-	if seq > p.highestSeq {
-		p.highestSeq = seq
+	if ok {
+		if p.reception == nil {
+			p.reception = make(map[uint8]*rtspReceptionState)
+		}
+		state := p.reception[pkt.PayloadType]
+		if state == nil {
+			state = &rtspReceptionState{}
+			p.reception[pkt.PayloadType] = state
+		}
+		state.observe(pkt)
 	}
 	p.mu.Unlock()
 	if !ok {

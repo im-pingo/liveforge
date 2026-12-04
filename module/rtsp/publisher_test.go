@@ -3,6 +3,7 @@ package rtsp
 import (
 	"testing"
 
+	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	pkgrtp "github.com/im-pingo/liveforge/pkg/rtp"
@@ -12,6 +13,35 @@ import (
 func TestRTSPPublisherInterface(t *testing.T) {
 	// Verify compile-time interface compliance
 	var _ core.Publisher = (*RTSPPublisher)(nil)
+}
+
+func TestRTSPPublisherReceiverReportUsesSourceAndExtendedSequence(t *testing.T) {
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecG711A, SampleRate: 8000}
+	stream := core.NewStream("live/rr", config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, core.NewEventBus())
+	pub, err := NewRTSPPublisher("rr", info, stream, PTMap{96: avframe.CodecH264, 8: avframe.CodecG711A})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetPublisher(pub); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkt := range []*pionrtp.Packet{
+		{Header: pionrtp.Header{PayloadType: 96, SSRC: 0x12345678, SequenceNumber: 65535, Timestamp: 90000, Marker: true}, Payload: []byte{0x65, 0xaa}},
+		{Header: pionrtp.Header{PayloadType: 8, SSRC: 0x87654321, SequenceNumber: 20, Timestamp: 8000}, Payload: []byte{0x12}},
+		{Header: pionrtp.Header{PayloadType: 96, SSRC: 0x12345678, SequenceNumber: 0, Timestamp: 99000, Marker: true}, Payload: []byte{0x41, 0xbb}},
+	} {
+		if err := pub.FeedRTP(pkt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reports := pub.receptionReports(avframe.CodecH264)
+	if len(reports) != 1 || reports[0].SSRC != 0x12345678 || reports[0].HighestSeq != 65536 {
+		t.Fatalf("video reception reports = %+v", reports)
+	}
+	reports = pub.receptionReports(avframe.CodecG711A)
+	if len(reports) != 1 || reports[0].SSRC != 0x87654321 || reports[0].HighestSeq != 20 {
+		t.Fatalf("audio reception reports = %+v", reports)
+	}
 }
 
 func TestRTSPPublisherIDAndMediaInfo(t *testing.T) {

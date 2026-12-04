@@ -77,6 +77,23 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 	mi := &snapshot.MediaInfo
 	sd := sdp.BuildFromMediaInfo(mi, targetURL, "0.0.0.0")
 	sdpBody := sd.Marshal()
+	var videoPkt, audioPkt pkgrtp.Packetizer
+	var videoSession, audioSession *pkgrtp.Session
+	for _, md := range sd.Media {
+		codec := mi.VideoCodec
+		if md.Type == "audio" {
+			codec = mi.AudioCodec
+		}
+		packetizer, session, err := newRTSPPushTrack(codec, md)
+		if err != nil {
+			return fmt.Errorf("prepare %s RTP track: %w", md.Type, err)
+		}
+		if md.Type == "video" {
+			videoPkt, videoSession = packetizer, session
+		} else if md.Type == "audio" {
+			audioPkt, audioSession = packetizer, session
+		}
+	}
 
 	// ANNOUNCE
 	if err := rc.doRequest("ANNOUNCE", targetURL, map[string]string{
@@ -89,18 +106,25 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 	// SETUP for each track (TCP interleaved)
 	channel := uint8(0)
 	videoChannel, audioChannel := -1, -1
+	usedChannels := make(map[uint8]bool)
 	for i, md := range sd.Media {
 		transport := fmt.Sprintf("RTP/AVP/TCP;unicast;interleaved=%d-%d", channel, channel+1)
 		trackURL := fmt.Sprintf("%s/trackID=%d", targetURL, i)
-		if err := rc.doRequest("SETUP", trackURL, map[string]string{
+		resp, err := rc.doRequestWithResponse("SETUP", trackURL, map[string]string{
 			"Transport": transport,
-		}, nil); err != nil {
+		}, nil)
+		if err != nil {
 			return fmt.Errorf("SETUP track %d: %w", i, err)
 		}
+		rtpChannel, rtcpChannel, err := parseRTSPInterleaved(resp.headers.Get("Transport"))
+		if err != nil || usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
+			return fmt.Errorf("SETUP track %d: invalid or duplicate interleaved channels: %v", i, err)
+		}
+		usedChannels[rtpChannel], usedChannels[rtcpChannel] = true, true
 		if md.Type == "video" {
-			videoChannel = int(channel)
+			videoChannel = int(rtpChannel)
 		} else if md.Type == "audio" {
-			audioChannel = int(channel)
+			audioChannel = int(rtpChannel)
 		}
 		channel += 2
 	}
@@ -116,23 +140,6 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil
-	}
-
-	// Build packetizers and sessions
-	var videoSession, audioSession *pkgrtp.Session
-	var videoPkt, audioPkt pkgrtp.Packetizer
-
-	if mi.VideoCodec != 0 {
-		videoPkt, _ = pkgrtp.NewPacketizer(mi.VideoCodec)
-		videoSession = pkgrtp.NewSession(96, 90000) // video typically PT 96, 90kHz
-	}
-	if mi.AudioCodec != 0 {
-		audioPkt, _ = pkgrtp.NewPacketizer(mi.AudioCodec)
-		clockRate := uint32(mi.SampleRate)
-		if clockRate == 0 {
-			clockRate = 48000
-		}
-		audioSession = pkgrtp.NewSession(97, clockRate)
 	}
 
 	for _, frame := range snapshot.ReplayFrames {
@@ -196,16 +203,39 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 	}
 }
 
+func newRTSPPushTrack(codec avframe.CodecType, md *sdp.MediaDescription) (pkgrtp.Packetizer, *pkgrtp.Session, error) {
+	if len(md.Formats) == 0 || md.Formats[0] < 0 || md.Formats[0] > 127 {
+		return nil, nil, fmt.Errorf("missing valid SDP payload type")
+	}
+	rtpMap := md.RTPMap(md.Formats[0])
+	if rtpMap == nil || rtpMap.ClockRate <= 0 || uint64(rtpMap.ClockRate) > uint64(^uint32(0)) {
+		return nil, nil, fmt.Errorf("missing valid SDP RTP clock")
+	}
+	packetizer, err := pkgrtp.NewPacketizer(codec)
+	if err != nil {
+		return nil, nil, err
+	}
+	return packetizer, pkgrtp.NewSession(uint8(md.Formats[0]), uint32(rtpMap.ClockRate)), nil
+}
+
 func (t *RTSPTransport) sendRTSPFrame(ctx context.Context, conn io.Writer, frame *avframe.AVFrame, pkt pkgrtp.Packetizer, session *pkgrtp.Session, channel int) error {
 	rtpPackets, err := pkt.Packetize(frame, pkgrtp.DefaultMTU)
 	if err != nil {
-		return nil
+		return fmt.Errorf("packetize RTSP frame: %w", err)
+	}
+	if len(rtpPackets) == 0 {
+		return fmt.Errorf("packetize RTSP frame: no RTP packets")
+	}
+	for _, p := range rtpPackets {
+		if p == nil {
+			return fmt.Errorf("packetize RTSP frame: nil RTP packet")
+		}
 	}
 	session.WrapPackets(rtpPackets, frame.DTS)
 	for _, p := range rtpPackets {
 		raw, err := p.Marshal()
 		if err != nil {
-			continue
+			return fmt.Errorf("marshal RTSP RTP packet: %w", err)
 		}
 		if err := writeInterleaved(conn, uint8(channel), raw); err != nil {
 			if ctx.Err() != nil {
@@ -261,18 +291,30 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 	}
 
 	mi := sdpToMediaInfo(sd)
-	ptMap := buildPTMap(sd)
+	requestedTracks, err := newRTSPPullTracks(sd)
+	if err != nil {
+		return fmt.Errorf("prepare RTP tracks: %w", err)
+	}
 
 	// SETUP for each track (TCP interleaved)
 	channel := uint8(0)
+	tracks := make(map[uint8]map[uint8]*rtspPullTrack)
+	usedChannels := make(map[uint8]bool)
 	for i := range sd.Media {
 		transport := fmt.Sprintf("RTP/AVP/TCP;unicast;interleaved=%d-%d", channel, channel+1)
 		trackURL := fmt.Sprintf("%s/trackID=%d", sourceURL, i)
-		if err := rc.doRequest("SETUP", trackURL, map[string]string{
+		resp, err := rc.doRequestWithResponse("SETUP", trackURL, map[string]string{
 			"Transport": transport,
-		}, nil); err != nil {
+		}, nil)
+		if err != nil {
 			return fmt.Errorf("SETUP track %d: %w", i, err)
 		}
+		rtpChannel, rtcpChannel, err := parseRTSPInterleaved(resp.headers.Get("Transport"))
+		if err != nil || usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
+			return fmt.Errorf("SETUP track %d: invalid or duplicate interleaved channels: %v", i, err)
+		}
+		usedChannels[rtpChannel], usedChannels[rtcpChannel] = true, true
+		tracks[rtpChannel] = requestedTracks[channel]
 		channel += 2
 	}
 
@@ -292,15 +334,6 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 	}
 	defer stream.RemovePublisherIf(pub)
 
-	// Build depacketizers
-	depacketizers := make(map[uint8]pkgrtp.Depacketizer)
-	for pt, codec := range ptMap {
-		dp, err := pkgrtp.NewDepacketizer(codec)
-		if err == nil {
-			depacketizers[pt] = dp
-		}
-	}
-
 	for {
 		ch, data, err := readInterleaved(rc.br)
 		if err != nil {
@@ -310,8 +343,8 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 			return fmt.Errorf("read interleaved: %w", err)
 		}
 
-		// Only process RTP channels (even numbered); skip RTCP.
-		if ch%2 != 0 {
+		trackMap, ok := tracks[ch]
+		if !ok {
 			continue
 		}
 		recordRelayBytes(ctx, int64(len(data)+4))
@@ -321,20 +354,124 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 			continue
 		}
 
-		dp, ok := depacketizers[pkt.PayloadType]
+		track, ok := trackMap[pkt.PayloadType]
 		if !ok {
 			continue
 		}
-
-		frame, err := dp.Depacketize(&pkt)
-		if err != nil || frame == nil {
+		frames, err := track.decode(&pkt)
+		if err != nil {
 			continue
 		}
-
-		if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
-			return nil
+		for _, frame := range frames {
+			if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
+				return nil
+			}
 		}
 	}
+}
+
+type rtspPullTrack struct {
+	depacketizer pkgrtp.Depacketizer
+	assembler    *pkgrtp.AccessUnitAssembler
+	clockRate    uint32
+	base         uint32
+	haveBase     bool
+}
+
+func newRTSPPullTracks(sd *sdp.SessionDescription) (map[uint8]map[uint8]*rtspPullTrack, error) {
+	tracks := make(map[uint8]map[uint8]*rtspPullTrack)
+	for i, md := range sd.Media {
+		if i > 127 {
+			return nil, fmt.Errorf("too many RTSP tracks")
+		}
+		channel := uint8(i * 2)
+		tracks[channel] = make(map[uint8]*rtspPullTrack)
+		for _, pt := range md.Formats {
+			if pt < 0 || pt > 127 {
+				continue
+			}
+			rtpMap := md.RTPMap(pt)
+			if rtpMap == nil || rtpMap.ClockRate <= 0 || uint64(rtpMap.ClockRate) > uint64(^uint32(0)) {
+				continue
+			}
+			codec := encodingNameToCodec(rtpMap.EncodingName)
+			if codec == 0 || (md.Type != "video" && md.Type != "audio") || (md.Type == "video") != codec.IsVideo() {
+				continue
+			}
+			depacketizer, err := pkgrtp.NewDepacketizer(codec)
+			if err != nil {
+				return nil, err
+			}
+			track := &rtspPullTrack{depacketizer: depacketizer, clockRate: uint32(rtpMap.ClockRate)}
+			if codec.IsVideo() {
+				track.assembler = pkgrtp.NewAccessUnitAssembler(codec, depacketizer)
+			}
+			tracks[channel][uint8(pt)] = track
+		}
+	}
+	return tracks, nil
+}
+
+func (t *rtspPullTrack) decode(pkt *pionrtp.Packet) ([]*avframe.AVFrame, error) {
+	var frames []*avframe.AVFrame
+	var err error
+	if t.assembler != nil {
+		frames, err = t.assembler.Push(pkt)
+	} else {
+		frames, err = pkgrtp.DepacketizeFrames(t.depacketizer, pkt)
+	}
+	if err != nil {
+		return nil, err
+	}
+	valid := frames[:0]
+	for _, frame := range frames {
+		if frame != nil && len(frame.Payload) > 0 {
+			valid = append(valid, frame)
+		}
+	}
+	frames = valid
+	if !t.haveBase {
+		for _, frame := range frames {
+			if frame.FrameType != avframe.FrameTypeSequenceHeader {
+				t.base, t.haveBase = pkt.Timestamp, true
+				break
+			}
+		}
+	}
+	if !t.haveBase {
+		return frames, nil
+	}
+	dts := int64(pkt.Timestamp-t.base) * 1000 / int64(t.clockRate)
+	for _, frame := range frames {
+		frame.DTS, frame.PTS = dts, dts
+	}
+	return frames, nil
+}
+
+func parseRTSPInterleaved(transport string) (uint8, uint8, error) {
+	for _, alternative := range strings.Split(transport, ",") {
+		parts := strings.Split(alternative, ";")
+		if !strings.EqualFold(strings.TrimSpace(parts[0]), "RTP/AVP/TCP") {
+			continue
+		}
+		for _, part := range parts[1:] {
+			key, value, ok := strings.Cut(strings.TrimSpace(part), "=")
+			if !ok || !strings.EqualFold(key, "interleaved") {
+				continue
+			}
+			first, second, ok := strings.Cut(value, "-")
+			if !ok {
+				break
+			}
+			rtpChannel, errRTP := strconv.Atoi(strings.TrimSpace(first))
+			rtcpChannel, errRTCP := strconv.Atoi(strings.TrimSpace(second))
+			if errRTP == nil && errRTCP == nil && rtpChannel >= 0 && rtpChannel <= 255 && rtcpChannel >= 0 && rtcpChannel <= 255 && rtpChannel != rtcpChannel {
+				return uint8(rtpChannel), uint8(rtcpChannel), nil
+			}
+			break
+		}
+	}
+	return 0, 0, fmt.Errorf("missing valid RTP/AVP/TCP interleaved pair")
 }
 
 func (t *RTSPTransport) Close() error { return nil }
@@ -467,11 +604,21 @@ func sdpToMediaInfo(sd *sdp.SessionDescription) *avframe.MediaInfo {
 		case "video":
 			if info.VideoCodec == 0 {
 				info.VideoCodec = codec
+				if codec == avframe.CodecH264 {
+					info.VideoSequenceHeader = sdp.ParseH264SPropParameterSets(md.FMTP(pt))
+				}
 			}
 		case "audio":
 			if info.AudioCodec == 0 {
 				info.AudioCodec = codec
 				info.SampleRate = rtpMap.ClockRate
+				info.Channels = rtpMap.Channels
+				if info.Channels == 0 {
+					info.Channels = 1
+				}
+				if codec == avframe.CodecAAC {
+					info.AudioSequenceHeader = sdp.ParseAACConfig(md.FMTP(pt))
+				}
 			}
 		}
 	}
@@ -508,6 +655,9 @@ var encodingNames = map[string]avframe.CodecType{
 	"MPA":           avframe.CodecMP3,
 	"PCMU":          avframe.CodecG711U,
 	"PCMA":          avframe.CodecG711A,
+	"G722":          avframe.CodecG722,
+	"G729":          avframe.CodecG729,
+	"SPEEX":         avframe.CodecSpeex,
 }
 
 func encodingNameToCodec(name string) avframe.CodecType {

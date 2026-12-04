@@ -327,13 +327,19 @@ func (m *Module) handleConn(conn net.Conn) {
 			if resp.StatusCode == 200 && snapshot.Publisher != nil {
 				// Start RTCP RR loop for TCP interleaved publisher.
 				var rtcpCh uint8 = 1
+				var rtcpCodec avframe.CodecType
 				for _, t := range snapshot.Tracks {
-					if t.Codec.IsVideo() && t.Transport.IsTCP {
+					if t.Transport.IsTCP && (rtcpCodec == 0 || t.Codec.IsVideo()) {
 						rtcpCh = uint8(t.Transport.Interleaved[1])
-						break
+						rtcpCodec = t.Codec
+						if t.Codec.IsVideo() {
+							break
+						}
 					}
 				}
-				snapshot.Publisher.SetRTCPWriter(conn, rtcpCh)
+				if rtcpCodec != 0 {
+					snapshot.Publisher.SetRTCPWriter(conn, rtcpCh, rtcpCodec)
+				}
 
 				// Start UDP read loops for tracks using UDP transport.
 				for _, t := range snapshot.Tracks {

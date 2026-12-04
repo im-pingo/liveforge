@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/im-pingo/liveforge/pkg/avframe"
+	pionrtp "github.com/pion/rtp/v2"
 )
 
 func TestAACPacketize(t *testing.T) {
@@ -74,5 +75,24 @@ func TestAACDepacketizeRoundTrip(t *testing.T) {
 	}
 	if result.Codec != avframe.CodecAAC {
 		t.Errorf("codec: got %v, want CodecAAC", result.Codec)
+	}
+}
+
+func TestAACDepacketizeRejectsInvalidAU(t *testing.T) {
+	for _, payload := range [][]byte{
+		{0, 16, 0, 0},        // zero-sized AU
+		{0, 16, 0, 16, 0xaa}, // size declares two bytes, payload has one
+		{0, 0, 0xaa},         // no AU header
+	} {
+		if frame, err := (&AACDepacketizer{}).Depacketize(&pionrtp.Packet{Payload: payload}); err == nil || frame != nil {
+			t.Fatalf("accepted invalid AAC AU %x: frame=%v error=%v", payload, frame, err)
+		}
+	}
+}
+
+func TestAACPacketizeRejectsOversizedAU(t *testing.T) {
+	frame := &avframe.AVFrame{MediaType: avframe.MediaTypeAudio, Codec: avframe.CodecAAC, Payload: make([]byte, 8192)}
+	if packets, err := (&AACPacketizer{}).Packetize(frame, DefaultMTU); err == nil || len(packets) != 0 {
+		t.Fatalf("accepted oversized AAC AU: packets=%d error=%v", len(packets), err)
 	}
 }

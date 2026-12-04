@@ -5,10 +5,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
+	"net"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/im-pingo/liveforge/internal/rtspwire"
 	"github.com/im-pingo/liveforge/pkg/avframe"
+	pkgrtp "github.com/im-pingo/liveforge/pkg/rtp"
 	"github.com/im-pingo/liveforge/pkg/sdp"
+	pionrtp "github.com/pion/rtp/v2"
 )
 
 func TestRTSPTransportScheme(t *testing.T) {
@@ -188,5 +196,344 @@ func TestRTSPTransportClose(t *testing.T) {
 	tr := NewRTSPTransport(cfg)
 	if err := tr.Close(); err != nil {
 		t.Errorf("Close() = %v, want nil", err)
+	}
+}
+
+func TestRTSPPushTracksUseSDPPayloadAndClock(t *testing.T) {
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH265, AudioCodec: avframe.CodecAAC, SampleRate: 44100}
+	sd := sdp.BuildFromMediaInfo(info, "rtsp://localhost/live/test", "0.0.0.0")
+	for _, md := range sd.Media {
+		codec := info.VideoCodec
+		if md.Type == "audio" {
+			codec = info.AudioCodec
+		}
+		_, session, err := newRTSPPushTrack(codec, md)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if session.PayloadType != uint8(md.Formats[0]) || session.ClockRate != uint32(md.RTPMap(md.Formats[0]).ClockRate) {
+			t.Fatalf("%s RTP PT/clock = %d/%d, SDP = %d/%d", md.Type, session.PayloadType, session.ClockRate, md.Formats[0], md.RTPMap(md.Formats[0]).ClockRate)
+		}
+	}
+}
+
+func TestRTSPRejectsOutOfRangeClock(t *testing.T) {
+	sd := sdp.BuildFromMediaInfo(&avframe.MediaInfo{VideoCodec: avframe.CodecH264}, "rtsp://localhost/live/test", "0.0.0.0")
+	for i, attribute := range sd.Media[0].Attributes {
+		if attribute.Key == "rtpmap" {
+			sd.Media[0].Attributes[i].Value = "96 H264/4294967296"
+		}
+	}
+	if _, _, err := newRTSPPushTrack(avframe.CodecH264, sd.Media[0]); err == nil {
+		t.Fatal("accepted RTP clock that overflows uint32")
+	}
+	tracks, err := newRTSPPullTracks(sd)
+	if err != nil || len(tracks[0]) != 0 {
+		t.Fatalf("accepted origin RTP clock: tracks=%v error=%v", tracks, err)
+	}
+}
+
+func TestRTSPPullTrackAssemblesAndTimestamps(t *testing.T) {
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecG711A, SampleRate: 8000}
+	tracks, err := newRTSPPullTracks(sdp.BuildFromMediaInfo(info, "rtsp://localhost/live/test", "0.0.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	video := tracks[0][96]
+	packet := func(seq uint16, ts uint32, marker bool, payload ...byte) *pionrtp.Packet {
+		return &pionrtp.Packet{Header: pionrtp.Header{PayloadType: 96, SSRC: 42, SequenceNumber: seq, Timestamp: ts, Marker: marker}, Payload: payload}
+	}
+	frames, err := video.decode(packet(1, 90000, false, 0x67, 0x42, 0xc0, 0x0d))
+	if err != nil || len(frames) != 0 {
+		t.Fatalf("early video output: %d frames, %v", len(frames), err)
+	}
+	frames, err = video.decode(packet(2, 90000, true, 0x65, 0xaa))
+	if err != nil || len(frames) != 1 || frames[0].FrameType != avframe.FrameTypeKeyframe || frames[0].DTS != 0 {
+		t.Fatalf("first assembled video unit: %+v, %v", frames, err)
+	}
+	frames, err = video.decode(packet(3, 99000, true, 0x41, 0xbb))
+	if err != nil || len(frames) != 1 || frames[0].DTS != 100 || frames[0].PTS != 100 {
+		t.Fatalf("next video timestamp: %+v, %v", frames, err)
+	}
+	frames, err = tracks[2][8].decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 8, Timestamp: 8000}, Payload: []byte{0x12}})
+	if err != nil || len(frames) != 1 || frames[0].DTS != 0 {
+		t.Fatalf("first audio packet: %+v, %v", frames, err)
+	}
+	frames, err = tracks[2][8].decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 8, Timestamp: 8160}, Payload: []byte{0x12}})
+	if err != nil || len(frames) != 1 || frames[0].DTS != 20 {
+		t.Fatalf("audio clock step: %+v, %v", frames, err)
+	}
+}
+
+func TestRTSPPullSDPProvidesStartupHeaders(t *testing.T) {
+	videoHeader := []byte{1, 0x42, 0xc0, 0x0d, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0xc0, 0x0d, 1, 0, 3, 0x68, 0xcb, 0x83}
+	audioHeader := []byte{0x12, 0x10}
+	info := &avframe.MediaInfo{
+		VideoCodec: avframe.CodecH264, VideoSequenceHeader: videoHeader,
+		AudioCodec: avframe.CodecAAC, AudioSequenceHeader: audioHeader, SampleRate: 44100,
+	}
+	sd := sdp.BuildFromMediaInfo(info, "rtsp://localhost/live/test", "0.0.0.0")
+	parsed, err := sdp.Parse(sd.Marshal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulled := sdpToMediaInfo(parsed)
+	if !bytes.Equal(pulled.VideoSequenceHeader, videoHeader) || !bytes.Equal(pulled.AudioSequenceHeader, audioHeader) {
+		t.Fatalf("RTSP SDP lost startup headers: video=%x audio=%x", pulled.VideoSequenceHeader, pulled.AudioSequenceHeader)
+	}
+	hub, _ := newTestHub()
+	stream, _ := hub.GetOrCreate("live/rtsp-startup")
+	if err := stream.SetPublisher(newOriginPublisher("rtsp-pull", stream.Key(), pulled)); err != nil {
+		t.Fatal(err)
+	}
+	if !stream.StartupSnapshot().Ready || stream.VideoSeqHeader() == nil || stream.AudioSeqHeader() == nil {
+		t.Fatal("RTSP origin stream is not ready from SDP codec configuration")
+	}
+}
+
+func TestRTSPPullTrackIgnoresDamagedFirstTimestamp(t *testing.T) {
+	info := &avframe.MediaInfo{AudioCodec: avframe.CodecAAC, SampleRate: 44100}
+	tracks, err := newRTSPPullTracks(sdp.BuildFromMediaInfo(info, "rtsp://localhost/live/test", "0.0.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	track := tracks[0][101]
+	if frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0}}); err == nil || len(frames) != 0 {
+		t.Fatalf("malformed first packet: frames=%v error=%v", frames, err)
+	}
+	if frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0, 16, 0, 0}}); err == nil || len(frames) != 0 {
+		t.Fatalf("empty first AU: frames=%v error=%v", frames, err)
+	}
+	frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 0}, Payload: []byte{0, 16, 0, 8, 0xaa}})
+	if err != nil || len(frames) != 1 || frames[0].DTS != 0 {
+		t.Fatalf("first valid AAC sample DTS: frames=%v error=%v", frames, err)
+	}
+}
+
+func TestRTSPPullFromPeerPreservesStartupAndMedia(t *testing.T) {
+	info := &avframe.MediaInfo{
+		VideoCodec:          avframe.CodecH264,
+		VideoSequenceHeader: []byte{1, 0x42, 0xc0, 0x0d, 0xff, 0xe1, 0, 4, 0x67, 0x42, 0xc0, 0x0d, 1, 0, 3, 0x68, 0xcb, 0x83},
+		AudioCodec:          avframe.CodecAAC, AudioSequenceHeader: []byte{0x12, 0x10}, SampleRate: 44100,
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := "rtsp://" + listener.Addr().String() + "/live/test"
+	sdpBody := sdp.BuildFromMediaInfo(info, address, "0.0.0.0").Marshal()
+	peerDone := make(chan error, 1)
+	releasePeer := make(chan struct{})
+	defer close(releasePeer)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			peerDone <- err
+			return
+		}
+		defer conn.Close()
+		reader := bufio.NewReader(conn)
+		setupIndex := 0
+		for _, method := range []string{"DESCRIBE", "SETUP", "SETUP", "PLAY"} {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				peerDone <- err
+				return
+			}
+			if !strings.HasPrefix(line, method+" ") {
+				peerDone <- fmt.Errorf("RTSP request = %q, want %s", line, method)
+				return
+			}
+			for {
+				line, err = reader.ReadString('\n')
+				if err != nil {
+					peerDone <- err
+					return
+				}
+				if line == "\r\n" {
+					break
+				}
+			}
+			response := "RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n"
+			if method == "DESCRIBE" {
+				response = fmt.Sprintf("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: %d\r\n\r\n%s", len(sdpBody), sdpBody)
+			} else if method == "SETUP" {
+				channel := 4 + setupIndex*2
+				response = fmt.Sprintf("RTSP/1.0 200 OK\r\nCSeq: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=%d-%d\r\nContent-Length: 0\r\n\r\n", channel, channel+1)
+				setupIndex++
+			}
+			if _, err := conn.Write([]byte(response)); err != nil {
+				peerDone <- err
+				return
+			}
+		}
+		packets := []struct {
+			channel uint8
+			packet  *pionrtp.Packet
+		}{
+			{4, &pionrtp.Packet{Header: pionrtp.Header{Version: 2, PayloadType: 96, SSRC: 1, SequenceNumber: 1, Timestamp: 90000, Marker: true}, Payload: []byte{0x65, 0xaa}}},
+			{6, &pionrtp.Packet{Header: pionrtp.Header{Version: 2, PayloadType: 101, SSRC: 2, SequenceNumber: 1, Timestamp: 44100, Marker: true}, Payload: []byte{0, 16, 0, 8, 0xaa}}},
+		}
+		for _, item := range packets {
+			raw, err := item.packet.Marshal()
+			if err == nil {
+				err = writeInterleaved(conn, item.channel, raw)
+			}
+			if err != nil {
+				peerDone <- err
+				return
+			}
+		}
+		peerDone <- nil
+		<-releasePeer
+	}()
+	hub, _ := newTestHub()
+	stream, _ := hub.GetOrCreate("live/rtsp-origin")
+	mediaReader := stream.RingBuffer().NewReader()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pullDone := make(chan error, 1)
+	go func() { pullDone <- NewRTSPTransport(defaultClusterRTSPConfig()).Pull(ctx, address, stream) }()
+	select {
+	case err := <-peerDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("RTSP peer handshake timed out")
+	}
+	for _, want := range []avframe.MediaType{avframe.MediaTypeVideo, avframe.MediaTypeAudio} {
+		frame, ok := mediaReader.ReadContext(ctx)
+		if !ok || frame.MediaType != want || frame.DTS != 0 {
+			t.Fatalf("pulled media = %+v, want type %v at DTS 0", frame, want)
+		}
+	}
+	if !stream.StartupSnapshot().Ready || stream.VideoSeqHeader() == nil || stream.AudioSeqHeader() == nil {
+		t.Fatal("pulled stream lacks SDP startup headers")
+	}
+	cancel()
+	if err := <-pullDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRTSPPushUsesNegotiatedInterleavedChannel(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	address := "rtsp://" + listener.Addr().String() + "/live/test"
+	channelResult := make(chan int, 1)
+	recordReady := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			channelResult <- -1
+			return
+		}
+		defer conn.Close()
+		reader := bufio.NewReader(conn)
+		for _, method := range []string{"ANNOUNCE", "SETUP", "RECORD"} {
+			line, headers, err := rtspwire.ReadHead(reader)
+			if err != nil || !strings.HasPrefix(line, method+" ") {
+				channelResult <- -1
+				return
+			}
+			if _, err := rtspwire.ReadBody(reader, headers); err != nil {
+				channelResult <- -1
+				return
+			}
+			response := "RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n"
+			if method == "SETUP" {
+				response = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=4-5\r\nContent-Length: 0\r\n\r\n"
+			}
+			if _, err := conn.Write([]byte(response)); err != nil {
+				channelResult <- -1
+				return
+			}
+		}
+		close(recordReady)
+		channel, _, err := readInterleaved(reader)
+		if err != nil {
+			channelResult <- -1
+			return
+		}
+		channelResult <- int(channel)
+	}()
+	hub, _ := newTestHub()
+	stream, _ := hub.GetOrCreate("live/rtsp-push-remap")
+	pub := newOriginPublisher("test", stream.Key(), &avframe.MediaInfo{VideoCodec: avframe.CodecH264})
+	if err := stream.SetPublisher(pub); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	pushDone := make(chan error, 1)
+	go func() { pushDone <- NewRTSPTransport(defaultClusterRTSPConfig()).Push(ctx, address, stream) }()
+	select {
+	case <-recordReady:
+	case err := <-pushDone:
+		t.Fatalf("RTSP push ended before RECORD: %v", err)
+	case <-ctx.Done():
+		t.Fatal("RTSP push handshake timed out")
+	}
+	stream.WriteFrameForPublisher(pub, avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe, 0, 0, []byte{0x65, 0xaa}))
+	select {
+	case channel := <-channelResult:
+		if channel != 4 {
+			t.Fatalf("RTP channel = %d, want negotiated channel 4", channel)
+		}
+	case <-ctx.Done():
+		t.Fatal("RTSP push sent no media")
+	}
+	cancel()
+	<-pushDone
+}
+
+func TestParseRTSPInterleavedChannels(t *testing.T) {
+	for _, tc := range []struct {
+		transport string
+		rtp       uint8
+		rtcp      uint8
+		valid     bool
+	}{
+		{"RTP/AVP/TCP;unicast;interleaved=4-5", 4, 5, true},
+		{"rtp/avp/tcp;interleaved=7-6", 7, 6, true},
+		{"RTP/AVP/TCP;interleaved=256-1", 0, 0, false},
+		{"RTP/AVP/TCP;interleaved=4-4", 0, 0, false},
+		{"RTP/AVP;interleaved=4-5", 0, 0, false},
+	} {
+		rtp, rtcp, err := parseRTSPInterleaved(tc.transport)
+		if (err == nil) != tc.valid || (tc.valid && (rtp != tc.rtp || rtcp != tc.rtcp)) {
+			t.Fatalf("parse %q = %d/%d, %v", tc.transport, rtp, rtcp, err)
+		}
+	}
+}
+
+func TestRTSPSendFrameFailsClosed(t *testing.T) {
+	transport := NewRTSPTransport(defaultClusterRTSPConfig())
+	frame := rtpTestFrame()
+	want := errors.New("packetizer failed")
+	malformed := &pionrtp.Packet{Header: pionrtp.Header{Extension: true}, Payload: []byte{0x01}}
+	malformed.ExtensionProfile = 0
+	if err := malformed.SetExtension(0, []byte{0x01}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		pkt  pkgrtp.Packetizer
+	}{
+		{"packetizer error", failingRTPPacketizer{err: want}},
+		{"empty output", failingRTPPacketizer{}},
+		{"nil packet", failingRTPPacketizer{packets: []*pionrtp.Packet{nil}}},
+		{"marshal error", failingRTPPacketizer{packets: []*pionrtp.Packet{malformed}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := transport.sendRTSPFrame(context.Background(), &bytes.Buffer{}, frame, tc.pkt, pkgrtp.NewSession(96, 90000), 0); err == nil {
+				t.Fatal("invalid RTP output was accepted")
+			}
+		})
 	}
 }

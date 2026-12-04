@@ -1,14 +1,12 @@
 package rtsp
 
 import (
-	"encoding/base64"
 	"net/url"
 	"path"
 	"strconv"
 	"strings"
 
 	"github.com/im-pingo/liveforge/pkg/avframe"
-	pkgrtp "github.com/im-pingo/liveforge/pkg/rtp"
 	"github.com/im-pingo/liveforge/pkg/sdp"
 )
 
@@ -84,6 +82,9 @@ func sdpToMediaInfoWithPT(sd *sdp.SessionDescription) (*avframe.MediaInfo, PTMap
 				if info.Channels == 0 {
 					info.Channels = 1
 				}
+				if codec == avframe.CodecAAC {
+					info.AudioSequenceHeader = sdp.ParseAACConfig(md.FMTP(pt))
+				}
 			}
 		}
 	}
@@ -94,39 +95,7 @@ func sdpToMediaInfoWithPT(sd *sdp.SessionDescription) (*avframe.MediaInfo, PTMap
 // parseSPropParameterSets extracts SPS/PPS from the fmtp sprop-parameter-sets
 // value and returns them as an AVCDecoderConfigurationRecord (matching RTMP/FLV format).
 func parseSPropParameterSets(fmtp string) []byte {
-	// Find sprop-parameter-sets in fmtp string
-	// Format: "packetization-mode=1; sprop-parameter-sets=base64sps,base64pps; ..."
-	for _, part := range strings.Split(fmtp, ";") {
-		part = strings.TrimSpace(part)
-		if strings.HasPrefix(part, "sprop-parameter-sets=") {
-			val := part[len("sprop-parameter-sets="):]
-			params := strings.Split(val, ",")
-			var sps, pps []byte
-			for _, p := range params {
-				p = strings.TrimSpace(p)
-				if p == "" {
-					continue
-				}
-				data, err := base64.StdEncoding.DecodeString(p)
-				if err != nil || len(data) == 0 {
-					continue
-				}
-				nalType := data[0] & 0x1F
-				if nalType == 7 && sps == nil {
-					sps = data
-				} else if nalType == 8 && pps == nil {
-					pps = data
-				}
-			}
-			if sps != nil && pps != nil {
-				return pkgrtp.BuildAVCDecoderConfig(
-					append(append([]byte{0, 0, 0, 1}, sps...), append([]byte{0, 0, 0, 1}, pps...)...),
-				)
-			}
-			return nil
-		}
-	}
-	return nil
+	return sdp.ParseH264SPropParameterSets(fmtp)
 }
 
 // extractTrackID extracts the trackID from an RTSP URL.

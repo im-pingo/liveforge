@@ -1,6 +1,7 @@
 package rtsp
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/im-pingo/liveforge/pkg/avframe"
@@ -126,5 +127,18 @@ func TestSdpToMediaInfoDefaultChannels(t *testing.T) {
 	}
 	if info.Channels != 1 {
 		t.Errorf("Channels = %d, want 1 (default)", info.Channels)
+	}
+}
+
+func TestSdpToMediaInfoAACConfig(t *testing.T) {
+	raw := "v=0\r\no=- 0 0 IN IP4 0.0.0.0\r\ns=test\r\nt=0 0\r\n" +
+		"m=audio 0 RTP/AVP 101\r\na=rtpmap:101 MPEG4-GENERIC/44100\r\na=fmtp:101 mode=AAC-hbr;config=1210\r\n"
+	sd, err := sdp.Parse([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := sdpToMediaInfo(sd)
+	if info.AudioCodec != avframe.CodecAAC || !bytes.Equal(info.AudioSequenceHeader, []byte{0x12, 0x10}) {
+		t.Fatalf("AAC media info = %+v", info)
 	}
 }

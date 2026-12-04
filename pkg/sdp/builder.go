@@ -2,6 +2,7 @@ package sdp
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -84,6 +85,14 @@ func BuildFromMediaInfo(info *avframe.MediaInfo, baseURL string, serverAddr stri
 
 	if info.HasAudio() {
 		md := buildMediaDesc("audio", info.AudioCodec, info.SampleRate, info.Channels, trackIdx)
+		if info.AudioCodec == avframe.CodecAAC && len(info.AudioSequenceHeader) > 0 {
+			for i, attribute := range md.Attributes {
+				if attribute.Key == "fmtp" {
+					md.Attributes[i].Value += ";config=" + hex.EncodeToString(info.AudioSequenceHeader)
+					break
+				}
+			}
+		}
 		sd.Media = append(sd.Media, md)
 	}
 

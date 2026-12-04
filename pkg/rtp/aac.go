@@ -26,6 +26,9 @@ func (p *AACPacketizer) Packetize(frame *avframe.AVFrame, mtu int) ([]*pionrtp.P
 	}
 
 	frameSize := len(frame.Payload)
+	if frameSize > 8191 {
+		return nil, fmt.Errorf("AAC frame exceeds 13-bit AU size: %d", frameSize)
+	}
 
 	// AU-headers-length: number of bits in the AU-headers section.
 	// One AU-header is 16 bits, so AU-headers-length = 16 = 0x0010.
@@ -59,17 +62,19 @@ func (d *AACDepacketizer) Depacketize(pkt *pionrtp.Packet) (*avframe.AVFrame, er
 		return nil, fmt.Errorf("AAC RTP payload too short: %d bytes", len(payload))
 	}
 
-	// Read AU-headers-length (in bits) and compute header bytes to skip.
+	// This packetizer uses one 16-bit AU header; reject other layouts rather
+	// than merging multiple samples or publishing an empty one.
 	auHeadersLengthBits := binary.BigEndian.Uint16(payload[0:2])
-	auHeadersBytes := (int(auHeadersLengthBits) + 7) / 8 // round up to bytes
-
-	headerSize := 2 + auHeadersBytes // 2 bytes for AU-headers-length + AU-headers
-	if len(payload) < headerSize {
-		return nil, fmt.Errorf("AAC RTP payload too short for AU-headers: need %d, got %d", headerSize, len(payload))
+	if auHeadersLengthBits != 16 {
+		return nil, fmt.Errorf("unsupported AAC AU header length: %d bits", auHeadersLengthBits)
 	}
-
-	aacData := make([]byte, len(payload)-headerSize)
-	copy(aacData, payload[headerSize:])
+	auHeader := binary.BigEndian.Uint16(payload[2:4])
+	auSize := int(auHeader >> 3)
+	if auSize == 0 || auSize != len(payload)-4 {
+		return nil, fmt.Errorf("invalid AAC AU size: declared %d, payload %d", auSize, len(payload)-4)
+	}
+	aacData := make([]byte, auSize)
+	copy(aacData, payload[4:])
 
 	return &avframe.AVFrame{
 		MediaType: avframe.MediaTypeAudio,
