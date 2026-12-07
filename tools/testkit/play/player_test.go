@@ -753,7 +753,7 @@ func TestHLSPlayFMP4(t *testing.T) {
 }
 
 func TestWSFLVPlay(t *testing.T) {
-	srv := testutil.StartTestServer(t, testutil.WithRTMP(), testutil.WithHTTPStream(), testutil.WithAPI())
+	srv := testutil.StartTestServer(t, testutil.WithRTMP(), testutil.WithHTTPStream(), testutil.WithWebSocket(), testutil.WithAPI())
 
 	// Push via RTMP in background so there is a stream for WS-FLV to subscribe to.
 	src := source.NewFLVSourceLoop(0)

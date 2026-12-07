@@ -94,6 +94,16 @@ func WithLLHLS(container string) Option {
 	}
 }
 
+// WithWebSocket enables WebSocket playback on the HTTP stream listener.
+func WithWebSocket() Option {
+	return func(c *config.Config) {
+		c.WS.Enabled = true
+		if c.WS.Path == "" {
+			c.WS.Path = "/ws/{stream}.{format}"
+		}
+	}
+}
+
 // WithAPI enables the management API module on an auto-allocated port.
 func WithAPI() Option {
 	return func(c *config.Config) {
