@@ -88,9 +88,10 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 		if err != nil {
 			return fmt.Errorf("prepare %s RTP track: %w", md.Type, err)
 		}
-		if md.Type == "video" {
+		switch md.Type {
+		case "video":
 			videoPkt, videoSession = packetizer, session
-		} else if md.Type == "audio" {
+		case "audio":
 			audioPkt, audioSession = packetizer, session
 		}
 	}
@@ -117,8 +118,11 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 			return fmt.Errorf("SETUP track %d: %w", i, err)
 		}
 		rtpChannel, rtcpChannel, err := parseRTSPInterleaved(resp.headers.Get("Transport"))
-		if err != nil || usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
-			return fmt.Errorf("SETUP track %d: invalid or duplicate interleaved channels: %v", i, err)
+		if err != nil {
+			return fmt.Errorf("SETUP track %d: invalid interleaved channels: %w", i, err)
+		}
+		if usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
+			return fmt.Errorf("SETUP track %d: duplicate interleaved channels %d-%d", i, rtpChannel, rtcpChannel)
 		}
 		usedChannels[rtpChannel], usedChannels[rtcpChannel] = true, true
 		if md.Type == "video" {
@@ -204,18 +208,26 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 }
 
 func newRTSPPushTrack(codec avframe.CodecType, md *sdp.MediaDescription) (pkgrtp.Packetizer, *pkgrtp.Session, error) {
-	if len(md.Formats) == 0 || md.Formats[0] < 0 || md.Formats[0] > 127 {
+	if len(md.Formats) == 0 {
 		return nil, nil, fmt.Errorf("missing valid SDP payload type")
 	}
-	rtpMap := md.RTPMap(md.Formats[0])
-	if rtpMap == nil || rtpMap.ClockRate <= 0 || uint64(rtpMap.ClockRate) > uint64(^uint32(0)) {
+	payloadType := md.Formats[0]
+	if payloadType < 0 || payloadType > 127 {
+		return nil, nil, fmt.Errorf("missing valid SDP payload type")
+	}
+	rtpMap := md.RTPMap(payloadType)
+	if rtpMap == nil {
+		return nil, nil, fmt.Errorf("missing valid SDP RTP clock")
+	}
+	clockRate := rtpMap.ClockRate
+	if clockRate <= 0 || uint64(clockRate) > uint64(^uint32(0)) {
 		return nil, nil, fmt.Errorf("missing valid SDP RTP clock")
 	}
 	packetizer, err := pkgrtp.NewPacketizer(codec)
 	if err != nil {
 		return nil, nil, err
 	}
-	return packetizer, pkgrtp.NewSession(uint8(md.Formats[0]), uint32(rtpMap.ClockRate)), nil
+	return packetizer, pkgrtp.NewSession(uint8(payloadType), uint32(clockRate)), nil
 }
 
 func (t *RTSPTransport) sendRTSPFrame(ctx context.Context, conn io.Writer, frame *avframe.AVFrame, pkt pkgrtp.Packetizer, session *pkgrtp.Session, channel int) error {
@@ -310,8 +322,11 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 			return fmt.Errorf("SETUP track %d: %w", i, err)
 		}
 		rtpChannel, rtcpChannel, err := parseRTSPInterleaved(resp.headers.Get("Transport"))
-		if err != nil || usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
-			return fmt.Errorf("SETUP track %d: invalid or duplicate interleaved channels: %v", i, err)
+		if err != nil {
+			return fmt.Errorf("SETUP track %d: invalid interleaved channels: %w", i, err)
+		}
+		if usedChannels[rtpChannel] || usedChannels[rtcpChannel] {
+			return fmt.Errorf("SETUP track %d: duplicate interleaved channels %d-%d", i, rtpChannel, rtcpChannel)
 		}
 		usedChannels[rtpChannel], usedChannels[rtcpChannel] = true, true
 		tracks[rtpChannel] = requestedTracks[channel]

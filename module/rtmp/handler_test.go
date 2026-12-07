@@ -358,7 +358,7 @@ func TestHandlerSecondPublishReleasesPreviousStream(t *testing.T) {
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 	defer serverConn.Close()
-	go io.Copy(io.Discard, clientConn)
+	go func() { _, _ = io.Copy(io.Discard, clientConn) }()
 
 	handler := NewHandler(serverConn, hub, bus, 4096, nil)
 	handler.app = "live"
@@ -372,7 +372,7 @@ func TestHandlerSecondPublishReleasesPreviousStream(t *testing.T) {
 	if err := handler.onPublish([]any{"publish", float64(1), nil, "second"}); err != nil {
 		t.Fatalf("second publish: %v", err)
 	}
-	if stream, ok := hub.Find("live/first"); ok && stream.Publisher() != nil {
+	if stream, found := hub.Find("live/first"); found && stream.Publisher() != nil {
 		t.Fatal("second publish left the first stream with an orphaned publisher")
 	}
 	second, ok := hub.Find("live/second")
@@ -390,7 +390,7 @@ func TestHandlerSecondPlayRejected(t *testing.T) {
 	clientConn, serverConn := net.Pipe()
 	defer clientConn.Close()
 	defer serverConn.Close()
-	go io.Copy(io.Discard, clientConn)
+	go func() { _, _ = io.Copy(io.Discard, clientConn) }()
 
 	handler := NewHandler(serverConn, hub, bus, 4096, nil)
 	handler.app = "live"

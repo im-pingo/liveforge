@@ -156,11 +156,9 @@ func (m *Module) Init(s *core.Server) error {
 	m.handlerCtx, m.handlerCancel = context.WithCancel(context.Background())
 
 	mux := http.NewServeMux()
-	wsPrefix := "/ws"
 	if cfg.WS.Enabled {
-		wsPrefix = websocketRoutePrefix(cfg.WS.Path)
-		m.wsPrefix = wsPrefix
-		mux.HandleFunc(wsPrefix+"/{path...}", m.handleWebSocket)
+		m.wsPrefix = websocketRoutePrefix(cfg.WS.Path)
+		mux.HandleFunc(m.wsPrefix+"/{path...}", m.handleWebSocket)
 	}
 	mux.HandleFunc("/{path...}", m.handleStream)
 	handler := http.Handler(mux)

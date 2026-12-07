@@ -9,10 +9,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/emiago/sipgo/sip"
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/portalloc"
-	"github.com/emiago/sipgo/sip"
 )
 
 func TestChannelLiveAndPlaybackDeleteRoutesReachHandlers(t *testing.T) {

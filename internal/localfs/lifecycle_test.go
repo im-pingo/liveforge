@@ -38,25 +38,25 @@ func TestRootAndDirFileLifecycle(t *testing.T) {
 	if pending.Name() != filepath.Join(dir.Path(), "segment.partial") || pending.RelPath() != "live/channel/segment.partial" {
 		t.Fatalf("pending identity = %q, %q", pending.Name(), pending.RelPath())
 	}
-	if _, err := pending.File.Write([]byte("media")); err != nil {
+	if _, err = pending.File.Write([]byte("media")); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.File.Close(); err != nil {
+	if err = pending.File.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.PublishAs("segment.ts"); err != nil {
+	if err = pending.PublishAs("segment.ts"); err != nil {
 		t.Fatal(err)
 	}
 	if pending.RelPath() != "live/channel/segment.ts" {
 		t.Fatalf("published path = %q", pending.RelPath())
 	}
-	if _, err := pending.StatSibling("segment.ts"); err != nil {
+	if _, err = pending.StatSibling("segment.ts"); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.WriteSiblingAtomic("metadata.json", []byte("{}"), 0600); err != nil {
+	if err = pending.WriteSiblingAtomic("metadata.json", []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := root.WriteFileAtomic("live/channel/index.m3u8", []byte("#EXTM3U"), 0600); err != nil {
+	if err = root.WriteFileAtomic("live/channel/index.m3u8", []byte("#EXTM3U"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -68,23 +68,23 @@ func TestRootAndDirFileLifecycle(t *testing.T) {
 	if info.Size() != 5 {
 		t.Fatalf("segment size = %d", info.Size())
 	}
-	if err := file.Close(); err != nil {
+	if err = file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := dir.Stat("segment.ts"); err != nil {
+	if _, err = dir.Stat("segment.ts"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := root.Stat("live/channel/segment.ts"); err != nil {
+	if _, err = root.Stat("live/channel/segment.ts"); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := root.ReadFile("live/channel/segment.ts"); err != nil || string(data) != "media" {
-		t.Fatalf("published media = %q, %v", data, err)
+	if data, readErr := root.ReadFile("live/channel/segment.ts"); readErr != nil || string(data) != "media" {
+		t.Fatalf("published media = %q, %v", data, readErr)
 	}
 	rootFile, _, err := root.Open("live/channel/segment.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rootFile.Close(); err != nil {
+	if err = rootFile.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,7 +97,7 @@ func TestRootAndDirFileLifecycle(t *testing.T) {
 	if err != nil || name != "segment-2.ts" {
 		t.Fatalf("collision-safe move = %q, %v", name, err)
 	}
-	if _, err := root.Stat("live/channel/segment.ts"); !errors.Is(err, ErrNotFound) {
+	if _, err = root.Stat("live/channel/segment.ts"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("old media remains: %v", err)
 	}
 
@@ -106,14 +106,14 @@ func TestRootAndDirFileLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sibling.Close(); _ = sibling.File.Close() })
-	if _, err := sibling.File.Write([]byte("next")); err != nil {
+	if _, err = sibling.File.Write([]byte("next")); err != nil {
 		t.Fatal(err)
 	}
-	if err := sibling.File.Close(); err != nil {
+	if err = sibling.File.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if moved, err := sibling.PreserveAs(func(int) string { return "next.failed" }); err != nil || moved != "live/channel/next.failed" {
-		t.Fatalf("preserve = %q, %v", moved, err)
+	if moved, preserveErr := sibling.PreserveAs(func(int) string { return "next.failed" }); preserveErr != nil || moved != "live/channel/next.failed" {
+		t.Fatalf("preserve = %q, %v", moved, preserveErr)
 	}
 
 	entries, err := dir.List(context.Background())
@@ -169,10 +169,10 @@ func TestPinnedDirRejectsReplacedPath(t *testing.T) {
 	outside := t.TempDir()
 	original := filepath.Join(root.Path(), "live", "channel")
 	moved := filepath.Join(root.Path(), "live", "moved")
-	if err := os.Rename(original, moved); err != nil {
+	if err = os.Rename(original, moved); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, original); err != nil {
+	if err = os.Symlink(outside, original); err != nil {
 		t.Fatal(err)
 	}
 
@@ -181,38 +181,38 @@ func TestPinnedDirRejectsReplacedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pending.Close(); _ = pending.File.Close() })
-	if _, err := pending.File.Write([]byte("pinned")); err != nil {
+	if _, err = pending.File.Write([]byte("pinned")); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.File.Close(); err != nil {
+	if err = pending.File.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.PublishAs("pinned.ts"); err != nil {
+	if err = pending.PublishAs("pinned.ts"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(moved, "redirect")); err != nil {
+	if err = os.Symlink(outside, filepath.Join(moved, "redirect")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(outside, "pinned.ts")); !errors.Is(err, os.ErrNotExist) {
+	if _, err = os.Stat(filepath.Join(outside, "pinned.ts")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("write escaped through replacement symlink: %v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(moved, "pinned.ts")); err != nil || string(data) != "pinned" {
-		t.Fatalf("pinned directory media = %q, %v", data, err)
+	if data, readErr := os.ReadFile(filepath.Join(moved, "pinned.ts")); readErr != nil || string(data) != "pinned" {
+		t.Fatalf("pinned directory media = %q, %v", data, readErr)
 	}
-	if _, err := root.ReadFile("live/channel/pinned.ts"); !errors.Is(err, ErrInvalidPath) {
+	if _, err = root.ReadFile("live/channel/pinned.ts"); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("root followed replacement symlink: %v", err)
 	}
 	file, _, err := dir.Open("pinned.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := file.Close(); err != nil {
+	if err = file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := dir.Open("redirect"); !errors.Is(err, ErrInvalidPath) {
+	if _, _, err = dir.Open("redirect"); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("pinned directory followed child symlink: %v", err)
 	}
-	if err := dir.Remove("redirect"); !errors.Is(err, ErrInvalidPath) {
+	if err = dir.Remove("redirect"); !errors.Is(err, ErrInvalidPath) {
 		t.Fatalf("pinned directory removed child symlink: %v", err)
 	}
 	regular, err := dir.List(context.Background())

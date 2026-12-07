@@ -3,6 +3,7 @@ package rtp
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"testing"
 
 	"github.com/im-pingo/liveforge/pkg/avframe"
@@ -13,14 +14,21 @@ import (
 // access unit, matching what ffmpeg emits without -muxdelay 0.
 func aacHBRPacket(t *testing.T, timestamp uint32, aus ...[]byte) *pionrtp.Packet {
 	t.Helper()
+	headerBits := 16 * len(aus)
+	if headerBits <= 0 || headerBits > math.MaxUint16 {
+		t.Fatalf("invalid test AU count %d", len(aus))
+		return nil
+	}
 	headers := make([]byte, 2*len(aus))
 	payload := make([]byte, 2, 2+len(headers))
-	binary.BigEndian.PutUint16(payload, uint16(16*len(aus)))
+	binary.BigEndian.PutUint16(payload, uint16(headerBits))
 	for i, au := range aus {
-		if len(au) == 0 || len(au) > 8191 {
+		sizeBits := len(au) << 3
+		if len(au) == 0 || sizeBits > math.MaxUint16 {
 			t.Fatalf("invalid test AU %d size %d", i, len(au))
+			return nil
 		}
-		binary.BigEndian.PutUint16(headers[2*i:], uint16(len(au)<<3))
+		binary.BigEndian.PutUint16(headers[2*i:], uint16(sizeBits))
 	}
 	payload = append(payload, headers...)
 	for _, au := range aus {
@@ -177,14 +185,14 @@ func TestAACDepacketizeFramesSplitsAccessUnits(t *testing.T) {
 
 func TestAACDepacketizeFramesRejectsMalformedPackets(t *testing.T) {
 	tests := map[string][]byte{
-		"zero AU headers length":        {0x00, 0x00},
-		"partial AU header":             {0x00, 0x08, 0x00, 0x18},
-		"truncated AU header table":     {0x00, 0x20, 0x00, 0x18},
-		"zero-sized AU":                 {0x00, 0x10, 0x00, 0x00},
-		"AU overruns payload":           {0x00, 0x10, 0x00, 0x18, 0xaa},
-		"trailing bytes after AUs":      {0x00, 0x10, 0x00, 0x08, 0xaa, 0xbb},
-		"second AU overruns payload":    {0x00, 0x20, 0x00, 0x08, 0x00, 0x20, 0xaa, 0xbb},
-		"multi-AU trailing bytes":       {0x00, 0x20, 0x00, 0x08, 0x00, 0x08, 0xaa, 0xbb, 0xcc},
+		"zero AU headers length":     {0x00, 0x00},
+		"partial AU header":          {0x00, 0x08, 0x00, 0x18},
+		"truncated AU header table":  {0x00, 0x20, 0x00, 0x18},
+		"zero-sized AU":              {0x00, 0x10, 0x00, 0x00},
+		"AU overruns payload":        {0x00, 0x10, 0x00, 0x18, 0xaa},
+		"trailing bytes after AUs":   {0x00, 0x10, 0x00, 0x08, 0xaa, 0xbb},
+		"second AU overruns payload": {0x00, 0x20, 0x00, 0x08, 0x00, 0x20, 0xaa, 0xbb},
+		"multi-AU trailing bytes":    {0x00, 0x20, 0x00, 0x08, 0x00, 0x08, 0xaa, 0xbb, 0xcc},
 	}
 	for name, payload := range tests {
 		t.Run(name, func(t *testing.T) {

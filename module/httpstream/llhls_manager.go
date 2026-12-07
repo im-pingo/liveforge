@@ -13,8 +13,8 @@ import (
 // LLHLSManager orchestrates LL-HLS segment production and playlist serving.
 type LLHLSManager struct {
 	discontinuitySeq int // cumulative discontinuity tags emitted so far
-	mu   sync.Mutex
-	cond *sync.Cond
+	mu               sync.Mutex
+	cond             *sync.Cond
 
 	segments     []*LLHLSSegment
 	currentParts []*LLHLSPart

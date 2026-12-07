@@ -14,10 +14,10 @@ func TestLocalStorageTreatsPartialRecordingAsActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "live"), 0o755); err != nil {
+	if err = os.MkdirAll(filepath.Join(root, "live"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "live", "cam.mp4.partial"), []byte("data"), 0o644); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "live", "cam.mp4.partial"), []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,7 +43,7 @@ func TestLocalStorageOpenRejectsNonMediaFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"notes.txt", "cam.mp4.liveforge.json"} {
-		if err := os.WriteFile(filepath.Join(root, "live", name), []byte("data"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "live", name), []byte("data"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := storage.Open(context.Background(), "live/"+name); err == nil {

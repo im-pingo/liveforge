@@ -382,10 +382,10 @@ func TestChunkWriterSerializesConcurrentWrites(t *testing.T) {
 		go func(w int) {
 			defer wg.Done()
 			for i := 0; i < perWriter; i++ {
-				payload := []byte(strings.Repeat(string(rune('a'+w)), 40) + "-" + strconv.Itoa(i))
+				payload := []byte(strings.Repeat("abcd"[w:w+1], 40) + "-" + strconv.Itoa(i))
 				if err := cw.WriteMessage(3, &Message{
 					TypeID:  MsgAMF0Command,
-					Length:  uint32(len(payload)),
+					Length:  uint32(len(payload)), //nolint:gosec // test payloads are under 64 bytes
 					Payload: payload,
 				}); err != nil {
 					return
