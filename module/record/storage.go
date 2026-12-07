@@ -368,13 +368,40 @@ func (s *LocalStorage) Stat(ctx context.Context, id string) (RecordingInfo, erro
 	if info.StartedAt.IsZero() {
 		info.StartedAt = fileInfo.ModTime().UTC()
 	}
-	if info.State == "" {
+	if strings.HasSuffix(cleanID, ".partial") {
+		// A pending upload is still being written; never present it as a
+		// completed recording.
+		info.State = RecordingActive
+	} else if info.State == "" {
 		info.State = RecordingCompleted
 		if strings.HasSuffix(cleanID, ".failed") {
 			info.State = RecordingFailed
 		}
 	}
 	return info, nil
+}
+
+// isRecordingMediaID reports whether id names a recording media file rather
+// than an arbitrary file under the storage root.
+func isRecordingMediaID(id string) bool {
+	base := id
+	for _, suffix := range []string{".partial", ".failed"} {
+		base = strings.TrimSuffix(base, suffix)
+	}
+	ext := strings.ToLower(filepath.Ext(base))
+	switch ext {
+	case ".mp4", ".flv", ".ts", ".m3u8", ".m4s":
+		return true
+	}
+	// Recovered failed recordings may carry an ".orphan-<stamp>-<attempt>"
+	// marker before the final ".failed" suffix.
+	if strings.HasPrefix(ext, ".orphan-") {
+		switch strings.ToLower(filepath.Ext(strings.TrimSuffix(base, ext))) {
+		case ".mp4", ".flv", ".ts", ".m3u8", ".m4s":
+			return true
+		}
+	}
+	return false
 }
 
 func (s *LocalStorage) Open(ctx context.Context, id string) (ReadSeekCloser, RecordingInfo, error) {
@@ -388,6 +415,9 @@ func (s *LocalStorage) Open(ctx context.Context, id string) (ReadSeekCloser, Rec
 	cleanID, err := cleanRecordingID(id)
 	if err != nil {
 		return nil, RecordingInfo{}, err
+	}
+	if !isRecordingMediaID(cleanID) {
+		return nil, RecordingInfo{}, ErrInvalidRecordingID
 	}
 	file, _, err := s.fs.Open(cleanID)
 	if err != nil {

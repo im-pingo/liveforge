@@ -168,7 +168,7 @@ func (h *Handlers) handleRecordingDownload(w http.ResponseWriter, r *http.Reques
 		modified = info.StartedAt
 	}
 	setRecordingMediaWriteDeadline(w)
-	http.ServeContent(w, r, path.Base(info.ID), modified, reader)
+	http.ServeContent(withRecordingMediaDeadline(w), r, path.Base(info.ID), modified, reader)
 }
 
 func (h *Handlers) handleRecordingPlay(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +207,7 @@ func (h *Handlers) handleRecordingPlay(w http.ResponseWriter, r *http.Request) {
 		modified = info.StartedAt
 	}
 	setRecordingMediaWriteDeadline(w)
-	http.ServeContent(w, r, path.Base(info.ID), modified, reader)
+	http.ServeContent(withRecordingMediaDeadline(w), r, path.Base(info.ID), modified, reader)
 }
 
 func (h *Handlers) acquireRecordingMediaConnection(w http.ResponseWriter) (func(), bool) {
@@ -223,6 +223,32 @@ func (h *Handlers) acquireRecordingMediaConnection(w http.ResponseWriter) (func(
 
 func setRecordingMediaWriteDeadline(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(recordingMediaWriteTimeout))
+}
+
+// recordingDeadlineWriter refreshes the connection write deadline before every
+// media write. A single absolute deadline truncated any download longer than
+// the timeout even while the client kept reading.
+type recordingDeadlineWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+func (w *recordingDeadlineWriter) Write(p []byte) (int, error) {
+	_ = w.controller.SetWriteDeadline(time.Now().Add(w.timeout))
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *recordingDeadlineWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func withRecordingMediaDeadline(w http.ResponseWriter) http.ResponseWriter {
+	return &recordingDeadlineWriter{
+		ResponseWriter: w,
+		controller:     http.NewResponseController(w),
+		timeout:        recordingMediaWriteTimeout,
+	}
 }
 
 func recordingMediaType(info record.RecordingInfo) string {

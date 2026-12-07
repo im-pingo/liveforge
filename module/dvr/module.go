@@ -399,10 +399,11 @@ func dvrSessionMatchesEvent(session *Session, ctx *core.EventContext) bool {
 	if session == nil || ctx == nil {
 		return true
 	}
-	if ctx.StreamInstanceID != 0 && session.snapshot.StreamInstanceID != ctx.StreamInstanceID {
+	snapshot := session.startupSnapshot()
+	if ctx.StreamInstanceID != 0 && snapshot.StreamInstanceID != ctx.StreamInstanceID {
 		return false
 	}
-	if ctx.PublisherGeneration != 0 && session.snapshot.Generation != ctx.PublisherGeneration {
+	if ctx.PublisherGeneration != 0 && snapshot.Generation != ctx.PublisherGeneration {
 		return false
 	}
 	return ctx.PublisherID == "" || session.publisherID == ctx.PublisherID

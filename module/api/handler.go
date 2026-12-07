@@ -237,7 +237,9 @@ func (h *Handlers) handleStreamDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	stream.Close()
-	h.server.StreamHub().Remove(key)
+	// Only remove the instance that was closed; a publisher that reconnected
+	// while Close ran owns the key now.
+	h.server.StreamHub().RemoveIf(key, stream)
 	writeJSON(w, http.StatusOK, nil)
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/muxer/flv"
 	"github.com/im-pingo/liveforge/pkg/muxer/fmp4"
+	"github.com/im-pingo/liveforge/pkg/util"
 	"github.com/im-pingo/liveforge/pkg/muxer/mp4"
 )
 
@@ -314,7 +315,7 @@ type FileWriter struct {
 	object        WriteObject
 	file          mediaFile
 	filePath      string
-	recordingID   string
+	recordingID   atomic.Value // string
 	startTime     time.Time
 	bytesWritten  atomic.Int64
 	totalBytes    atomic.Int64
@@ -354,6 +355,9 @@ func NewFileWriter(streamKey string, cfg config.RecordConfig) (*FileWriter, erro
 }
 
 func newFileWriterWithStorage(streamKey string, cfg config.RecordConfig, storage Storage, pathTemplate string, metrics *RecordingMetrics) (*FileWriter, error) {
+	if !util.ValidStreamKey(streamKey) {
+		return nil, fmt.Errorf("invalid recording stream key %q", streamKey)
+	}
 	now := time.Now().UTC()
 	w := &FileWriter{
 		cfg:          cfg,
@@ -502,7 +506,12 @@ func (w *FileWriter) FilePath() string {
 	return w.filePath
 }
 
-func (w *FileWriter) RecordingID() string { return w.recordingID }
+func (w *FileWriter) RecordingID() string {
+	if value := w.recordingID.Load(); value != nil {
+		return value.(string)
+	}
+	return ""
+}
 
 func (w *FileWriter) BytesWritten() int64 { return w.totalBytes.Load() }
 
@@ -535,7 +544,7 @@ func (w *FileWriter) openFile() error {
 	w.object = object
 	w.file = retry
 	w.filePath = object.Name()
-	w.recordingID = id
+	w.recordingID.Store(id)
 	w.headerDone = false
 	w.hasMedia = false
 	w.bytesWritten.Store(0)
@@ -692,7 +701,7 @@ func (w *FileWriter) finishCurrent(cause error) error {
 		}
 	}
 	if info.ID != "" {
-		w.recordingID = info.ID
+		w.recordingID.Store(info.ID)
 		if local, ok := w.storage.(*LocalStorage); ok {
 			w.filePath = filepath.Join(local.Root(), filepath.FromSlash(info.ID))
 		} else if strings.HasSuffix(w.filePath, ".partial") {

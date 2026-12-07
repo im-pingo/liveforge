@@ -151,6 +151,33 @@ func (h *StreamHub) Remove(key string) {
 	}) //nolint:errcheck
 }
 
+// RemoveIf removes key only while it still maps to stream. It returns false
+// when a replacement stream already owns the key, so callers cannot delete a
+// reconnected publisher.
+func (h *StreamHub) RemoveIf(key string, stream *Stream) bool {
+	if stream == nil {
+		return false
+	}
+	h.mu.Lock()
+	current, ok := h.streams[key]
+	if !ok || current != stream {
+		h.mu.Unlock()
+		return false
+	}
+	delete(h.streams, key)
+	h.removeOrderedStreamLocked(key, stream)
+	h.mu.Unlock()
+
+	stream.Close()
+	_ = h.eventBus.Emit(EventStreamDestroy, &EventContext{
+		StreamKey:           key,
+		StreamInstanceID:    stream.InstanceID(),
+		PublisherGeneration: stream.LastPublisherGeneration(),
+		PublisherID:         stream.LastPublisherID(),
+	}) //nolint:errcheck
+	return true
+}
+
 func (h *StreamHub) removeIfCurrent(key string, stream *Stream) {
 	h.mu.Lock()
 	current, ok := h.streams[key]

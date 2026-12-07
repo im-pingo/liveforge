@@ -129,11 +129,16 @@ func TestRecordingMediaSetsWriteDeadlineAndReleasesConnectionSlot(t *testing.T) 
 			if response.Code != http.StatusOK {
 				t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
 			}
-			if len(response.deadlines) != 1 {
-				t.Fatalf("write deadlines = %v, want exactly one", response.deadlines)
+			if len(response.deadlines) == 0 {
+				t.Fatal("recording media write set no deadline")
 			}
-			if got := response.deadlines[0]; got.Before(started.Add(9*time.Second)) || got.After(started.Add(11*time.Second)) {
-				t.Fatalf("write deadline = %v, want about 10s after start", got)
+			// ServeContent writes the body through the wrapping writer, which
+			// refreshes the deadline for every write instead of relying on one
+			// absolute deadline for the whole transfer.
+			for _, deadline := range response.deadlines {
+				if deadline.Before(started.Add(9*time.Second)) || deadline.After(time.Now().Add(11*time.Second)) {
+					t.Fatalf("write deadline = %v, want about 10s from the write", deadline)
+				}
 			}
 			if provider.opened != 1 {
 				t.Fatalf("OpenRecording calls = %d, want 1", provider.opened)

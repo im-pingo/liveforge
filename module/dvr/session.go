@@ -27,6 +27,7 @@ type Session struct {
 	streamKey   string
 	stream      *core.Stream
 	snapshot    core.StreamStartupSnapshot
+	snapshotMu  sync.RWMutex
 	publisherID string
 	cfg         config.DVRConfig
 	index       *SegmentIndex
@@ -63,6 +64,21 @@ type Session struct {
 	lastError   atomic.Pointer[string]
 	metrics     *DVRMetrics
 	wrapSegment func(segmentFile) segmentFile
+}
+
+// startupSnapshot returns the session's immutable startup view.
+func (s *Session) startupSnapshot() core.StreamStartupSnapshot {
+	s.snapshotMu.RLock()
+	defer s.snapshotMu.RUnlock()
+	return s.snapshot
+}
+
+// setStartupSnapshot publishes a refreshed startup view; it is read by
+// publish-event matching on the module goroutine.
+func (s *Session) setStartupSnapshot(snapshot core.StreamStartupSnapshot) {
+	s.snapshotMu.Lock()
+	s.snapshot = snapshot
+	s.snapshotMu.Unlock()
 }
 
 type segmentFile interface {
@@ -175,7 +191,7 @@ func (s *Session) Run() {
 		case <-readCtx.Done():
 		}
 	}()
-	snapshot := s.snapshot
+	snapshot := s.startupSnapshot()
 	if snapshot.Generation != 0 && !s.stream.IsPublisherGeneration(snapshot.Generation) {
 		if _, ended := snapshot.GenerationEndCursor(); !ended {
 			return
@@ -187,7 +203,7 @@ func (s *Session) Run() {
 			return
 		}
 		snapshot = readySnapshot
-		s.snapshot = snapshot
+		s.setStartupSnapshot(snapshot)
 	}
 	s.videoCodec = snapshot.MediaInfo.VideoCodec
 	s.audioCodec = snapshot.MediaInfo.AudioCodec
@@ -710,11 +726,7 @@ func resolvePath(pathTemplate, streamKey string) string {
 }
 
 func validStreamKey(streamKey string) bool {
-	if streamKey == "" || filepath.IsAbs(streamKey) || strings.Contains(streamKey, "\\") {
-		return false
-	}
-	clean := filepath.Clean(filepath.FromSlash(streamKey))
-	return clean != "." && clean != ".." && !strings.HasPrefix(clean, ".."+string(filepath.Separator))
+	return util.ValidStreamKey(streamKey)
 }
 
 func rebuildSegmentIndex(dir *localfs.Dir, segDir string, segmentDuration time.Duration, minimumNext int) (*SegmentIndex, int, int, error) {

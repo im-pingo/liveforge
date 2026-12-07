@@ -170,3 +170,30 @@ func TestStreamHubMaxStreams(t *testing.T) {
 		t.Error("expected error when exceeding max_streams limit")
 	}
 }
+
+func TestStreamHubRemoveIfOnlyRemovesMatchingInstance(t *testing.T) {
+	bus := NewEventBus()
+	hub := NewStreamHub(newTestStreamConfig(), config.LimitsConfig{}, bus)
+
+	original, err := hub.GetOrCreate("live/remove-if")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original.Close()
+	replacement, err := hub.GetOrCreate("live/remove-if")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.RemoveIf("live/remove-if", original) {
+		t.Fatal("RemoveIf matched a replaced stream instance")
+	}
+	if current, ok := hub.Find("live/remove-if"); !ok || current != replacement {
+		t.Fatal("RemoveIf removed the replacement stream")
+	}
+	if !hub.RemoveIf("live/remove-if", replacement) {
+		t.Fatal("RemoveIf refused the current stream instance")
+	}
+	if _, ok := hub.Find("live/remove-if"); ok {
+		t.Fatal("RemoveIf left the current stream registered")
+	}
+}
