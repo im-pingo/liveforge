@@ -200,7 +200,7 @@ func TestRTSPUDPIngressDropsUnexpectedSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := client.Write(data); err != nil {
+	if _, err = client.Write(data); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

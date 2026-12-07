@@ -3,6 +3,7 @@ package rtsp
 import (
 	"bytes"
 	"encoding/binary"
+	"math"
 	"testing"
 
 	"github.com/im-pingo/liveforge/config"
@@ -56,11 +57,19 @@ func TestRTSPPublisherIndependentAudioVideoClocks(t *testing.T) {
 // rtspAACPacket builds an RFC 3640 AAC-hbr RTP packet with one AU header per
 // access unit, the layout ffmpeg emits unless -muxdelay 0 is set.
 func rtspAACPacket(seq uint16, ts uint32, aus ...[]byte) *pionrtp.Packet {
+	headerBits := 16 * len(aus)
+	if headerBits <= 0 || headerBits > math.MaxUint16 {
+		panic("rtspAACPacket: invalid AU count")
+	}
 	headers := make([]byte, 2*len(aus))
 	payload := make([]byte, 2, 2+len(headers))
-	binary.BigEndian.PutUint16(payload, uint16(16*len(aus)))
+	binary.BigEndian.PutUint16(payload, uint16(headerBits))
 	for i, au := range aus {
-		binary.BigEndian.PutUint16(headers[2*i:], uint16(len(au)<<3))
+		sizeBits := len(au) << 3
+		if len(au) == 0 || sizeBits > math.MaxUint16 {
+			panic("rtspAACPacket: invalid AU size")
+		}
+		binary.BigEndian.PutUint16(headers[2*i:], uint16(sizeBits))
 	}
 	payload = append(payload, headers...)
 	for _, au := range aus {

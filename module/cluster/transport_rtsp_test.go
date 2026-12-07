@@ -211,7 +211,7 @@ func TestRTSPPushTracksUseSDPPayloadAndClock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if session.PayloadType != uint8(md.Formats[0]) || session.ClockRate != uint32(md.RTPMap(md.Formats[0]).ClockRate) {
+		if int(session.PayloadType) != md.Formats[0] || int64(session.ClockRate) != int64(md.RTPMap(md.Formats[0]).ClockRate) {
 			t.Fatalf("%s RTP PT/clock = %d/%d, SDP = %d/%d", md.Type, session.PayloadType, session.ClockRate, md.Formats[0], md.RTPMap(md.Formats[0]).ClockRate)
 		}
 	}
@@ -298,11 +298,11 @@ func TestRTSPPullTrackIgnoresDamagedFirstTimestamp(t *testing.T) {
 		t.Fatal(err)
 	}
 	track := tracks[0][101]
-	if frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0}}); err == nil || len(frames) != 0 {
-		t.Fatalf("malformed first packet: frames=%v error=%v", frames, err)
+	if frames, decodeErr := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0}}); decodeErr == nil || len(frames) != 0 {
+		t.Fatalf("malformed first packet: frames=%v error=%v", frames, decodeErr)
 	}
-	if frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0, 16, 0, 0}}); err == nil || len(frames) != 0 {
-		t.Fatalf("empty first AU: frames=%v error=%v", frames, err)
+	if frames, decodeErr := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 8000}, Payload: []byte{0, 16, 0, 0}}); decodeErr == nil || len(frames) != 0 {
+		t.Fatalf("empty first AU: frames=%v error=%v", frames, decodeErr)
 	}
 	frames, err := track.decode(&pionrtp.Packet{Header: pionrtp.Header{PayloadType: 101, Timestamp: 0}, Payload: []byte{0, 16, 0, 8, 0xaa}})
 	if err != nil || len(frames) != 1 || frames[0].DTS != 0 {
@@ -356,9 +356,10 @@ func TestRTSPPullFromPeerPreservesStartupAndMedia(t *testing.T) {
 				}
 			}
 			response := "RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: 0\r\n\r\n"
-			if method == "DESCRIBE" {
+			switch method {
+			case "DESCRIBE":
 				response = fmt.Sprintf("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-Length: %d\r\n\r\n%s", len(sdpBody), sdpBody)
-			} else if method == "SETUP" {
+			case "SETUP":
 				channel := 4 + setupIndex*2
 				response = fmt.Sprintf("RTSP/1.0 200 OK\r\nCSeq: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=%d-%d\r\nContent-Length: 0\r\n\r\n", channel, channel+1)
 				setupIndex++
@@ -436,12 +437,12 @@ func TestRTSPPushUsesNegotiatedInterleavedChannel(t *testing.T) {
 		defer conn.Close()
 		reader := bufio.NewReader(conn)
 		for _, method := range []string{"ANNOUNCE", "SETUP", "RECORD"} {
-			line, headers, err := rtspwire.ReadHead(reader)
-			if err != nil || !strings.HasPrefix(line, method+" ") {
+			line, headers, readErr := rtspwire.ReadHead(reader)
+			if readErr != nil || !strings.HasPrefix(line, method+" ") {
 				channelResult <- -1
 				return
 			}
-			if _, err := rtspwire.ReadBody(reader, headers); err != nil {
+			if _, err = rtspwire.ReadBody(reader, headers); err != nil {
 				channelResult <- -1
 				return
 			}
@@ -449,7 +450,7 @@ func TestRTSPPushUsesNegotiatedInterleavedChannel(t *testing.T) {
 			if method == "SETUP" {
 				response = "RTSP/1.0 200 OK\r\nCSeq: 1\r\nTransport: RTP/AVP/TCP;unicast;interleaved=4-5\r\nContent-Length: 0\r\n\r\n"
 			}
-			if _, err := conn.Write([]byte(response)); err != nil {
+			if _, err = conn.Write([]byte(response)); err != nil {
 				channelResult <- -1
 				return
 			}

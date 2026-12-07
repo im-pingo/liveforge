@@ -20,8 +20,8 @@ import (
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/muxer/flv"
 	"github.com/im-pingo/liveforge/pkg/muxer/fmp4"
-	"github.com/im-pingo/liveforge/pkg/util"
 	"github.com/im-pingo/liveforge/pkg/muxer/mp4"
+	"github.com/im-pingo/liveforge/pkg/util"
 )
 
 // frameWriter is the interface for format-specific frame writing.

@@ -23,7 +23,7 @@ func (u *TimestampUnwrapper) Tick(ts uint32, clockRate uint32) int64 {
 		u.have = true
 		return 0
 	}
-	delta := int64(int32(ts - u.reference))
+	delta := int64(int32(ts - u.reference)) //nolint:gosec // intentional two's-complement step: the wrapped uint32 difference is the signed RTP delta
 	u.reference = ts
 	if delta >= 0 {
 		u.ticks += delta

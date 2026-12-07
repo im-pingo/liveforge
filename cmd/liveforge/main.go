@@ -31,7 +31,14 @@ import (
 	"github.com/im-pingo/liveforge/pkg/logger"
 )
 
+// version is injected at link time with -X main.version=<value>.
 var version = "dev"
+
+// publishVersion exposes the link-time version to modules that report it,
+// such as GET /api/v1/server/info, which read core.Version.
+func publishVersion() {
+	core.Version = version
+}
 
 func newRuntimeManager(cfg *config.Config, configPath string, server *core.Server) (*configruntime.Manager, error) {
 	source, err := configruntime.BuildSource(cfg.Runtime, configPath)
@@ -79,6 +86,7 @@ func main() {
 		fmt.Printf("liveforge %s\n", version)
 		os.Exit(0)
 	}
+	publishVersion()
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {

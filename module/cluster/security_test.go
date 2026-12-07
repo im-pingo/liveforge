@@ -58,10 +58,12 @@ func TestPeerSignalingSchemeFollowsAPITLS(t *testing.T) {
 
 func TestSchedulerEnforcesAllowedHosts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(scheduleResponse{Targets: []string{
+		if err := json.NewEncoder(w).Encode(scheduleResponse{Targets: []string{
 			"rtp://10.0.0.1:8090/live/a",
 			"rtp://10.0.0.2:8090/live/a",
-		}})
+		}}); err != nil {
+			t.Errorf("encode schedule response: %v", err)
+		}
 	}))
 	defer srv.Close()
 

@@ -26,12 +26,12 @@ func TestReadHeadLeavesBodyUnread(t *testing.T) {
 
 func TestReadHeadRejectsMalformedAndOversizedHeaders(t *testing.T) {
 	cases := map[string]string{
-		"oversized start line":  strings.Repeat("A", maxLineBytes) + "\n\n",
-		"oversized header line": "OPTIONS x RTSP/1.0\r\nX-Long: " + strings.Repeat("a", maxLineBytes) + "\r\n\r\n",
-		"oversized section":     "OPTIONS x RTSP/1.0\r\n" + strings.Repeat("X-Fill: "+strings.Repeat("a", 4000)+"\r\n", 17) + "\r\n",
-		"invalid token":         "OPTIONS x RTSP/1.0\r\nBad Key: value\r\n\r\n",
-		"invalid value":         "OPTIONS x RTSP/1.0\r\nX-Test: bad\x01value\r\n\r\n",
-		"missing colon":         "OPTIONS x RTSP/1.0\r\nX-Test\r\n\r\n",
+		"oversized start line":      strings.Repeat("A", maxLineBytes) + "\n\n",
+		"oversized header line":     "OPTIONS x RTSP/1.0\r\nX-Long: " + strings.Repeat("a", maxLineBytes) + "\r\n\r\n",
+		"oversized section":         "OPTIONS x RTSP/1.0\r\n" + strings.Repeat("X-Fill: "+strings.Repeat("a", 4000)+"\r\n", 17) + "\r\n",
+		"invalid header field name": "OPTIONS x RTSP/1.0\r\nBad Key: value\r\n\r\n",
+		"invalid value":             "OPTIONS x RTSP/1.0\r\nX-Test: bad\x01value\r\n\r\n",
+		"missing colon":             "OPTIONS x RTSP/1.0\r\nX-Test\r\n\r\n",
 	}
 	for name, input := range cases {
 		t.Run(name, func(t *testing.T) {

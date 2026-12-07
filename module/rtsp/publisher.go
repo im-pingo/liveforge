@@ -49,7 +49,7 @@ func (s *rtspReceptionState) observe(pkt *pionrtp.Packet) {
 		s.ssrc, s.highestSeq, s.seen = pkt.SSRC, uint32(pkt.SequenceNumber), true
 		return
 	}
-	previous := uint16(s.highestSeq)
+	previous := uint16(s.highestSeq) //nolint:gosec // the low 16 bits of the extended sequence number are the RTP sequence number
 	delta := pkt.SequenceNumber - previous
 	if delta != 0 && delta < 1<<15 {
 		s.highestSeq += uint32(delta)

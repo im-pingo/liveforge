@@ -267,7 +267,7 @@ func amf0DecodeObjectProperties(data []byte, kind string, depth int) (map[string
 		offset += nameLen
 
 		// Property value
-		val, n, err := amf0DecodeValue(data[offset:], depth)
+		val, n, err := amf0DecodeValue(data[offset:], depth) //nolint:gosec // offset+nameLen was bounds-checked against len(data) above.
 		if err != nil {
 			return nil, 0, fmt.Errorf("AMF0 %s property %q: %w", kind, name, err)
 		}

@@ -60,6 +60,10 @@ type AACDepacketizer struct{}
 // clock rate, so each access unit advances the RTP timestamp by 1024 ticks.
 const aacAUSamples = 1024
 
+// aacMaxAUsPerPacket is the largest AU count a 16-bit AU-headers-length field
+// can describe with 16-bit AU headers.
+const aacMaxAUsPerPacket = 0xFFFF / 16
+
 // DepacketizeFrames splits an RFC 3640 AAC-hbr packet into one frame per
 // access unit. Senders such as ffmpeg aggregate several access units per RTP
 // packet unless configured with -muxdelay 0; each one becomes its own frame,
@@ -107,8 +111,9 @@ func (d *AACDepacketizer) DepacketizeFrames(pkt *pionrtp.Packet) ([]*avframe.AVF
 }
 
 // FrameRTPOffset implements FrameTimedDepacketizer.
+// Indices outside the access units a packet can carry report offset 0.
 func (d *AACDepacketizer) FrameRTPOffset(index int) uint32 {
-	if index <= 0 {
+	if index <= 0 || index > aacMaxAUsPerPacket {
 		return 0
 	}
 	return uint32(index) * aacAUSamples

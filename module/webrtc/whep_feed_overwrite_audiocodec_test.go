@@ -4,6 +4,7 @@ package webrtc
 
 import (
 	"bytes"
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -98,6 +99,32 @@ func waitWHEPDecodedMarker(t *testing.T, decoded <-chan byte, target byte) {
 	}
 }
 
+// waitWHEPTranscodeCaughtUp blocks until the target-audio producer has consumed
+// every source frame written so far. The test source ring holds three frames,
+// so writing more before a loaded producer catches up would overwrite frames
+// it has not read and skip them.
+func waitWHEPTranscodeCaughtUp(t *testing.T, stream *core.Stream) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !stream.TranscodeManager().WaitForAudioSourceCursor(whepOverwriteTargetAudio, stream.RingBuffer().WriteCursor(), ctx) {
+		t.Fatal("target-audio producer did not consume the written source frames")
+	}
+}
+
+// waitWHEPDroppedVideo blocks until the WHEP source reader has gated one more
+// video frame, proving it consumed every source frame written before it.
+func waitWHEPDroppedVideo(t *testing.T, status *whepFeedStatus, before uint64) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for status.Snapshot().DroppedVideo <= before {
+		if time.Now().After(deadline) {
+			t.Fatal("WHEP source reader did not gate the recovery interframe")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func drainWHEPCapture(capture *whepRTPCapture) {
 	for {
 		select {
@@ -169,6 +196,10 @@ func TestWHEPTranscodedMixedSourceOverwriteKeepsTargetAudioAndRecoversVideo(t *t
 		t.Fatalf("transcoded source recovery state = %q, want waiting_keyframe", got)
 	}
 
+	// Each burst below must fit in the three-frame source ring for every
+	// reader; otherwise a loaded reader is overwritten again and skips the
+	// marker frames this test asserts on.
+	waitWHEPTranscodeCaughtUp(t, stream)
 	stream.WriteFrame(whepOverwriteTranscodeAudio(0xc0, 1140))
 	waitWHEPDecodedMarker(t, decoder.decoded, 0xc0)
 	if payload := whepSamplePayload(audioCapture.readSample(t)); !bytes.Contains(payload, []byte{0xc0}) {
@@ -177,7 +208,9 @@ func TestWHEPTranscodedMixedSourceOverwriteKeepsTargetAudioAndRecoversVideo(t *t
 	if got := status.Snapshot().State; got != WHEPFeedWaitingKeyframe {
 		t.Fatalf("target audio alone cleared video recovery state: %q", got)
 	}
+	droppedBefore := status.Snapshot().DroppedVideo
 	stream.WriteFrame(whepOverwriteVideo(avframe.FrameTypeInterframe, 0xc1, 1160))
+	waitWHEPDroppedVideo(t, status, droppedBefore)
 	stream.WriteFrame(whepOverwriteHeader(0xc2, 1180))
 	stream.WriteFrame(whepOverwriteVideo(avframe.FrameTypeKeyframe, 0xc3, 6000))
 	recovered := videoCapture.readSample(t)
