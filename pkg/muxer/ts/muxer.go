@@ -192,7 +192,17 @@ func (m *Muxer) writeAudioFrame(frame *avframe.AVFrame) []byte {
 	pesData = append(pesData, pesHeader...)
 	pesData = append(pesData, payload...)
 
-	tsPackets := PacketizePES(PIDAudio, pesData, &m.audioContinuity, nil)
+	// Audio-only streams carry the program clock reference on the audio PID.
+	// With video present the video PID is the PCR carrier.
+	var opts *PESPacketizeOptions
+	if m.videoCodec == 0 {
+		opts = &PESPacketizeOptions{PCR: -1}
+		if m.shouldInsertPCR(frame.DTS) {
+			opts.PCR = frame.DTS
+			m.lastPCR = frame.DTS
+		}
+	}
+	tsPackets := PacketizePES(PIDAudio, pesData, &m.audioContinuity, opts)
 	return tsPackets
 }
 

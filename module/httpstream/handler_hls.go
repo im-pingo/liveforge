@@ -121,6 +121,10 @@ func (m *Module) serveHLSSegment(w http.ResponseWriter, r *http.Request, streamK
 
 // serveLLHLSPartialSegment serves a partial segment by MSN and part index.
 func (m *Module) serveLLHLSPartialSegment(w http.ResponseWriter, _ *http.Request, streamKey string, msn, partIdx int) {
+	if msn < 0 || partIdx < 0 {
+		http.Error(w, "invalid partial segment path", http.StatusBadRequest)
+		return
+	}
 	m.llhlsMu.Lock()
 	mgr, ok := m.llhlsManagers[streamKey]
 	m.llhlsMu.Unlock()

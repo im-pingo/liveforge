@@ -429,7 +429,8 @@ func (m *Module) getOrCreateDASH(streamKey string, stream *core.Stream) *DASHMan
 	if mgr, ok := m.dashManagers[streamKey]; ok {
 		if mgr.streamInstanceID == identity.streamInstanceID &&
 			mgr.publisherGeneration == identity.publisherGeneration &&
-			mgr.publisherID == identity.publisherID {
+			mgr.publisherID == identity.publisherID &&
+			!mgr.isRetired() && !mgr.isTerminal() {
 			return mgr
 		}
 		delete(m.dashManagers, streamKey)

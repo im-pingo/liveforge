@@ -518,3 +518,24 @@ func TestLLHLSManager_NonBlockingPlaylist(t *testing.T) {
 		t.Error("expected non-empty playlist")
 	}
 }
+
+func TestLLHLSManager_RejectsNegativePartIndex(t *testing.T) {
+	m := NewLLHLSManager("test/negative", "/test/negative", 0.2, 1.0, 4, "fmp4")
+	m.mu.Lock()
+	m.segments = append(m.segments, &LLHLSSegment{
+		MSN: 0, Duration: 0.2,
+		Parts: []*LLHLSPart{{Index: 0, Duration: 0.2, Data: []byte{0xAA}}},
+	})
+	m.currentMSN = 1
+	m.currentParts = []*LLHLSPart{{Index: 0, Duration: 0.2, Data: []byte{0xCC}}}
+	m.mu.Unlock()
+
+	for _, msn := range []int{0, 1} {
+		if data, ok := m.GetPartialSegment(msn, -1); ok || data != nil {
+			t.Fatalf("GetPartialSegment(%d, -1) = %v, %v; want not found", msn, data, ok)
+		}
+	}
+	if _, ok := m.GetPartialSegment(-1, 0); ok {
+		t.Fatal("GetPartialSegment(-1, 0) returned data")
+	}
+}

@@ -608,3 +608,27 @@ func TestDASHManagerFirstSegmentStartsAtFirstLiveKeyframeWithoutCache(t *testing
 	}
 	t.Fatal("DASH first segment contains no video frame")
 }
+
+func TestDASHManagerIsReplacedAfterRetirement(t *testing.T) {
+	m, srv, _ := newHTTPTestServer(t)
+	stream, err := srv.StreamHub().GetOrCreate("live/dash-retired")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetPublisher(dummyPublisher{}); err != nil {
+		t.Fatal(err)
+	}
+
+	mgr := m.getOrCreateDASH(stream.Key(), stream)
+	if mgr == nil {
+		t.Fatal("DASH manager was not created")
+	}
+	mgr.retire()
+	replacement := m.getOrCreateDASH(stream.Key(), stream)
+	if replacement == nil {
+		t.Fatal("retired DASH manager was not replaced")
+	}
+	if replacement == mgr {
+		t.Fatal("getOrCreateDASH returned the retired manager")
+	}
+}

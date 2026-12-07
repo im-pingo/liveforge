@@ -298,18 +298,18 @@ func (m *Muxer) buildTkhd(trackID, duration uint32, isVideo bool) []byte {
 	if !isVideo {
 		putU16(buf[32:34], 0x0100) // volume
 	}
-	// reserved 2 bytes + matrix (36 bytes)
-	// identity matrix
+	// reserved 2 bytes + matrix (36 bytes, payload offsets 36..72).
+	// Identity matrix: a=0x00010000, d=0x00010000, w=0x40000000.
 	putU32(buf[36:40], 0x00010000)
-	putU32(buf[48:52], 0x00010000)
-	putU32(buf[60:64], 0x40000000)
+	putU32(buf[52:56], 0x00010000)
+	putU32(buf[68:72], 0x40000000)
 
 	if isVideo {
-		putU32(buf[64:68], 1920<<16) // width
-		putU32(buf[68:72], 1080<<16) // height
+		putU32(buf[72:76], 1920<<16) // width
+		putU32(buf[76:80], 1080<<16) // height
 	}
 
-	return buf[:72]
+	return buf
 }
 
 func (m *Muxer) buildMdia(isVideo bool, timescale uint32, samples []sampleEntry) []byte {
@@ -407,15 +407,21 @@ func (m *Muxer) buildStbl(isVideo bool, samples []sampleEntry) []byte {
 }
 
 func (m *Muxer) buildStsd(isVideo bool) []byte {
-	var buf bytes.Buffer
-	putU32Buf(&buf, 1) // entry count
-
-	if isVideo && m.videoCodec == avframe.CodecH264 {
-		buf.Write(m.buildAvc1())
-	} else if !isVideo && m.audioCodec == avframe.CodecAAC {
-		buf.Write(m.buildMp4a())
+	var entry []byte
+	switch {
+	case isVideo && m.videoCodec == avframe.CodecH264:
+		entry = m.buildAvc1()
+	case !isVideo && m.audioCodec == avframe.CodecAAC:
+		entry = m.buildMp4a()
 	}
 
+	var buf bytes.Buffer
+	if entry == nil {
+		putU32Buf(&buf, 0) // no supported sample entry
+		return buf.Bytes()
+	}
+	putU32Buf(&buf, 1)
+	buf.Write(entry)
 	return buf.Bytes()
 }
 

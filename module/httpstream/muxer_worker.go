@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/audiocodec"
@@ -183,7 +184,14 @@ func (m *Module) runTSMuxerInput(
 
 	muxer := ts.NewMuxer(videoCodec, audioCodec, videoSeqData, audioSeqData)
 
-	// No init data needed for TS (PAT/PMT sent inline)
+	// TS players need PAT/PMT after joining mid-stream, so the tables are
+	// repeated instead of only preceding the first media.
+	writeTables := func() {
+		if data := muxer.WritePATAndPMT(); len(data) > 0 {
+			inst.Buffer.Write(data)
+		}
+	}
+	lastTables := time.Now()
 
 	// Send GOP cache using the same audio policy as the live reader.
 	for _, f := range snapshot.ReplayFrames {
@@ -241,6 +249,10 @@ func (m *Module) runTSMuxerInput(
 		}
 		if !audioPlan.accepts(frame) {
 			continue
+		}
+		if time.Since(lastTables) >= time.Second {
+			writeTables()
+			lastTables = time.Now()
 		}
 		if data := muxer.WriteFrame(frame); len(data) > 0 {
 			inst.Buffer.Write(data)

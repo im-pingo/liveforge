@@ -337,3 +337,54 @@ func decodeDescriptorLength(data []byte) (value, width int, ok bool) {
 	}
 	return 0, 0, false
 }
+
+func TestBuildTkhdV0Layout(t *testing.T) {
+	m := NewMuxer(avframe.CodecH264, avframe.CodecAAC)
+	payload := m.buildTkhd(1, 5, true)
+	if len(payload) != 80 {
+		t.Fatalf("tkhd payload = %d bytes, want the complete 80-byte v0 payload", len(payload))
+	}
+	diagonal := []struct {
+		offset int
+		want   uint32
+	}{
+		{36, 0x00010000},
+		{52, 0x00010000},
+		{68, 0x40000000},
+	}
+	for _, entry := range diagonal {
+		if got := binary.BigEndian.Uint32(payload[entry.offset : entry.offset+4]); got != entry.want {
+			t.Errorf("matrix at %d = 0x%08x, want 0x%08x", entry.offset, got, entry.want)
+		}
+	}
+	if got := binary.BigEndian.Uint32(payload[72:76]); got != 1920<<16 {
+		t.Errorf("width = 0x%08x, want 1920<<16", got)
+	}
+	if got := binary.BigEndian.Uint32(payload[76:80]); got != 1080<<16 {
+		t.Errorf("height = 0x%08x, want 1080<<16", got)
+	}
+}
+
+func TestBuildStsdEntryCountMatchesSupportedCodecs(t *testing.T) {
+	m := NewMuxer(avframe.CodecH264, avframe.CodecAAC)
+	video := m.buildStsd(true)
+	if got := binary.BigEndian.Uint32(video[0:4]); got != 1 {
+		t.Fatalf("video entry_count = %d, want 1", got)
+	}
+	if string(video[8:12]) != "avc1" {
+		t.Fatalf("video sample entry = %q, want avc1", video[8:12])
+	}
+	audio := m.buildStsd(false)
+	if got := binary.BigEndian.Uint32(audio[0:4]); got != 1 {
+		t.Fatalf("audio entry_count = %d, want 1", got)
+	}
+	if string(audio[8:12]) != "mp4a" {
+		t.Fatalf("audio sample entry = %q, want mp4a", audio[8:12])
+	}
+
+	// H.265 has no classic MP4 sample entry; the box must not claim one.
+	h265 := NewMuxer(avframe.CodecH265, avframe.CodecType(0))
+	if payload := h265.buildStsd(true); len(payload) != 4 || binary.BigEndian.Uint32(payload[0:4]) != 0 {
+		t.Fatalf("H.265 stsd = %x, want entry_count 0", payload)
+	}
+}

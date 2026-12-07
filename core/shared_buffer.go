@@ -64,6 +64,12 @@ func (r *SharedBufferReader) ReadResult() SharedBufferReadResult {
 	}
 }
 
+// AdvanceToLive discards every packet buffered before this call for this
+// reader, returning how many packets were skipped.
+func (r *SharedBufferReader) AdvanceToLive() int64 {
+	return r.reader.AdvanceToLive()
+}
+
 // Close marks this reader as closed, unblocking any in-progress Read().
 func (r *SharedBufferReader) Close() {
 	r.reader.Close()

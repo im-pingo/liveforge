@@ -12,6 +12,7 @@ import (
 
 // LLHLSManager orchestrates LL-HLS segment production and playlist serving.
 type LLHLSManager struct {
+	discontinuitySeq int // cumulative discontinuity tags emitted so far
 	mu   sync.Mutex
 	cond *sync.Cond
 
@@ -81,6 +82,10 @@ func NewLLHLSManager(streamKey, basePath string, partDuration, segmentDuration f
 		},
 		OnSegment: func(seg *LLHLSSegment) {
 			m.mu.Lock()
+			seg.DiscontinuitySequence = m.discontinuitySeq
+			if seg.Discontinuity {
+				m.discontinuitySeq++
+			}
 			seg.initVersion = m.playlist.initVersion
 			for _, part := range seg.Parts {
 				if part.initVersion == "" {
@@ -331,6 +336,9 @@ func (m *LLHLSManager) GetPartialSegment(msn, partIdx int) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if msn < 0 || partIdx < 0 {
+		return nil, false
+	}
 	for _, seg := range m.segments {
 		if seg.MSN == msn {
 			if partIdx < len(seg.Parts) {

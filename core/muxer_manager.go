@@ -123,7 +123,14 @@ func (mm *MuxerManager) getOrCreateMuxerLocked(format string, generation uint64,
 		}
 	}
 
-	return inst.Buffer.NewReader(), inst
+	reader := inst.Buffer.NewReader()
+	if !isNew {
+		// An existing muxer already buffered media for earlier subscribers.
+		// A late subscriber must start at live instead of replaying the whole
+		// ring window; container init data is delivered separately.
+		reader.AdvanceToLive()
+	}
+	return reader, inst
 }
 
 // ReleaseMuxer decrements the subscriber count for a format.

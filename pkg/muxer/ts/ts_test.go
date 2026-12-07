@@ -315,3 +315,35 @@ func buildTestAVCRecord(sps, pps []byte) []byte {
 	record = append(record, pps...)
 	return record
 }
+
+func TestAudioOnlyMuxerCarriesPCR(t *testing.T) {
+	m := NewMuxer(0, avframe.CodecG711A, nil, nil)
+	frame := avframe.NewAVFrame(avframe.MediaTypeAudio, avframe.CodecG711A, avframe.FrameTypeInterframe, 0, 0, make([]byte, 160))
+	data := m.WriteFrame(frame)
+	if len(data) < 3*PacketSize {
+		t.Fatalf("audio-only TS output = %d bytes, want PAT+PMT+media", len(data))
+	}
+
+	pmt := data[PacketSize : 2*PacketSize]
+	pcrPID := uint16(pmt[13]&0x1F)<<8 | uint16(pmt[14])
+	if pcrPID != PIDAudio {
+		t.Fatalf("PCR PID = 0x%04x, want audio PID 0x%04x", pcrPID, PIDAudio)
+	}
+
+	foundPCR := false
+	for offset := 2 * PacketSize; offset+PacketSize <= len(data); offset += PacketSize {
+		pkt := data[offset : offset+PacketSize]
+		pid := uint16(pkt[1]&0x1F)<<8 | uint16(pkt[2])
+		if pid != PIDAudio {
+			continue
+		}
+		adaptationControl := (pkt[3] >> 4) & 0x03
+		if adaptationControl == 3 && pkt[4] > 0 && pkt[5]&0x10 != 0 {
+			foundPCR = true
+			break
+		}
+	}
+	if !foundPCR {
+		t.Fatal("audio-only TS emitted no PCR on the audio PID")
+	}
+}

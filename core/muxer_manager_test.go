@@ -315,3 +315,26 @@ func TestMuxerInstanceInitData(t *testing.T) {
 		t.Error("SetInitData should only work once")
 	}
 }
+
+func TestMuxerManagerLateReaderStartsAtLive(t *testing.T) {
+	_, mm := newPublishingMuxerManager(t, "live/late-join")
+	first, inst := mm.GetOrCreateMuxer("flv")
+	if first == nil || inst == nil {
+		t.Fatal("first reader was not created")
+	}
+	inst.Buffer.Write([]byte("old-1"))
+	inst.Buffer.Write([]byte("old-2"))
+
+	second, secondInst := mm.GetOrCreateMuxer("flv")
+	if secondInst != inst {
+		t.Fatal("late subscriber created a new muxer instance")
+	}
+	inst.Buffer.Write([]byte("live-1"))
+
+	if data, ok := second.Read(); !ok || string(data) != "live-1" {
+		t.Fatalf("late reader first packet = %q, ok=%v; want live-1", data, ok)
+	}
+	if data, ok := first.Read(); !ok || string(data) != "old-1" {
+		t.Fatalf("first reader lost buffered data: %q, ok=%v", data, ok)
+	}
+}

@@ -245,6 +245,9 @@ func (w *mp4FrameWriter) writeHeader(f mediaFile, frame *avframe.AVFrame) error 
 }
 
 func (w *mp4FrameWriter) writeFrame(f mediaFile, frame *avframe.AVFrame) error {
+	if err := validateMP4Codec(frame); err != nil {
+		return err
+	}
 	if frame.FrameType == avframe.FrameTypeSequenceHeader {
 		if w.muxer == nil {
 			videoCodec := avframe.CodecType(0)
@@ -262,7 +265,11 @@ func (w *mp4FrameWriter) writeFrame(f mediaFile, frame *avframe.AVFrame) error {
 
 	if !w.started || w.muxer == nil {
 		if w.muxer == nil {
-			w.muxer = mp4.NewMuxer(frame.Codec, 0)
+			if frame.MediaType.IsVideo() {
+				w.muxer = mp4.NewMuxer(frame.Codec, 0)
+			} else {
+				w.muxer = mp4.NewMuxer(0, frame.Codec)
+			}
 		}
 		if err := w.muxer.WriteFtyp(f); err != nil {
 			return err
@@ -275,6 +282,18 @@ func (w *mp4FrameWriter) writeFrame(f mediaFile, frame *avframe.AVFrame) error {
 
 	_, err := w.muxer.WriteFrame(f, frame)
 	return err
+}
+
+// validateMP4Codec rejects codecs the classic MP4 writer cannot describe, so
+// recording fails before an unplayable file is produced.
+func validateMP4Codec(frame *avframe.AVFrame) error {
+	switch {
+	case frame.MediaType.IsVideo() && frame.Codec != avframe.CodecH264:
+		return fmt.Errorf("classic MP4 recording supports H.264 video only, got %v; use fmp4", frame.Codec)
+	case frame.MediaType.IsAudio() && frame.Codec != avframe.CodecAAC:
+		return fmt.Errorf("classic MP4 recording supports AAC audio only, got %v; use fmp4", frame.Codec)
+	}
+	return nil
 }
 
 func (w *mp4FrameWriter) finalize(f mediaFile) error {

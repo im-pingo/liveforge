@@ -120,6 +120,8 @@ func TestLLHLSPlaylistOverwriteDiscontinuitySurvivesFullAndDelta(t *testing.T) {
 	}
 
 	segments[1].Discontinuity = true
+	segments[2].DiscontinuitySequence = 1
+	segments[3].DiscontinuitySequence = 1
 	delta = p.Generate(segments, nil, 4, true, false)
 	if !strings.Contains(delta, "#EXT-X-DISCONTINUITY-SEQUENCE:1\n") {
 		t.Fatalf("delta playlist did not preserve skipped discontinuity state:\n%s", delta)
@@ -217,5 +219,18 @@ func TestLLHLSManagerRetainsLatestCompletedPartIdentityOnBlockingReload(t *testi
 	}
 	if !strings.Contains(reload, `#EXT-X-PART:DURATION=0.20000,URI="/live/reload/0.0.m4s",INDEPENDENT=YES`) {
 		t.Fatalf("blocking reload omitted the completed part identity needed to avoid reloading the full segment:\n%s", reload)
+	}
+}
+
+func TestLLHLSPlaylistDiscontinuitySequenceStaysCumulative(t *testing.T) {
+	p := NewLLHLSPlaylist(0.2, 1.0, "/live/test", "ts")
+	segments := []*LLHLSSegment{
+		{MSN: 10, Duration: 1, DiscontinuitySequence: 2},
+		{MSN: 11, Duration: 1, DiscontinuitySequence: 2},
+		{MSN: 12, Duration: 1, DiscontinuitySequence: 3, Discontinuity: true},
+	}
+	out := p.Generate(segments, nil, 13, false, false)
+	if !strings.Contains(out, "#EXT-X-DISCONTINUITY-SEQUENCE:2\n") {
+		t.Fatalf("playlist lost the cumulative discontinuity sequence:\n%s", out)
 	}
 }

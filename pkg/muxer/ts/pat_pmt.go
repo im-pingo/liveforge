@@ -66,8 +66,14 @@ func BuildPMT(videoCodec, audioCodec byte, continuityCounter uint8) []byte {
 	// Build PMT section body first to calculate section length
 	var body []byte
 
-	// Program info: PCR PID, program_info_length=0
-	body = append(body, 0xE0|byte((PIDPCR>>8)&0x1F), byte(PIDPCR&0xFF))
+	// Program info: PCR PID, program_info_length=0. Without video the clock
+	// reference must be the audio PID; otherwise hardware players never see a
+	// clock.
+	pcrPID := uint16(PIDVideo)
+	if videoCodec == 0 {
+		pcrPID = PIDAudio
+	}
+	body = append(body, 0xE0|byte((pcrPID>>8)&0x1F), byte(pcrPID&0xFF))
 	body = append(body, 0xF0, 0x00) // reserved + program_info_length = 0
 
 	// Video stream entry

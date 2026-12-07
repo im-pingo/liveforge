@@ -23,7 +23,10 @@ type LLHLSSegment struct {
 	Duration      float64      // total duration in seconds
 	Parts         []*LLHLSPart // partial segments
 	Discontinuity bool
-	initVersion   string
+	// DiscontinuitySequence is the cumulative number of EXT-X-DISCONTINUITY
+	// tags that preceded this segment. It never decreases.
+	DiscontinuitySequence int
+	initVersion           string
 }
 
 // LLHLSPlaylist generates m3u8 playlists with LL-HLS tags.
@@ -99,14 +102,15 @@ func (p *LLHLSPlaylist) Generate(segments []*LLHLSSegment, currentParts []*LLHLS
 			fmt.Fprintf(&sb, "#EXT-X-SKIP:SKIPPED-SEGMENTS=%d\n", skipCount)
 		}
 	}
-	discontinuitySequence := 0
-	for _, seg := range segments[:startIdx] {
-		if seg.Discontinuity {
-			discontinuitySequence++
-		}
+	// The sequence number belongs to the first segment present in the emitted
+	// playlist and is cumulative, so it must not fall back when a tagged
+	// segment is evicted. Delta updates skip leading segments.
+	sequenceIndex := startIdx
+	if sequenceIndex < 0 || sequenceIndex >= len(segments) {
+		sequenceIndex = 0
 	}
-	if discontinuitySequence > 0 {
-		fmt.Fprintf(&sb, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", discontinuitySequence)
+	if len(segments) > 0 && segments[sequenceIndex].DiscontinuitySequence > 0 {
+		fmt.Fprintf(&sb, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", segments[sequenceIndex].DiscontinuitySequence)
 	}
 
 	sb.WriteString("\n")
