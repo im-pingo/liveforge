@@ -154,6 +154,16 @@ func TestRTSPDescribeIsSafeDuringPublisherRemoval(t *testing.T) {
 	}
 }
 
+func drainGenerationRTSPWrites(conn *generationRTSPConn) {
+	for {
+		select {
+		case <-conn.writes:
+		default:
+			return
+		}
+	}
+}
+
 func TestRTSPSubscriberStopsBeforeReplacementGenerationFrame(t *testing.T) {
 	stream := core.NewStream("live/rtsp-generation", config.StreamConfig{
 		GOPCache: true, GOPCacheNum: 1, RingBufferSize: 32,
@@ -184,21 +194,18 @@ func TestRTSPSubscriberStopsBeforeReplacementGenerationFrame(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("old RTSP subscriber did not send its cached keyframe")
 	}
-	for {
-		select {
-		case <-conn.writes:
-		default:
-			goto drained
-		}
-	}
+	drainGenerationRTSPWrites(conn)
 
-drained:
 	stream.RemovePublisher()
 	select {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("old RTSP subscriber did not stop when its publisher generation ended")
 	}
+	// The loop may have read a frame from the old generation before the removal
+	// took effect and buffered the write as it exited; that is old data, not a
+	// replacement frame.
+	drainGenerationRTSPWrites(conn)
 	if err := stream.SetPublisher(&generationRTSPPublisher{id: "replacement", info: info}); err != nil {
 		t.Fatal(err)
 	}
