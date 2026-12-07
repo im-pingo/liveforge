@@ -14,6 +14,9 @@ type DeviceRegistry struct {
 	devices map[string]*Device
 
 	keepaliveTimeout time.Duration
+	maxDevices       int
+	offlineRetention time.Duration
+	offlineSince     map[string]time.Time
 	dumpFile         string
 	done             chan struct{}
 	stopOnce         sync.Once
@@ -25,13 +28,28 @@ func NewDeviceRegistry(keepaliveTimeout time.Duration, dumpFile string) *DeviceR
 	if keepaliveTimeout <= 0 {
 		keepaliveTimeout = 180 * time.Second
 	}
+	retention := 3 * keepaliveTimeout
+	if retention < 5*time.Minute {
+		retention = 5 * time.Minute
+	}
 	r := &DeviceRegistry{
 		devices:          make(map[string]*Device),
 		keepaliveTimeout: keepaliveTimeout,
+		maxDevices:       4096,
+		offlineRetention: retention,
+		offlineSince:     make(map[string]time.Time),
 		dumpFile:         dumpFile,
 		done:             make(chan struct{}),
 	}
 	return r
+}
+
+// SetMaxDevices bounds the number of retained devices. Values <= 0 disable
+// the cap. At capacity the least recently seen device is evicted.
+func (r *DeviceRegistry) SetMaxDevices(maxDevices int) {
+	r.mu.Lock()
+	r.maxDevices = maxDevices
+	r.mu.Unlock()
 }
 
 // Register adds or updates a device registration.
@@ -42,6 +60,7 @@ func (r *DeviceRegistry) Register(deviceID, remoteAddr, transport string) *Devic
 	now := time.Now()
 	d, ok := r.devices[deviceID]
 	if !ok {
+		r.evictForCapacityLocked()
 		d = &Device{
 			DeviceID:     deviceID,
 			RegisteredAt: now,
@@ -50,6 +69,7 @@ func (r *DeviceRegistry) Register(deviceID, remoteAddr, transport string) *Devic
 		r.devices[deviceID] = d
 		slog.Info("device registered", "module", "gb28181", "device", deviceID)
 	}
+	delete(r.offlineSince, deviceID)
 
 	d.RemoteAddr = remoteAddr
 	d.Transport = transport
@@ -63,6 +83,7 @@ func (r *DeviceRegistry) Unregister(deviceID string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.devices, deviceID)
+	delete(r.offlineSince, deviceID)
 	slog.Info("device unregistered", "module", "gb28181", "device", deviceID)
 }
 
@@ -73,6 +94,7 @@ func (r *DeviceRegistry) Keepalive(deviceID string) {
 	if d, ok := r.devices[deviceID]; ok {
 		d.LastKeepalive = time.Now()
 		d.Status = DeviceStatusOnline
+		delete(r.offlineSince, deviceID)
 	}
 }
 
@@ -166,9 +188,23 @@ func (r *DeviceRegistry) checkKeepalives(onOffline func(string)) {
 	for id, d := range r.devices {
 		if d.Status == DeviceStatusOnline && now.Sub(d.LastKeepalive) > r.keepaliveTimeout {
 			d.Status = DeviceStatusOffline
+			r.offlineSince[id] = now
 			offlineDevices = append(offlineDevices, id)
 			slog.Warn("device offline", "module", "gb28181", "device", id,
 				"channels", len(d.Channels))
+		}
+	}
+	for id, since := range r.offlineSince {
+		device, ok := r.devices[id]
+		if !ok || device.Status == DeviceStatusOnline {
+			delete(r.offlineSince, id)
+			continue
+		}
+		if now.Sub(since) > r.offlineRetention {
+			delete(r.devices, id)
+			delete(r.offlineSince, id)
+			slog.Info("evicting long-offline device", "module", "gb28181", "device", id,
+				"offline_for", now.Sub(since).Round(time.Second))
 		}
 	}
 	r.mu.Unlock()
@@ -178,6 +214,38 @@ func (r *DeviceRegistry) checkKeepalives(onOffline func(string)) {
 			onOffline(id)
 		}
 	}
+}
+
+// evictForCapacityLocked removes the least recently seen device when the
+// registry is at capacity, preferring devices already marked offline.
+func (r *DeviceRegistry) evictForCapacityLocked() {
+	if r.maxDevices <= 0 || len(r.devices) < r.maxDevices {
+		return
+	}
+	victimID := ""
+	var victimSeen time.Time
+	for id, device := range r.devices {
+		if device.Status != DeviceStatusOffline {
+			continue
+		}
+		if victimID == "" || device.LastKeepalive.Before(victimSeen) {
+			victimID, victimSeen = id, device.LastKeepalive
+		}
+	}
+	if victimID == "" {
+		for id, device := range r.devices {
+			if victimID == "" || device.LastKeepalive.Before(victimSeen) {
+				victimID, victimSeen = id, device.LastKeepalive
+			}
+		}
+	}
+	if victimID == "" {
+		return
+	}
+	delete(r.devices, victimID)
+	delete(r.offlineSince, victimID)
+	slog.Warn("evicting device at registry capacity", "module", "gb28181",
+		"device", victimID, "max_devices", r.maxDevices)
 }
 
 // DumpToFile writes the device registry to a JSON file.

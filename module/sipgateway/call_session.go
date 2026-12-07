@@ -370,6 +370,9 @@ func (cs *CallSession) configureVideoSockets(rtpConn, rtcpConn *net.UDPConn) {
 }
 
 func (cs *CallSession) startInbound(stream *core.Stream, remoteIP string, remotePort int) error {
+	if stream == nil {
+		return errors.New("SIP gateway inbound stream is unavailable")
+	}
 	cs.lifecycleMu.Lock()
 	defer cs.lifecycleMu.Unlock()
 	select {

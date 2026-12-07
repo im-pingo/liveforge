@@ -942,7 +942,7 @@ func (s *gbLabSession) cleanup() {
 
 		var cleanupErr error
 		if moduleSession != nil {
-			s.module.handler.closeSession(moduleSession, "")
+			s.module.handler.closeSession(moduleSession, false)
 		}
 		if inviteTx != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)

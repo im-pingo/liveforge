@@ -251,6 +251,7 @@ type GB28181Config struct {
 	Enabled         bool            `yaml:"enabled"`
 	StreamPrefix    string          `yaml:"stream_prefix"`
 	RTPPortRange    []int           `yaml:"rtp_port_range"`
+	MaxDevices      int             `yaml:"max_devices"`      // max retained device registrations (default 4096)
 	MaxLabSessions  int             `yaml:"max_lab_sessions"` // max active local protocol labs (default 16)
 	SSRC            SSRCConfig      `yaml:"ssrc"`
 	Keepalive       KeepaliveConfig `yaml:"keepalive"`
@@ -414,6 +415,14 @@ type ClusterConfig struct {
 	RTSP        ClusterRTSPConfig `yaml:"rtsp"`
 	RTP         ClusterRTPConfig  `yaml:"rtp"`
 	GB28181     ClusterGBConfig   `yaml:"gb28181"`
+
+	// RelayToken authenticates node-to-node relay signaling. When set, peers
+	// must accept it (for example as a named admin token) and management
+	// credentials are never sent on relay requests.
+	RelayToken string `yaml:"relay_token"`
+	// AllowedHosts restricts scheduler-returned peer targets to these
+	// host[:port] values. Empty disables the restriction.
+	AllowedHosts []string `yaml:"allowed_hosts"`
 }
 
 // HealthCheckConfig holds cluster node health monitoring settings.

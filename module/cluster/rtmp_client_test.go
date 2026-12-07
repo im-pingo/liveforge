@@ -2,7 +2,10 @@ package cluster
 
 import (
 	"bytes"
+	"context"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	flvpkg "github.com/im-pingo/liveforge/pkg/muxer/flv"
@@ -305,5 +308,37 @@ func BenchmarkRTMPConnBuildMediaPayload(b *testing.B) {
 		if err != nil || len(payload) == 0 {
 			b.Fatal("buildMediaPayload failed")
 		}
+	}
+}
+
+func TestDialRTMPTimesOutStalledHandshake(t *testing.T) {
+	oldTimeout := connectTimeout
+	connectTimeout = 100 * time.Millisecond
+	defer func() { connectTimeout = oldTimeout }()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr == nil {
+			accepted <- conn
+		}
+	}()
+
+	start := time.Now()
+	if _, err := dialRTMP(context.Background(), listener.Addr().String()); err == nil {
+		t.Fatal("handshake with a silent peer succeeded")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("stalled handshake returned after %v", elapsed)
+	}
+	select {
+	case conn := <-accepted:
+		conn.Close()
+	case <-time.After(time.Second):
 	}
 }

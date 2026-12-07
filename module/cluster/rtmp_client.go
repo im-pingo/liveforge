@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
@@ -18,8 +19,10 @@ import (
 const (
 	handshakeSize    = 1536
 	defaultChunkSize = 4096
-	connectTimeout   = 5 * time.Second
 )
+
+// connectTimeout bounds dialing and the whole RTMP handshake.
+var connectTimeout = 5 * time.Second
 
 // rtmpConn wraps a net.Conn with RTMP chunk reader/writer.
 type rtmpConn struct {
@@ -32,8 +35,9 @@ type rtmpConn struct {
 
 // dialRTMP connects to an RTMP server, performs the handshake,
 // and returns an initialized rtmpConn.
-func dialRTMP(addr string) (*rtmpConn, error) {
-	conn, err := net.DialTimeout("tcp", addr, connectTimeout)
+func dialRTMP(ctx context.Context, addr string) (*rtmpConn, error) {
+	dialer := net.Dialer{Timeout: connectTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
@@ -53,6 +57,11 @@ func dialRTMP(addr string) (*rtmpConn, error) {
 
 // clientHandshake performs the RTMP client-side handshake (simple mode).
 func clientHandshake(conn net.Conn) error {
+	if err := conn.SetDeadline(time.Now().Add(connectTimeout)); err != nil {
+		return fmt.Errorf("set handshake deadline: %w", err)
+	}
+	defer conn.SetDeadline(time.Time{}) //nolint:errcheck // best effort on cleanup
+
 	// Send C0 (version 3) + C1 (1536 random bytes)
 	c0c1 := make([]byte, 1+handshakeSize)
 	c0c1[0] = 3

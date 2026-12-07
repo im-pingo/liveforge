@@ -114,9 +114,7 @@ func (pc *playbackClient) playback(ctx context.Context, device *Device, channelI
 		}
 	}()
 
-	select {
-	case <-invTx.Done():
-	case <-time.After(10 * time.Second):
+	if err := waitInviteResponse(invTx, gbInviteResponseTimeout); err != nil {
 		pc.handler.rollbackSession(session, !streamExisted)
 		return nil, fmt.Errorf("playback INVITE timeout")
 	}

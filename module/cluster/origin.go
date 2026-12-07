@@ -111,6 +111,53 @@ func (op *OriginPull) Run() {
 }
 
 // pullOnce connects to a single origin server and pulls the stream.
+// watchOriginIdle cancels a pull when the destination stream stops receiving
+// frames for idleTimeout. A peer that keeps the transport open without sending
+// media would otherwise hold the origin pull and its relay slot forever.
+func watchOriginIdle(ctx context.Context, cancel context.CancelFunc, stream *core.Stream, idleTimeout time.Duration) func() {
+	if idleTimeout <= 0 || stream == nil {
+		return func() {}
+	}
+	interval := idleTimeout / 4
+	if interval < 50*time.Millisecond {
+		interval = 50 * time.Millisecond
+	}
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		last := streamFrameCount(stream)
+		lastAdvance := time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				count := streamFrameCount(stream)
+				if count != last {
+					last = count
+					lastAdvance = time.Now()
+					continue
+				}
+				if time.Since(lastAdvance) >= idleTimeout {
+					slog.Warn("origin pull idle timeout", "module", "cluster",
+						"stream", stream.Key(), "idle_timeout", idleTimeout)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+func streamFrameCount(stream *core.Stream) int64 {
+	stats := stream.Stats()
+	return stats.VideoFrames + stats.AudioFrames
+}
+
 func (op *OriginPull) pullOnce(sourceURL string) error {
 	transport, err := op.registry.Resolve(sourceURL)
 	if err != nil {
@@ -149,6 +196,8 @@ func (op *OriginPull) pullOnce(sourceURL string) error {
 
 	protocol := transport.Scheme()
 	relayCtx := observeRelay(ctx, op.metrics, relayDirectionOrigin, protocol)
+	stopIdleWatch := watchOriginIdle(relayCtx, cancel, op.stream, op.idleTimeout)
+	defer stopIdleWatch()
 	op.metrics.RelayStarted(relayDirectionOrigin, protocol)
 	err = transport.Pull(relayCtx, sourceURL, op.stream)
 	flushRelayBytes(relayCtx)
@@ -281,7 +330,7 @@ func (om *OriginManager) Hooks() []core.HookRegistration {
 	}
 }
 
-func (om *OriginManager) UpdatePolicy(cfg config.OriginConfig, health *HealthTracker) {
+func (om *OriginManager) UpdatePolicy(cfg config.OriginConfig, allowedHosts []string, health *HealthTracker) {
 	retryMax := cfg.RetryMax
 	if retryMax <= 0 {
 		retryMax = 3
@@ -296,6 +345,7 @@ func (om *OriginManager) UpdatePolicy(cfg config.OriginConfig, health *HealthTra
 	}
 	om.mu.Lock()
 	om.scheduler = NewScheduler(cfg.ScheduleURL, cfg.Servers, cfg.SchedulePriority, cfg.ScheduleTimeout)
+	om.scheduler.SetAllowedHosts(allowedHosts)
 	om.retryMax = retryMax
 	om.retryDelay = retryDelay
 	om.idleTimeout = idleTimeout

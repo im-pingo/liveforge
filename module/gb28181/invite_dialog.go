@@ -2,6 +2,7 @@ package gb28181
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,7 +11,29 @@ import (
 	sipmod "github.com/im-pingo/liveforge/module/sip"
 )
 
-const dialogTerminationTimeout = 2 * time.Second
+const (
+	dialogTerminationTimeout = 2 * time.Second
+	// gbInviteResponseTimeout bounds how long an outbound INVITE waits for a
+	// final response before the dialog is released.
+	gbInviteResponseTimeout = 10 * time.Second
+)
+
+var errInviteTimeout = errors.New("INVITE timeout")
+
+// waitInviteResponse waits for a dialog's final response. On timeout it
+// releases the transaction and answers a final 2xx that raced the deadline
+// with BYE, so the device stops sending to the released RTP port.
+func waitInviteResponse(dialog inviteDialog, timeout time.Duration) error {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-dialog.Done():
+		return nil
+	case <-timer.C:
+		cleanupInviteDialog(dialog)
+		return errInviteTimeout
+	}
+}
 
 type inviteDialog interface {
 	Done() <-chan struct{}

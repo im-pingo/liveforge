@@ -34,7 +34,7 @@ func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core
 	relayCtx, cancelGeneration := bindRelayGeneration(ctx, snapshot)
 	defer cancelGeneration()
 
-	rc, err := dialRTMP(host)
+	rc, err := dialRTMP(relayCtx, host)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (t *RTMPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 		return fmt.Errorf("parse URL: %w", err)
 	}
 
-	rc, err := dialRTMP(host)
+	rc, err := dialRTMP(ctx, host)
 	if err != nil {
 		return err
 	}

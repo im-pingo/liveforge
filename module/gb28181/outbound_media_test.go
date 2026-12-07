@@ -292,7 +292,7 @@ func TestGBOutboundSkipsExternallyOccupiedFirstPortPair(t *testing.T) {
 	closed := false
 	t.Cleanup(func() {
 		if !closed {
-			h.closeSession(session, "")
+			h.closeSession(session, false)
 		}
 	})
 	if session.LocalPort != portRange[0]+2 {
@@ -308,7 +308,7 @@ func TestGBOutboundSkipsExternallyOccupiedFirstPortPair(t *testing.T) {
 	if got := sender.rtcpConn.LocalAddr().(*net.UDPAddr).Port; got != portRange[0]+3 {
 		t.Fatalf("sender RTCP socket = %d, want %d", got, portRange[0]+3)
 	}
-	if !h.closeSession(session, "") {
+	if !h.closeSession(session, false) {
 		t.Fatal("outbound session did not own cleanup")
 	}
 	closed = true

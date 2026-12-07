@@ -24,7 +24,14 @@ func authorizePeerRequest(req *http.Request, server *core.Server) error {
 	if server == nil {
 		return nil
 	}
-	auth := server.Config().API.Auth
+	cfg := server.Config()
+	// Prefer the dedicated relay credential so management tokens never travel
+	// on node-to-node signaling.
+	if cfg.Cluster.RelayToken != "" {
+		req.Header.Set("Authorization", "Bearer "+cfg.Cluster.RelayToken)
+		return nil
+	}
+	auth := cfg.API.Auth
 	if auth.BearerToken != "" {
 		req.Header.Set("Authorization", "Bearer "+auth.BearerToken)
 		return nil
@@ -39,6 +46,24 @@ func authorizePeerRequest(req *http.Request, server *core.Server) error {
 		}
 	}
 	return errPeerAdminCredentialUnavailable
+}
+
+// peerSignalingScheme returns the scheme peers are reached with. Relay
+// signaling follows the API listener's TLS mode so an authenticated request
+// carrying a relay token is not downgraded to cleartext.
+func peerSignalingScheme(server *core.Server) string {
+	if server == nil {
+		return "http"
+	}
+	cfg := server.Config()
+	useTLS := cfg.TLS.Configured() || cfg.TLS.Auto
+	if cfg.API.TLS != nil {
+		useTLS = *cfg.API.TLS
+	}
+	if useTLS {
+		return "https"
+	}
+	return "http"
 }
 
 func readPeerSignalingResponse(body io.Reader) ([]byte, error) {
@@ -118,6 +143,7 @@ func (m *Module) Init(s *core.Server) error {
 			cfg.Forward.SchedulePriority,
 			cfg.Forward.ScheduleTimeout,
 		)
+		fwdScheduler.SetAllowedHosts(cfg.AllowedHosts)
 		m.forward = NewForwardManager(
 			hub, bus,
 			fwdScheduler,
@@ -140,6 +166,7 @@ func (m *Module) Init(s *core.Server) error {
 			cfg.Origin.SchedulePriority,
 			cfg.Origin.ScheduleTimeout,
 		)
+		origScheduler.SetAllowedHosts(cfg.AllowedHosts)
 		m.origin = NewOriginManager(
 			hub, bus,
 			origScheduler,
@@ -181,10 +208,10 @@ func (m *Module) OnReload(s *core.Server) error {
 		m.health.UpdateConfig(cfg.HealthCheck)
 	}
 	if m.forward != nil {
-		m.forward.UpdatePolicy(cfg.Forward, m.health)
+		m.forward.UpdatePolicy(cfg.Forward, cfg.AllowedHosts, m.health)
 	}
 	if m.origin != nil {
-		m.origin.UpdatePolicy(cfg.Origin, m.health)
+		m.origin.UpdatePolicy(cfg.Origin, cfg.AllowedHosts, m.health)
 	}
 	return nil
 }

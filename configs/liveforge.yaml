@@ -116,6 +116,9 @@ gb28181:
     enabled: true
     stream_prefix: "gb28181"
     rtp_port_range: [40000, 50000]
+    # Retained device registrations; the least recently seen device is
+    # evicted at capacity and long-offline devices are removed automatically.
+    max_devices: 4096
     max_lab_sessions: 16
     ssrc:
         prefix: "34020"
@@ -180,6 +183,12 @@ notify:
         path: /api/v1/ws/notify
     alive_interval: 10s
 cluster:
+    # Dedicated bearer token for node-to-node relay signaling. When empty,
+    # relay requests use api.auth.bearer_token or the first named admin token.
+    relay_token: ""
+    # Optional allowlist for peer hosts returned by schedule_url, as
+    # host:port (a URL scheme is accepted and ignored).
+    allowed_hosts: []
     forward:
         enabled: false
         # Targets support multiple protocols via URL scheme:

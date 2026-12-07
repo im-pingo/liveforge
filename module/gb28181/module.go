@@ -59,6 +59,9 @@ func (m *Module) Init(s *core.Server) error {
 
 	// Device registry
 	m.registry = NewDeviceRegistry(cfg.Keepalive.Timeout, cfg.DumpFile)
+	if cfg.MaxDevices > 0 {
+		m.registry.SetMaxDevices(cfg.MaxDevices)
+	}
 	m.registry.RestoreFromFile()
 
 	// Auth config
@@ -159,7 +162,7 @@ func (m *Module) Close() error {
 	}
 	if m.handler != nil && m.sessions != nil {
 		for _, session := range m.sessions.All() {
-			m.handler.closeSession(session, "")
+			m.handler.closeSession(session, false)
 		}
 	}
 	slog.Info("stopped", "module", "gb28181")

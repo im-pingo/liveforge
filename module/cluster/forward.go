@@ -238,7 +238,7 @@ func (fm *ForwardManager) Hooks() []core.HookRegistration {
 	}
 }
 
-func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, health *HealthTracker) {
+func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, allowedHosts []string, health *HealthTracker) {
 	retryMax := cfg.RetryMax
 	if retryMax <= 0 {
 		retryMax = 3
@@ -249,6 +249,7 @@ func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, health *HealthT
 	}
 	fm.mu.Lock()
 	fm.scheduler = NewScheduler(cfg.ScheduleURL, cfg.Targets, cfg.SchedulePriority, cfg.ScheduleTimeout)
+	fm.scheduler.SetAllowedHosts(allowedHosts)
 	fm.retryMax = retryMax
 	fm.retryDel = retryDelay
 	fm.health = health

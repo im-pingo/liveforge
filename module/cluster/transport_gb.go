@@ -114,8 +114,8 @@ func (t *GBTransport) Push(ctx context.Context, targetURL string, stream *core.S
 	defer t.ports.Free(rtpPort, rtpPort+1)
 
 	// Signal remote to start receiving
-	sigURL := fmt.Sprintf("http://%s%s/push?stream=%s&port=%d",
-		u.Host, t.cfg.SignalingPath, url.QueryEscape(strings.TrimPrefix(u.Path, "/")), rtpPort)
+	sigURL := fmt.Sprintf("%s://%s%s/push?stream=%s&port=%d",
+		peerSignalingScheme(t.server), u.Host, t.cfg.SignalingPath, url.QueryEscape(strings.TrimPrefix(u.Path, "/")), rtpPort)
 
 	body, err := t.postSignal(relayCtx, sigURL)
 	if err != nil {
@@ -256,8 +256,8 @@ func (t *GBTransport) Pull(ctx context.Context, sourceURL string, stream *core.S
 	}
 
 	// Signal remote to start sending
-	sigURL := fmt.Sprintf("http://%s%s/pull?stream=%s&port=%d",
-		u.Host, t.cfg.SignalingPath, url.QueryEscape(strings.TrimPrefix(u.Path, "/")), rtpPort)
+	sigURL := fmt.Sprintf("%s://%s%s/pull?stream=%s&port=%d",
+		peerSignalingScheme(t.server), u.Host, t.cfg.SignalingPath, url.QueryEscape(strings.TrimPrefix(u.Path, "/")), rtpPort)
 
 	if _, err := t.postSignal(ctx, sigURL); err != nil {
 		return fmt.Errorf("signaling request: %w", err)

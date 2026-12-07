@@ -687,3 +687,25 @@ liveforge_sipgateway_setup_failures_total 0
 		t.Fatalf("gather SIP gateway metrics: %v", err)
 	}
 }
+
+func TestGatewayInboundInviteRejectsExhaustedStreamCapacity(t *testing.T) {
+	svc := &mockSIPService{localAddr: "127.0.0.1:5060", serverID: "test", domain: "test.local"}
+	hub := core.NewStreamHub(
+		config.StreamConfig{RingBufferSize: 16},
+		config.LimitsConfig{MaxStreams: 1},
+		core.NewEventBus(),
+	)
+	if _, err := hub.GetOrCreate("sip/occupied"); err != nil {
+		t.Fatal(err)
+	}
+	gw, err := NewGateway(newTestGatewayConfig(t), svc, hub, core.NewEventBus())
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	t.Cleanup(gw.Close)
+
+	resp := inviteGateway(t, svc, "capacity-inbound", "camera", []byte(testAudioOffer))
+	if resp == nil || resp.StatusCode != 503 {
+		t.Fatalf("INVITE status = %v, want 503 when max_streams is exhausted", resp)
+	}
+}

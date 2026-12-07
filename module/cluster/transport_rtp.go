@@ -175,7 +175,7 @@ func (t *RTPTransport) Push(ctx context.Context, targetURL string, stream *core.
 	offerSDP := sd.Marshal()
 
 	// POST SDP offer to signaling endpoint.
-	sigURL := fmt.Sprintf("http://%s%s/push?stream=%s", host, t.cfg.SignalingPath, url.QueryEscape(streamKey))
+	sigURL := fmt.Sprintf("%s://%s%s/push?stream=%s", peerSignalingScheme(t.server), host, t.cfg.SignalingPath, url.QueryEscape(streamKey))
 	answerBody, err := t.postSDP(relayCtx, sigURL, offerSDP)
 	if err != nil {
 		return fmt.Errorf("signaling POST to %s: %w", sigURL, err)
@@ -366,7 +366,7 @@ func (t *RTPTransport) Pull(ctx context.Context, sourceURL string, stream *core.
 	offerSDP := offerSD.Marshal()
 
 	// POST SDP offer to signaling endpoint.
-	sigURL := fmt.Sprintf("http://%s%s/pull?stream=%s", host, t.cfg.SignalingPath, url.QueryEscape(streamKey))
+	sigURL := fmt.Sprintf("%s://%s%s/pull?stream=%s", peerSignalingScheme(t.server), host, t.cfg.SignalingPath, url.QueryEscape(streamKey))
 	answerBody, err := t.postSDP(ctx, sigURL, offerSDP)
 	if err != nil {
 		return fmt.Errorf("signaling POST to %s: %w", sigURL, err)

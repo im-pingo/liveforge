@@ -337,7 +337,7 @@ func (h *handler) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 	session := h.sessions.Get(callID)
 	if session != nil {
 		snapshot := session.Snapshot()
-		h.closeSession(session, req.Source())
+		h.closeSession(session, true)
 
 		slog.Info("session closed by BYE", "module", "gb28181",
 			"session", callID, "stream", snapshot.StreamKey)
@@ -347,7 +347,7 @@ func (h *handler) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 	tx.Respond(resp)
 }
 
-func (h *handler) closeSession(session *MediaSession, remoteAddr string) bool {
+func (h *handler) closeSession(session *MediaSession, peerEnded bool) bool {
 	if session == nil {
 		return false
 	}
@@ -367,7 +367,9 @@ func (h *handler) closeSession(session *MediaSession, remoteAddr string) bool {
 		snapshot.Stream.RemovePublisherIf(snapshot.Publisher)
 	}
 	if snapshot.InviteTx != nil {
-		if remoteAddr == "" {
+		// When the device ended the dialog (BYE received), answering with a
+		// BYE would be wrong. Locally initiated closes must release the peer.
+		if !peerEnded {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 			if err := snapshot.InviteTx.SendBYE(ctx); err != nil {
 				slog.Debug("failed to send session BYE", "module", "gb28181", "session", snapshot.ID, "error", err)
@@ -380,7 +382,8 @@ func (h *handler) closeSession(session *MediaSession, remoteAddr string) bool {
 		h.sessions.RemoveIf(snapshot.ID, session)
 	}
 	if snapshot.Published {
-		if remoteAddr == "" && snapshot.RemoteAddr != nil {
+		remoteAddr := ""
+		if snapshot.RemoteAddr != nil {
 			remoteAddr = snapshot.RemoteAddr.String()
 		}
 		if err := h.bus.EmitAsync(core.EventPublishStop, &core.EventContext{
@@ -407,14 +410,14 @@ func (h *handler) runReceiver(session *MediaSession, receiver *RTPReceiver) {
 		receiver.Run()
 		if err := receiver.Err(); err != nil {
 			slog.Warn("media receiver terminated", "module", "gb28181", "session", session.Snapshot().ID, "error", err)
-			h.closeSession(session, "")
+			h.closeSession(session, false)
 		}
 	}()
 }
 
 func (h *handler) rollbackSession(session *MediaSession, removeStream bool) {
 	snapshot := session.Snapshot()
-	if !h.closeSession(session, "") {
+	if !h.closeSession(session, false) {
 		return
 	}
 	if removeStream && snapshot.Stream != nil && snapshot.Stream.Publisher() == nil {
@@ -425,7 +428,7 @@ func (h *handler) rollbackSession(session *MediaSession, removeStream bool) {
 func (h *handler) closeSessionsByDevice(deviceID string) {
 	for _, session := range h.sessions.All() {
 		if session.Snapshot().DeviceID == deviceID {
-			h.closeSession(session, "")
+			h.closeSession(session, false)
 		}
 	}
 }
@@ -433,7 +436,7 @@ func (h *handler) closeSessionsByDevice(deviceID string) {
 func (h *handler) closeSessionsByChannel(channelID string) int {
 	closed := 0
 	for _, session := range h.sessions.GetByChannel(channelID) {
-		if h.closeSession(session, "") {
+		if h.closeSession(session, false) {
 			closed++
 		}
 	}

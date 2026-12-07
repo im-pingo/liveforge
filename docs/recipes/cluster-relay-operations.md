@@ -81,6 +81,8 @@ Status returns 200, including active forward/origin counts, bounded relay snapsh
 
 The default internal endpoints are `POST /api/relay/push`, `POST /api/relay/pull`, `POST /api/relay/gb/push`, and `POST /api/relay/gb/pull`. They require `server:mutate` and are node-to-node contracts, not operator workflows. RTP signaling uses SDP; GB signaling exchanges stream/port query values. Expected failures include 400 for invalid input, 404 for a missing pull stream, and 503 for allocation or setup failure.
 
+Peer signaling credentials resolve in this order: `cluster.relay_token` when set, otherwise `api.auth.bearer_token`, otherwise the first named admin token. Configure the same relay token on the peer as an admin credential; it never falls back to a management token while the relay token is set. Peer URLs follow the API listener's TLS mode, so enabling TLS (globally or through `api.tls`) switches relay signaling from `http` to `https`. `cluster.allowed_hosts` optionally restricts both scheduler-returned and static targets to the listed `host:port` values; other targets are logged and dropped.
+
 RTP relay media admission fails closed: packetizer errors, empty packetizer output, nil packets, RTP marshal errors, UDP write errors, and short writes terminate the affected relay instead of being counted as successful media. Push cancellation remains a normal shutdown path; non-cancellation send failures are reported in bounded logs and relay status.
 
 RTSP forward uses each track's SDP payload type and RTP clock rate when sending

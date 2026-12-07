@@ -51,7 +51,7 @@ func TestGBLabCleanupWaitsForInFlightSessionBYE(t *testing.T) {
 	closed := make(chan struct{})
 	go func() {
 		defer close(closed)
-		h.module.handler.closeSession(session, "")
+		h.module.handler.closeSession(session, false)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

@@ -122,9 +122,7 @@ func (ic *inviteClient) inviteStream(ctx context.Context, device *Device, channe
 		}
 	}()
 	// Wait for final response
-	select {
-	case <-invTx.Done():
-	case <-time.After(10 * time.Second):
+	if err := waitInviteResponse(invTx, gbInviteResponseTimeout); err != nil {
 		ic.handler.rollbackSession(session, !streamExisted)
 		return nil, fmt.Errorf("INVITE timeout")
 	}

@@ -175,3 +175,18 @@ func TestPublisherID(t *testing.T) {
 		t.Errorf("ID() = %q, want my-id", pub.ID())
 	}
 }
+
+func TestPublisherBoundsPSBuffer(t *testing.T) {
+	pub := NewPublisher("bounded-ps", nil)
+	payload := make([]byte, 1400)
+	packets := maxPSBufferBytes/len(payload) + 100
+	for i := 0; i < packets; i++ {
+		pub.FeedRTP(&pionrtp.Packet{Payload: payload})
+	}
+	pub.mu.Lock()
+	size := len(pub.psBuf)
+	pub.mu.Unlock()
+	if size > maxPSBufferBytes {
+		t.Fatalf("PS buffer grew to %d bytes, want at most %d", size, maxPSBufferBytes)
+	}
+}

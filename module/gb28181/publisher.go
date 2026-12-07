@@ -60,12 +60,22 @@ func (p *Publisher) MediaInfo() *avframe.MediaInfo {
 	return p.info
 }
 
+// maxPSBufferBytes bounds one fragmented MPEG-PS pack. A sender that never
+// sets the RTP marker bit must not grow the accumulation buffer without limit.
+const maxPSBufferBytes = 4 << 20
+
 // FeedRTP processes an incoming RTP packet containing PS data.
 func (p *Publisher) FeedRTP(pkt *pionrtp.Packet) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	if p.closed {
+		return
+	}
+
+	if len(p.psBuf)+len(pkt.Payload) > maxPSBufferBytes {
+		slog.Warn("dropping oversized GB28181 PS buffer", "module", "gb28181", "publisher", p.id, "buffered_bytes", len(p.psBuf))
+		p.psBuf = p.psBuf[:0]
 		return
 	}
 

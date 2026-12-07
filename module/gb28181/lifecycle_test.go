@@ -48,7 +48,7 @@ func TestGB28181StalePublisherCallbackCannotWriteReplacementGeneration(t *testin
 	stream := session.Stream
 	oldPublisher := session.Publisher
 	defer func() {
-		h.closeSession(session, "")
+		h.closeSession(session, false)
 	}()
 
 	activeFrame := avframe.NewAVFrame(
@@ -516,7 +516,7 @@ func TestPlaybackSuccessfulDialogIsOwnedUntilSessionStops(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { h.closeSession(session, "") })
+	t.Cleanup(func() { h.closeSession(session, false) })
 
 	if session.Snapshot().InviteTx == nil {
 		t.Fatal("successful playback session did not retain its INVITE dialog")
@@ -524,10 +524,10 @@ func TestPlaybackSuccessfulDialogIsOwnedUntilSessionStops(t *testing.T) {
 	if dialog.closed.Load() {
 		t.Fatal("successful playback dialog closed before the session stopped")
 	}
-	if !h.closeSession(session, "") {
+	if !h.closeSession(session, false) {
 		t.Fatal("first playback stop did not own session cleanup")
 	}
-	if h.closeSession(session, "") {
+	if h.closeSession(session, false) {
 		t.Fatal("second playback stop repeated session cleanup")
 	}
 	if got := dialog.byeCalls.Load(); got != 1 {
@@ -816,7 +816,7 @@ func TestInboundPublishStopWaitsForBlockedStart(t *testing.T) {
 	}
 	start := receiveGBLifecycle(t, startEntered, "inbound start")
 	all := sessions.All()
-	if len(all) != 1 || !h.closeSession(all[0], "127.0.0.1:5060") {
+	if len(all) != 1 || !h.closeSession(all[0], true) {
 		t.Fatalf("inbound active sessions = %d, want one closable session", len(all))
 	}
 	assertGBStopBlocked(t, stopRan, "inbound")
@@ -864,7 +864,7 @@ func TestOutboundPublishStopWaitsForBlockedStart(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := receiveGBLifecycle(t, startEntered, test.name+" start")
-			if !h.closeSession(session, "") {
+			if !h.closeSession(session, false) {
 				t.Fatal("outbound session cleanup did not run")
 			}
 			assertGBStopBlocked(t, stopRan, test.name)
@@ -967,10 +967,10 @@ func TestHandlerCloseSessionEmitsOneGenerationTaggedStop(t *testing.T) {
 		},
 	})
 
-	if !h.closeSession(session, "127.0.0.1:5060") {
+	if !h.closeSession(session, true) {
 		t.Fatal("first handler cleanup did not close session")
 	}
-	if h.closeSession(session, "127.0.0.1:5060") {
+	if h.closeSession(session, true) {
 		t.Fatal("repeated handler cleanup closed session twice")
 	}
 
@@ -1020,7 +1020,7 @@ func TestHandlerCleanupRemovesOnlyMatchingSession(t *testing.T) {
 	sessions.Add(replacement)
 	h := &handler{sessions: sessions, hub: hub, bus: bus}
 
-	if !h.closeSession(old, "") {
+	if !h.closeSession(old, false) {
 		t.Fatal("old session cleanup did not run")
 	}
 	if got := sessions.Get(old.ID); got != replacement {
@@ -1063,7 +1063,7 @@ func TestConcurrentSessionCleanupAndSnapshotReads(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			h.closeSession(session, "")
+			h.closeSession(session, false)
 		}()
 	}
 	wg.Wait()

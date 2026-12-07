@@ -232,7 +232,12 @@ func (gw *Gateway) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 		videoRTPPort, videoRTCPPort = videoPair.RTPPort, videoPair.RTCPPort
 	}
 
-	stream, _ := gw.hub.GetOrCreate(streamKey)
+	stream, err := gw.hub.GetOrCreate(streamKey)
+	if err != nil {
+		gw.metrics.setupFailures.Add(1)
+		_ = tx.Respond(sip.NewResponseFromRequest(req, 503, "Service Unavailable", nil))
+		return
+	}
 
 	cs := newCallSession(callID, streamKey, nc, "inbound", rtpPort, rtcpPort)
 	cs.configureMediaSockets(audioPair.RTPConn, audioPair.RTCPConn)

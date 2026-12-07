@@ -442,7 +442,7 @@ func (m *Module) apiDeleteSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	m.handler.closeSession(session, r.RemoteAddr)
+	m.handler.closeSession(session, false)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
 }
