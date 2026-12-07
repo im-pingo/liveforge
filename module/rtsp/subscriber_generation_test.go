@@ -230,7 +230,8 @@ func TestRTSPSubscriberLoopRefreshesSessionActivity(t *testing.T) {
 	if !session.SetDescription(stream.StartupSnapshot(), stream) {
 		t.Fatal("set RTSP session description")
 	}
-	session.lastTouch = time.Now().Add(-time.Second) // already beyond the timeout
+	oldTouch := time.Now().Add(-time.Second) // already beyond the timeout
+	session.lastTouch = oldTouch
 
 	conn := &generationRTSPConn{writes: make(chan []byte, 16)}
 	done := make(chan struct{})
@@ -243,8 +244,18 @@ func TestRTSPSubscriberLoopRefreshesSessionActivity(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("subscriber did not send the cached keyframe")
 	}
-	if session.IsExpired() {
-		t.Fatal("an actively sending subscriber did not refresh session activity")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		session.mu.Lock()
+		touched := session.lastTouch
+		session.mu.Unlock()
+		if touched.After(oldTouch) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("an actively sending subscriber did not refresh session activity")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	stream.RemovePublisher()
 	select {
