@@ -381,6 +381,16 @@ func (tm *TranscodeManager) getOrCreateReaderAt(
 // source frames before sourceCursor. It is used by finite consumers, such as
 // recording, when they need to drain generated output after stopping input.
 func (tm *TranscodeManager) WaitForSourceCursor(targetCodec avframe.CodecType, sourceCursor int64, ctx context.Context) bool {
+	return tm.waitForSourceCursor(targetCodec, sourceCursor, false, ctx)
+}
+
+// WaitForAudioSourceCursor is WaitForSourceCursor for the audio-only tracks
+// that WebRTC target-audio readers use.
+func (tm *TranscodeManager) WaitForAudioSourceCursor(targetCodec avframe.CodecType, sourceCursor int64, ctx context.Context) bool {
+	return tm.waitForSourceCursor(targetCodec, sourceCursor, true, ctx)
+}
+
+func (tm *TranscodeManager) waitForSourceCursor(targetCodec avframe.CodecType, sourceCursor int64, audioOnly bool, ctx context.Context) bool {
 	if sourceCursor <= 0 {
 		return true
 	}
@@ -389,7 +399,11 @@ func (tm *TranscodeManager) WaitForSourceCursor(targetCodec avframe.CodecType, s
 	}
 	for {
 		tm.mu.Lock()
-		track := tm.tracks[targetCodec]
+		tracks := tm.tracks
+		if audioOnly {
+			tracks = tm.audioTracks
+		}
+		track := tracks[targetCodec]
 		tm.mu.Unlock()
 		if track == nil {
 			return false
