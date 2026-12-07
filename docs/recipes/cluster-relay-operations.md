@@ -94,8 +94,9 @@ and AAC `config` in DESCRIBE SDP initialize the destination stream when the
 peer sends codec configuration only through SDP. Damaged access units are
 discarded; the next intact unit can recover. Both directions honor the peer's
 negotiated SETUP channel pair, and duplicate or invalid channel assignments
-fail setup. AAC RTP accepts one nonempty AU whose declared size matches its
-payload.
+fail setup. AAC RTP accepts one or more AU headers and emits one frame per access
+unit with 1024-tick RTP spacing; every declared size must be nonzero and
+exactly fill the packet.
 
 Custom registered signaling paths receive the same authentication and
 `server:mutate` checks even outside `/api/`. Push creates a new destination when

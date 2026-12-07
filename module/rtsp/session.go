@@ -3,6 +3,7 @@ package rtsp
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
@@ -66,6 +67,10 @@ type RTSPSession struct {
 	Startup    core.StreamStartupSnapshot
 	Tracks     []TrackSetup
 	Stream     *core.Stream
+
+	// ControlPaths maps track IDs to the URL paths declared through a=control
+	// in the client's ANNOUNCE SDP.
+	ControlPaths map[int]string
 
 	lastTouch  time.Time
 	mu         sync.Mutex
@@ -195,6 +200,32 @@ func (s *RTSPSession) validateSetupTrack(trackID int) trackSetupResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.validateSetupTrackLocked(trackID)
+}
+
+// SetControlPaths records the per-track URL paths declared through a=control
+// in the client's ANNOUNCE SDP.
+func (s *RTSPSession) SetControlPaths(paths map[int]string) {
+	s.mu.Lock()
+	s.ControlPaths = paths
+	s.mu.Unlock()
+}
+
+// trackForControlPath resolves a SETUP URL to the track whose announced
+// control value addresses the same path.
+func (s *RTSPSession) trackForControlPath(rawURL string) (int, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return -1, false
+	}
+	target := normalizeControlPath(u.Path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for trackID, declared := range s.ControlPaths {
+		if declared == target {
+			return trackID, true
+		}
+	}
+	return -1, false
 }
 
 func (s *RTSPSession) validateSetupTrackLocked(trackID int) trackSetupResult {

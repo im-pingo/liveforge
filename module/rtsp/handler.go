@@ -107,6 +107,11 @@ type TransportConfig struct {
 // HandleSetup negotiates transport for a track.
 func (h *Handler) HandleSetup(req *Request, session *RTSPSession, remoteAddr string) *Response {
 	trackID, ok := extractTrackID(req.URL)
+	if session != nil {
+		if id, found := session.trackForControlPath(req.URL); found {
+			trackID, ok = id, true
+		}
+	}
 	if !ok {
 		return newResponse(455, "Method Not Valid in This State", req)
 	}
@@ -200,6 +205,11 @@ func (h *Handler) HandleAnnounce(req *Request, session *RTSPSession, remoteAddr 
 	sd, err := sdp.Parse(req.Body)
 	if err != nil {
 		return newResponse(400, "Bad Request", req)
+	}
+	// Record the control URLs the client declared so SETUP can address tracks
+	// the way the client announced them (ffmpeg uses streamid=N).
+	if session != nil {
+		session.SetControlPaths(announcedControlPaths(sd, req))
 	}
 
 	if session != nil && h.server != nil {
