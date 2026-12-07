@@ -89,11 +89,16 @@ func (p *whepPlayer) Play(ctx context.Context, cfg PlayConfig, onFrame FrameCall
 				if unmarshalErr := pkt.Unmarshal(buf[:n]); unmarshalErr != nil {
 					continue
 				}
-				frame, dpErr := dp.Depacketize(&pkt)
-				if dpErr != nil || frame == nil {
+				frames, dpErr := pkgrtp.DepacketizeFrames(dp, &pkt)
+				if dpErr != nil {
 					continue
 				}
-				onFrame(frame)
+				for _, frame := range frames {
+					if frame == nil {
+						continue
+					}
+					onFrame(frame)
+				}
 			}
 		}()
 	})

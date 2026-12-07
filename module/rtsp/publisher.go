@@ -237,10 +237,11 @@ func (p *RTSPPublisher) FeedRTP(pkt *pionrtp.Packet) error {
 		slog.Debug("dropping damaged RTP access unit", "module", "rtsp", "pt", pkt.PayloadType, "error", err)
 		return nil
 	}
-	for _, frame := range frames {
+	for i, frame := range frames {
+		ts := pkgrtp.FrameTimestamp(dp, pkt, i)
 		base, exists := p.tsBases[pkt.PayloadType]
 		if !exists {
-			base = pkt.Timestamp
+			base = ts
 			p.tsBases[pkt.PayloadType] = base
 		}
 		clockRate := uint32(90000)
@@ -249,7 +250,7 @@ func (p *RTSPPublisher) FeedRTP(pkt *pionrtp.Packet) error {
 			info.AudioCodec = frame.Codec
 			clockRate = audioClockRate(&info)
 		}
-		dts := int64(pkt.Timestamp-base) * 1000 / int64(clockRate)
+		dts := int64(ts-base) * 1000 / int64(clockRate)
 		frame.DTS, frame.PTS = dts, dts
 		p.frameCount++
 		if !p.stream.WriteFrameForPublisher(p, frame) && p.stream.Publisher() != p {

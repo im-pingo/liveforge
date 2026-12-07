@@ -441,8 +441,9 @@ func (t *rtspPullTrack) decode(pkt *pionrtp.Packet) ([]*avframe.AVFrame, error) 
 	if !t.haveBase {
 		return frames, nil
 	}
-	dts := int64(pkt.Timestamp-t.base) * 1000 / int64(t.clockRate)
-	for _, frame := range frames {
+	for i, frame := range frames {
+		ts := pkgrtp.FrameTimestamp(t.depacketizer, pkt, i)
+		dts := int64(ts-t.base) * 1000 / int64(t.clockRate)
 		frame.DTS, frame.PTS = dts, dts
 	}
 	return frames, nil

@@ -1,11 +1,14 @@
 package rtsp
 
 import (
+	"bytes"
+	"encoding/binary"
 	"testing"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
+	pionrtp "github.com/pion/rtp/v2"
 )
 
 func TestRTSPPublisherIndependentAudioVideoClocks(t *testing.T) {
@@ -47,5 +50,79 @@ func TestRTSPPublisherIndependentAudioVideoClocks(t *testing.T) {
 	}
 	if frame, ok := reader.TryRead(); !ok || frame.MediaType != avframe.MediaTypeAudio || frame.DTS != 40 {
 		t.Fatalf("unmarked audio sample was not delivered at 40ms: %v", frame)
+	}
+}
+
+// rtspAACPacket builds an RFC 3640 AAC-hbr RTP packet with one AU header per
+// access unit, the layout ffmpeg emits unless -muxdelay 0 is set.
+func rtspAACPacket(seq uint16, ts uint32, aus ...[]byte) *pionrtp.Packet {
+	headers := make([]byte, 2*len(aus))
+	payload := make([]byte, 2, 2+len(headers))
+	binary.BigEndian.PutUint16(payload, uint16(16*len(aus)))
+	for i, au := range aus {
+		binary.BigEndian.PutUint16(headers[2*i:], uint16(len(au)<<3))
+	}
+	payload = append(payload, headers...)
+	for _, au := range aus {
+		payload = append(payload, au...)
+	}
+	return &pionrtp.Packet{
+		Header:  pionrtp.Header{Version: 2, PayloadType: 101, SequenceNumber: seq, Timestamp: ts, SSRC: 7, Marker: true},
+		Payload: payload,
+	}
+}
+
+func TestRTSPPublisherSplitsMultiAUAACPackets(t *testing.T) {
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecAAC, SampleRate: 48000}
+	stream := core.NewStream("live/aac-multi-au", config.StreamConfig{RingBufferSize: 32}, config.LimitsConfig{}, core.NewEventBus())
+	pub, err := NewRTSPPublisher("aac-multi-au", info, stream, PTMap{101: avframe.CodecAAC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	if err := stream.SetPublisher(pub); err != nil {
+		t.Fatal(err)
+	}
+	reader := stream.RingBuffer().NewReader()
+
+	aus := [][]byte{
+		{0x21, 0x10, 0x05},
+		bytes.Repeat([]byte{0xaa}, 400),
+		{0x01},
+		bytes.Repeat([]byte{0x5c}, 300),
+		{0xf8, 0x00},
+		bytes.Repeat([]byte{0x33}, 255),
+		{0x00, 0x11, 0x22, 0x33},
+	}
+	const base = uint32(48000)
+	if err := pub.FeedRTP(rtspAACPacket(1, base, aus...)); err != nil {
+		t.Fatal(err)
+	}
+	// 7 AUs of 1024 samples at 48 kHz: 0, 21.3, 42.7, ... ms.
+	for i, au := range aus {
+		frame, ok := reader.TryRead()
+		if !ok {
+			t.Fatalf("AU %d was not published", i)
+		}
+		want := int64(i*1024) * 1000 / 48000
+		if frame.DTS != want || frame.PTS != want {
+			t.Fatalf("AU %d DTS/PTS: got %d/%d, want %d", i, frame.DTS, frame.PTS, want)
+		}
+		if !bytes.Equal(frame.Payload, au) {
+			t.Fatalf("AU %d payload corrupted", i)
+		}
+	}
+
+	// The next packet continues where the last AU left off.
+	next := base + 7*1024
+	if err := pub.FeedRTP(rtspAACPacket(2, next, []byte{9, 9, 9})); err != nil {
+		t.Fatal(err)
+	}
+	frame, ok := reader.TryRead()
+	if !ok {
+		t.Fatal("follow-up AU was not published")
+	}
+	if want := int64(next-base) * 1000 / 48000; frame.DTS != want {
+		t.Fatalf("follow-up DTS: got %d, want %d", frame.DTS, want)
 	}
 }

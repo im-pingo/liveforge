@@ -166,12 +166,16 @@ func (p *rtspPlayer) Play(ctx context.Context, cfg PlayConfig, onFrame FrameCall
 			continue
 		}
 
-		frame, err := dp.Depacketize(&pkt)
-		if err != nil || frame == nil {
+		frames, err := pkgrtp.DepacketizeFrames(dp, &pkt)
+		if err != nil {
 			continue
 		}
-
-		onFrame(frame)
+		for _, frame := range frames {
+			if frame == nil {
+				continue
+			}
+			onFrame(frame)
+		}
 	}
 }
 

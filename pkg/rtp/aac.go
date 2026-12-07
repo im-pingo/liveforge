@@ -55,30 +55,75 @@ func (p *AACPacketizer) Packetize(frame *avframe.AVFrame, mtu int) ([]*pionrtp.P
 // AACDepacketizer reassembles RTP packets into AAC AVFrames.
 type AACDepacketizer struct{}
 
-// Depacketize extracts an AAC frame from an RTP packet.
-func (d *AACDepacketizer) Depacketize(pkt *pionrtp.Packet) (*avframe.AVFrame, error) {
+// aacAUSamples is the number of samples one AAC access unit carries. AAC
+// framing is fixed at 1024 samples per raw data block regardless of the RTP
+// clock rate, so each access unit advances the RTP timestamp by 1024 ticks.
+const aacAUSamples = 1024
+
+// DepacketizeFrames splits an RFC 3640 AAC-hbr packet into one frame per
+// access unit. Senders such as ffmpeg aggregate several access units per RTP
+// packet unless configured with -muxdelay 0; each one becomes its own frame,
+// and FrameRTPOffset reports the RTP-clock offset of every frame.
+func (d *AACDepacketizer) DepacketizeFrames(pkt *pionrtp.Packet) ([]*avframe.AVFrame, error) {
 	payload := pkt.Payload
 	if len(payload) < 4 {
 		return nil, fmt.Errorf("AAC RTP payload too short: %d bytes", len(payload))
 	}
 
-	// This packetizer uses one 16-bit AU header; reject other layouts rather
-	// than merging multiple samples or publishing an empty one.
 	auHeadersLengthBits := binary.BigEndian.Uint16(payload[0:2])
-	if auHeadersLengthBits != 16 {
-		return nil, fmt.Errorf("unsupported AAC AU header length: %d bits", auHeadersLengthBits)
+	if auHeadersLengthBits == 0 || auHeadersLengthBits%16 != 0 {
+		return nil, fmt.Errorf("invalid AAC AU headers length: %d bits", auHeadersLengthBits)
 	}
-	auHeader := binary.BigEndian.Uint16(payload[2:4])
-	auSize := int(auHeader >> 3)
-	if auSize == 0 || auSize != len(payload)-4 {
-		return nil, fmt.Errorf("invalid AAC AU size: declared %d, payload %d", auSize, len(payload)-4)
+	auCount := int(auHeadersLengthBits) / 16
+	headersEnd := 2 + int(auHeadersLengthBits)/8
+	if headersEnd > len(payload) {
+		return nil, fmt.Errorf("AAC AU headers truncated: need %d bytes, payload %d", headersEnd, len(payload))
 	}
-	aacData := make([]byte, auSize)
-	copy(aacData, payload[4:])
 
-	return &avframe.AVFrame{
-		MediaType: avframe.MediaTypeAudio,
-		Codec:     avframe.CodecAAC,
-		Payload:   aacData,
-	}, nil
+	frames := make([]*avframe.AVFrame, 0, auCount)
+	offset := headersEnd
+	for i := 0; i < auCount; i++ {
+		auSize := int(binary.BigEndian.Uint16(payload[2+2*i:4+2*i]) >> 3)
+		if auSize == 0 {
+			return nil, fmt.Errorf("AAC AU %d has zero size", i)
+		}
+		if offset+auSize > len(payload) {
+			return nil, fmt.Errorf("AAC AU %d truncated: declared %d bytes, %d available", i, auSize, len(payload)-offset)
+		}
+		data := make([]byte, auSize)
+		copy(data, payload[offset:offset+auSize])
+		frames = append(frames, &avframe.AVFrame{
+			MediaType: avframe.MediaTypeAudio,
+			Codec:     avframe.CodecAAC,
+			Payload:   data,
+		})
+		offset += auSize
+	}
+	if offset != len(payload) {
+		return nil, fmt.Errorf("AAC packet has %d trailing bytes after %d AU(s)", len(payload)-offset, auCount)
+	}
+
+	return frames, nil
+}
+
+// FrameRTPOffset implements FrameTimedDepacketizer.
+func (d *AACDepacketizer) FrameRTPOffset(index int) uint32 {
+	if index <= 0 {
+		return 0
+	}
+	return uint32(index) * aacAUSamples
+}
+
+// Depacketize extracts a single AAC access unit from an RTP packet. Packets
+// carrying several access units must be consumed through DepacketizeFrames so
+// none of them is dropped silently.
+func (d *AACDepacketizer) Depacketize(pkt *pionrtp.Packet) (*avframe.AVFrame, error) {
+	frames, err := d.DepacketizeFrames(pkt)
+	if err != nil {
+		return nil, err
+	}
+	if len(frames) != 1 {
+		return nil, fmt.Errorf("AAC packet carries %d access units; use DepacketizeFrames", len(frames))
+	}
+	return frames[0], nil
 }

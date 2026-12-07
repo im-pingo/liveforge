@@ -41,11 +41,15 @@ The outbound PS muxer writes the MPEG-2 PTS timestamp prefix `0010` for PTS-only
 For ADTS-wrapped AAC, a frame must contain media after its 7-byte header or its 9-byte CRC-protected header. A shorter or header-only frame, one declaring bytes beyond the remaining PES payload, nonzero reserved layer, reserved sampling-frequency index 13, 14, or 15, or channel configuration zero emits neither an AAC sequence header nor media, so the next valid frame can still initialize the decoder. Without a Program Stream Map, a complete frame at the start of a PES selects AAC. A leading ADTS sync candidate keeps detection open for a later complete frame after a damaged header; a malformed leading candidate alone leaves the codec unknown. If the PES starts with other bytes, detection requires two adjacent complete ADTS frames before selecting AAC. A lone ADTS-shaped run embedded in otherwise unmarked bytes is treated as G.711A, avoiding a permanent AAC lock on ordinary PCMA data. This means a single AAC frame after an arbitrary nonsync prefix cannot be distinguished from PCMA without a Program Stream Map. A synced frame declaring fewer than seven bytes or more bytes than remain resumes bytewise scanning for a later complete frame in the same PES. This validates the declared frame, header lengths, and basic configuration, not the AAC bitstream or CRC value.
 ## AAC RTP input
 
-The RFC 3640 AAC-hbr packetizer and depacketizer support one 16-bit AU header
-and one sample per RTP packet. The declared 13-bit AU size must be nonzero and
-match the following payload exactly; unsupported header layouts and empty or
-truncated samples are rejected. The packetizer rejects a sample larger than
-the 13-bit size field instead of wrapping the advertised length.
+The RFC 3640 AAC-hbr packetizer emits one 16-bit AU header and one sample per
+RTP packet. The depacketizer accepts one or more AU headers and splits the
+packet into one frame per access unit, advancing the RTP timestamp 1024 ticks
+per unit, so senders such as ffmpeg that aggregate several access units in one
+packet lose no audio. Every declared 13-bit AU size must be nonzero and the
+sizes must exactly fill the payload; empty, truncated, headers with trailing
+bytes, or unsupported header layouts are rejected. The packetizer rejects a
+sample larger than the 13-bit size field instead of wrapping the advertised
+length.
 
 ## Notification WebSockets
 

@@ -26,6 +26,26 @@ type MultiFrameDepacketizer interface {
 	DepacketizeFrames(pkt *pionrtp.Packet) ([]*avframe.AVFrame, error)
 }
 
+// FrameTimedDepacketizer is implemented by MultiFrameDepacketizer types whose
+// frames do not all share the RTP packet timestamp, such as AAC-hbr packets
+// that aggregate several access units. FrameRTPOffset returns the RTP-clock
+// offset, relative to the packet timestamp, of the index-th frame returned by
+// DepacketizeFrames.
+type FrameTimedDepacketizer interface {
+	MultiFrameDepacketizer
+	FrameRTPOffset(index int) uint32
+}
+
+// FrameTimestamp returns the RTP timestamp of the index-th frame produced by
+// DepacketizeFrames for pkt. Frames share the packet timestamp unless the
+// depacketizer reports a per-frame offset.
+func FrameTimestamp(depacketizer Depacketizer, pkt *pionrtp.Packet, index int) uint32 {
+	if timed, ok := depacketizer.(FrameTimedDepacketizer); ok {
+		return pkt.Timestamp + timed.FrameRTPOffset(index)
+	}
+	return pkt.Timestamp
+}
+
 // DepacketizeFrames returns every frame represented by a packet while keeping
 // single-frame depacketizers compatible with the original interface.
 func DepacketizeFrames(depacketizer Depacketizer, pkt *pionrtp.Packet) ([]*avframe.AVFrame, error) {

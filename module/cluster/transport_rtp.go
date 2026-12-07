@@ -504,13 +504,17 @@ func (t *RTPTransport) Pull(ctx context.Context, sourceURL string, stream *core.
 			continue
 		}
 
-		frame, err := dp.Depacketize(&pkt)
-		if err != nil || frame == nil {
+		frames, err := pkgrtp.DepacketizeFrames(dp, &pkt)
+		if err != nil {
 			continue
 		}
-
-		if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
-			return nil
+		for _, frame := range frames {
+			if frame == nil {
+				continue
+			}
+			if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
+				return nil
+			}
 		}
 	}
 }
@@ -741,13 +745,17 @@ func (t *RTPTransport) receiveRTP(stream *core.Stream, pub *originPublisher, udp
 			continue
 		}
 
-		frame, err := dp.Depacketize(&pkt)
-		if err != nil || frame == nil {
+		frames, err := pkgrtp.DepacketizeFrames(dp, &pkt)
+		if err != nil {
 			continue
 		}
-
-		if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
-			return
+		for _, frame := range frames {
+			if frame == nil {
+				continue
+			}
+			if !stream.WriteFrameForPublisher(pub, frame) && stream.Publisher() != pub {
+				return
+			}
 		}
 	}
 }
