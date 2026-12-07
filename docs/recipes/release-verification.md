@@ -78,7 +78,7 @@ Both return 200 when the deployment is ready. Authentication failures are 401, a
 
 ## Diagnostics And Metrics
 
-Inspect the GitHub Actions job logs, release asset list, OCI manifest platforms (`linux/amd64`, `linux/arm64`), and binary asset names (`linux`/`darwin`, `amd64`/`arm64`). After startup, verify `/metrics`, `liveforge_server_uptime_seconds`, module status endpoints, and one protocol smoke test appropriate to the deployment. The presence of the metrics endpoint does not prove audio transcoding is compiled in.
+Inspect the GitHub Actions job logs, release asset list, OCI manifest platforms (`linux/amd64`, `linux/arm64`), and binary asset names (`linux`/`darwin`, `amd64`/`arm64`). After startup, verify that `GET /api/v1/server/info` reports the release tag as `version` (the link-time `main.version`), then `/metrics`, `liveforge_server_uptime_seconds`, module status endpoints, and one protocol smoke test appropriate to the deployment. The presence of the metrics endpoint does not prove audio transcoding is compiled in.
 
 ## Rollback And Recovery
 
