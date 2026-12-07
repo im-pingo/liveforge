@@ -183,8 +183,8 @@ func defaults() *Config {
 			},
 		},
 		WS: WSConfig{
-			Listen: ":8080",
-			Path:   "/ws/{stream}.{format}",
+			Enabled: true,
+			Path:    "/ws/{stream}.{format}",
 		},
 		WebRTC: WebRTCConfig{
 			Listen:       ":8443",

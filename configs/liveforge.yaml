@@ -64,8 +64,8 @@ http_stream:
         segment_count: 4
         container: "fmp4"
 websocket:
-    enabled: false
-    listen: ":8080"
+    # WebSocket playback is served by http_stream on its listener.
+    enabled: true
     path: "/ws/{stream}.{format}"
 webrtc:
     enabled: true
@@ -191,11 +191,11 @@ cluster:
     allowed_hosts: []
     forward:
         enabled: false
-        # Targets support multiple protocols via URL scheme:
-        #   rtmp://host:1935/app/stream
-        #   srt://host:6000/app/stream
-        #   rtsp://host:554/app/stream
-        #   rtp://host:8090/app/stream  (SDP signaling via HTTP)
+        # Targets are base URLs; LiveForge appends the stream name:
+        #   rtmp://host:1935/app
+        #   srt://host:6000/app
+        #   rtsp://host:554/app
+        #   rtp://host:8090/app  (SDP signaling via HTTP)
         targets: []
         schedule_url: ""
         schedule_priority: schedule_first

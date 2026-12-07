@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 // Module implements the HTTP streaming module for FLV, TS, FMP4, HLS, and DASH.
 type Module struct {
 	server        *core.Server
+	wsPrefix      string
 	policyMu      sync.Mutex
 	policy        config.HTTPConfig
 	listener      net.Listener
@@ -119,6 +121,26 @@ func NewModule() *Module {
 func (m *Module) Name() string { return "httpstream" }
 
 // Init initializes the HTTP server.
+// websocketRoutePrefix derives the registered route prefix from the
+// configured WebSocket path (for example "/ws/{stream}.{format}" -> "/ws").
+func websocketRoutePrefix(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "/ws"
+	}
+	if idx := strings.Index(path, "{"); idx >= 0 {
+		path = path[:idx]
+	}
+	path = strings.TrimRight(path, "/")
+	if path == "" {
+		return "/ws"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return path
+}
+
 func (m *Module) Init(s *core.Server) error {
 	m.server = s
 	cfg := s.Config()
@@ -134,7 +156,12 @@ func (m *Module) Init(s *core.Server) error {
 	m.handlerCtx, m.handlerCancel = context.WithCancel(context.Background())
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ws/{path...}", m.handleWebSocket)
+	wsPrefix := "/ws"
+	if cfg.WS.Enabled {
+		wsPrefix = websocketRoutePrefix(cfg.WS.Path)
+		m.wsPrefix = wsPrefix
+		mux.HandleFunc(wsPrefix+"/{path...}", m.handleWebSocket)
+	}
 	mux.HandleFunc("/{path...}", m.handleStream)
 	handler := http.Handler(mux)
 	if rl := cfg.Limits.RateLimit; rl.Enabled && rl.Rate > 0 {

@@ -42,7 +42,7 @@ api:
 cluster:
   forward:
     enabled: true
-    targets: ["rtp://127.0.0.1:8091/live/camera"]
+    targets: ["rtp://127.0.0.1:8091/live"]
     retry_max: 5
     retry_interval: 3s
   origin:

@@ -49,6 +49,7 @@ func newTestServer(t *testing.T) (*Module, *core.Server, string) {
 	cfg.HTTP.TLS = &noTLS
 	cfg.HTTP.CORS = true
 	cfg.Stream.RingBufferSize = 256
+	cfg.WS.Enabled = true
 
 	srv := core.NewServer(cfg)
 	m := NewModule()

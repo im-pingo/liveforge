@@ -178,7 +178,6 @@ type LLHLSConfig struct {
 // WSConfig holds WebSocket module settings.
 type WSConfig struct {
 	Enabled bool   `yaml:"enabled"`
-	Listen  string `yaml:"listen"`
 	Path    string `yaml:"path"`
 }
 

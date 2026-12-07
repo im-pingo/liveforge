@@ -20,11 +20,16 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer m.server.ReleaseConn()
 
-	// Strip the "/ws/" prefix so parseStreamPath sees "app/key.format"
-	wsPath := strings.TrimPrefix(r.URL.Path, "/ws")
+	// Strip the configured WebSocket prefix so parseStreamPath sees
+	// "app/key.format".
+	prefix := m.wsPrefix
+	if prefix == "" {
+		prefix = "/ws"
+	}
+	wsPath := strings.TrimPrefix(r.URL.Path, prefix)
 	app, key, format, ok := parseStreamPath(wsPath)
 	if !ok {
-		http.Error(w, "invalid path, expected /ws/app/key.{flv,ts,mp4}", http.StatusBadRequest)
+		http.Error(w, "invalid path, expected "+prefix+"/app/key.{flv,ts,mp4}", http.StatusBadRequest)
 		return
 	}
 
