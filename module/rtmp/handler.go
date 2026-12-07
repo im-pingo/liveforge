@@ -9,6 +9,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
@@ -28,6 +29,15 @@ func isConnClosed(err error) bool {
 	return strings.Contains(err.Error(), "use of closed network connection")
 }
 
+// rtmpPublishBinding snapshots one completed publish on a connection so the
+// publisher can be released even after the connection switches streams.
+type rtmpPublishBinding struct {
+	streamKey           string
+	publisher           *Publisher
+	streamInstanceID    uint64
+	publisherGeneration uint64
+}
+
 // Handler manages a single RTMP connection.
 type Handler struct {
 	conn     net.Conn
@@ -40,9 +50,11 @@ type Handler struct {
 	streamKey           string
 	isPublisher         bool
 	publisher           *Publisher
+	publishBinding      *rtmpPublishBinding
 	streamInstanceID    uint64
 	publisherGeneration uint64
 	publishCleanupOnce  sync.Once
+	subscribed          bool
 	appParams           map[string]string // params from connect (app field query string)
 	caps                PeerCapabilities
 
@@ -63,12 +75,22 @@ func NewHandler(conn net.Conn, hub *core.StreamHub, eventBus *core.EventBus, chu
 	}
 }
 
+// rtmpCommandReadTimeout bounds reads while a connection has not yet started
+// publishing or playing. Idle media connections are exempt because RTMP
+// clients send nothing during normal playback.
+var rtmpCommandReadTimeout = 30 * time.Second
+
 // Handle processes the RTMP connection after handshake.
 func (h *Handler) Handle() error {
 	defer h.conn.Close()
 	defer h.cleanup()
 
 	for {
+		if h.isPublisher || h.subscribed {
+			h.conn.SetReadDeadline(time.Time{}) //nolint:errcheck // deadline is advisory
+		} else {
+			h.conn.SetReadDeadline(time.Now().Add(rtmpCommandReadTimeout)) //nolint:errcheck // deadline is advisory
+		}
 		msg, err := h.cr.ReadMessage()
 		if err != nil {
 			if err == io.EOF || isConnClosed(err) {
@@ -85,28 +107,32 @@ func (h *Handler) Handle() error {
 
 // cleanup releases the publisher when the connection closes for any reason.
 func (h *Handler) cleanup() {
-	h.publishCleanupOnce.Do(func() {
-		if h.streamKey == "" || !h.isPublisher {
-			return
-		}
-		if stream, ok := h.hub.Find(h.streamKey); ok {
-			stream.RemovePublisherIf(h.publisher)
-		}
-		publisherID := ""
-		if h.publisher != nil {
-			publisherID = h.publisher.ID()
-		}
-		if err := h.eventBus.EmitAsync(core.EventPublishStop, &core.EventContext{
-			StreamKey:           h.streamKey,
-			StreamInstanceID:    h.streamInstanceID,
-			PublisherGeneration: h.publisherGeneration,
-			PublisherID:         publisherID,
-			Protocol:            "rtmp",
-			RemoteAddr:          h.conn.RemoteAddr().String(),
-		}); err != nil {
-			slog.Error("publisher terminal lifecycle admission failed", "module", "rtmp", "stream", h.streamKey, "error", err)
-		}
-	})
+	h.publishCleanupOnce.Do(h.endPublish)
+}
+
+// endPublish releases the publisher bound by the most recent publish and
+// emits its terminal lifecycle event. It is safe to call when no publish is
+// active.
+func (h *Handler) endPublish() {
+	binding := h.publishBinding
+	if binding == nil {
+		return
+	}
+	h.publishBinding = nil
+	h.isPublisher = false
+	if stream, ok := h.hub.Find(binding.streamKey); ok {
+		stream.RemovePublisherIf(binding.publisher)
+	}
+	if err := h.eventBus.EmitAsync(core.EventPublishStop, &core.EventContext{
+		StreamKey:           binding.streamKey,
+		StreamInstanceID:    binding.streamInstanceID,
+		PublisherGeneration: binding.publisherGeneration,
+		PublisherID:         binding.publisher.ID(),
+		Protocol:            "rtmp",
+		RemoteAddr:          h.conn.RemoteAddr().String(),
+	}); err != nil {
+		slog.Error("publisher terminal lifecycle admission failed", "module", "rtmp", "stream", binding.streamKey, "error", err)
+	}
 }
 
 func (h *Handler) handleMessage(msg *Message) error {
@@ -140,6 +166,9 @@ func (h *Handler) handleMessage(msg *Message) error {
 }
 
 func (h *Handler) handleCommand(msg *Message) error {
+	if len(msg.Payload) > amf0CommandMaxBytes {
+		return fmt.Errorf("AMF0 command too large: %d bytes", len(msg.Payload))
+	}
 	vals, err := AMF0Decode(msg.Payload)
 	if err != nil {
 		return fmt.Errorf("AMF0 decode: %w", err)
@@ -231,19 +260,25 @@ func (h *Handler) onCreateStream(vals []any) error {
 }
 
 func (h *Handler) onPublish(vals []any) error {
+	var streamKey string
 	var mergedParams map[string]string
 	if len(vals) >= 4 {
 		if name, ok := vals[3].(string); ok {
 			// Parse query string from stream name (e.g. "test?token=xxx")
 			cleanName, params := splitNameParams(name)
-			h.streamKey = h.app + "/" + cleanName
+			streamKey = h.app + "/" + cleanName
 			// Merge app-level params with stream-level params (stream-level wins)
 			mergedParams = mergeParams(h.appParams, params)
 		}
 	}
-	if h.streamKey == "" {
+	if streamKey == "" {
 		return fmt.Errorf("publish: missing stream name")
 	}
+	// One connection publishes one stream at a time. Release any previous
+	// publish before switching so its stream cannot keep an orphaned
+	// publisher that never idles out.
+	h.endPublish()
+	h.streamKey = streamKey
 
 	pub := NewPublisher(h.streamKey, h.conn)
 	publishCtx := &core.EventContext{
@@ -277,12 +312,23 @@ func (h *Handler) onPublish(vals []any) error {
 	h.isPublisher = true
 	h.streamInstanceID = startup.StreamInstanceID
 	h.publisherGeneration = startup.Generation
+	h.publishBinding = &rtmpPublishBinding{
+		streamKey:           h.streamKey,
+		publisher:           pub,
+		streamInstanceID:    startup.StreamInstanceID,
+		publisherGeneration: startup.Generation,
+	}
 
 	// Send onStatus(NetStream.Publish.Start)
 	return h.sendOnStatus("status", "NetStream.Publish.Start", "Publishing started")
 }
 
 func (h *Handler) onPlay(vals []any) error {
+	// The connection has a single media writer; a second PLAY would start a
+	// competing WriteLoop on the same ChunkWriter.
+	if h.subscribed {
+		return fmt.Errorf("play rejected: connection is already playing")
+	}
 	if len(vals) >= 4 {
 		if name, ok := vals[3].(string); ok {
 			// Parse query string from stream name
@@ -356,6 +402,7 @@ func (h *Handler) onPlay(vals []any) error {
 		sub.WriteLoop()
 	}()
 
+	h.subscribed = true
 	return nil
 }
 

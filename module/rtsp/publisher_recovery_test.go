@@ -177,3 +177,60 @@ func TestRTSPPublisherPreservesSeparateSequenceHeader(t *testing.T) {
 		t.Fatal("sequence header missing from startup cache")
 	}
 }
+
+func TestRTSPUDPIngressDropsUnexpectedSource(t *testing.T) {
+	// A sender from loopback must be ignored when SETUP negotiated a different
+	// client address.
+	stream, publisher, session := newRTSPIngressSession(t, "udp-foreign-source")
+	defer publisher.Close()
+	reader := stream.RingBuffer().NewReader()
+	foreign := newEphemeralRTSPUDPTransport(t)
+	foreign.SetClientAddr(net.ParseIP("192.0.2.10"), 40000, 40001)
+	done := make(chan struct{})
+	go func() { new(Module).udpPublishLoop(foreign, session); close(done) }()
+	defer func() { foreign.Close(); <-done }()
+
+	port, _ := foreign.ServerPorts()
+	client, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	data, err := rtspVideoPacket(1, 100, true, 0x65, 0xaa).Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if frame, ok := reader.ReadContext(ctx); ok {
+		t.Fatalf("accepted UDP media from an unexpected source: %v", frame)
+	}
+
+	// The negotiated loopback source is accepted.
+	stream2, publisher2, session2 := newRTSPIngressSession(t, "udp-expected-source")
+	defer publisher2.Close()
+	reader2 := stream2.RingBuffer().NewReader()
+	expected := newEphemeralRTSPUDPTransport(t)
+	expected.SetClientAddr(net.ParseIP("127.0.0.1"), 40000, 40001)
+	done2 := make(chan struct{})
+	go func() { new(Module).udpPublishLoop(expected, session2); close(done2) }()
+	defer func() { expected.Close(); <-done2 }()
+
+	port2, _ := expected.ServerPorts()
+	client2, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: port2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client2.Close()
+	if _, err := client2.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if _, ok := reader2.ReadContext(ctx2); !ok {
+		t.Fatal("dropped UDP media from the negotiated source")
+	}
+}

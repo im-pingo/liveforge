@@ -69,6 +69,19 @@ func (u *UDPTransport) SetClientAddr(ip net.IP, rtpPort, rtcpPort int) {
 	u.clientRTCP = &net.UDPAddr{IP: ip, Port: rtcpPort}
 }
 
+// AcceptsSource reports whether a received packet comes from the negotiated
+// client. Only the IP is compared so NAT port rewrites keep working; packets
+// from other hosts are dropped before they can poison RTP state.
+func (u *UDPTransport) AcceptsSource(addr *net.UDPAddr) bool {
+	if addr == nil {
+		return false
+	}
+	if u.clientAddr == nil || u.clientAddr.IP == nil {
+		return true
+	}
+	return u.clientAddr.IP.Equal(addr.IP)
+}
+
 // SendRTP sends an RTP packet to the client.
 func (u *UDPTransport) SendRTP(data []byte) error {
 	if u.clientAddr == nil {

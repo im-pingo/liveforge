@@ -2,6 +2,7 @@ package rtmp
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -188,5 +189,52 @@ func TestAMF0ECMAArrayDecode(t *testing.T) {
 	}
 	if _, ok := obj["videoFourCcInfoMap"].(map[string]any); !ok {
 		t.Fatalf("nested ECMA/object type = %T", obj["videoFourCcInfoMap"])
+	}
+}
+
+func TestAMF0DecodeRejectsExcessiveNesting(t *testing.T) {
+	payload := make([]byte, 0, 32+6*40)
+	for i := 0; i < 40; i++ {
+		payload = append(payload, amf0Object, 0x00, 0x01, 'a')
+	}
+	payload = append(payload, amf0Null)
+	for i := 0; i < 40; i++ {
+		payload = append(payload, 0x00, 0x00, amf0ObjectEnd)
+	}
+	if _, err := AMF0Decode(payload); err == nil {
+		t.Fatal("decoded an object nested 40 levels deep")
+	}
+}
+
+func TestAMF0DecodeAcceptsBoundedNesting(t *testing.T) {
+	payload := make([]byte, 0, 4*8+2)
+	for i := 0; i < 8; i++ {
+		payload = append(payload, amf0Object, 0x00, 0x01, 'a')
+	}
+	payload = append(payload, amf0Null)
+	for i := 0; i < 8; i++ {
+		payload = append(payload, 0x00, 0x00, amf0ObjectEnd)
+	}
+	decoded, err := AMF0Decode(payload)
+	if err != nil {
+		t.Fatalf("decode error: %v", err)
+	}
+	if len(decoded) != 1 {
+		t.Fatalf("decoded values = %d, want 1", len(decoded))
+	}
+}
+
+func TestHandleCommandRejectsOversizedPayload(t *testing.T) {
+	payload, err := AMF0Encode(strings.Repeat("x", amf0CommandMaxBytes-1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) <= amf0CommandMaxBytes {
+		t.Fatalf("test payload = %d bytes, want more than %d", len(payload), amf0CommandMaxBytes)
+	}
+	h := &Handler{}
+	msg := &Message{TypeID: MsgAMF0Command, Payload: payload}
+	if err := h.handleCommand(msg); err == nil {
+		t.Fatal("accepted an oversized AMF0 command message")
 	}
 }

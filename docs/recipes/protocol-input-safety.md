@@ -10,6 +10,12 @@ The RTSP server closes a connection on malformed control input. A cluster RTSP c
 
 The server waits up to 60 seconds for the first/next byte, then allows at most 10 seconds to complete that control or interleaved packet. Sending a byte periodically does not renew the completion budget. Expired reads close the connection and release its global connection slot. Read deadlines are cleared before calling session/media handlers; these limits do not impose a 10-second stream lifetime. The cluster client has framing bounds but retains its existing caller-context cancellation policy.
 
+## RTMP commands and connections
+
+Handshake reads and writes share a 10-second deadline; a peer that completes TCP setup but stalls before C2 is disconnected and releases its connection slot. Until a connection enters publish or play, each chunk read is bounded by a 30-second deadline. Established media connections are exempt because RTMP clients send nothing during normal playback.
+
+AMF0 command messages are limited to 64 KiB and object/array nesting to 32 levels; deeper or larger messages are rejected before decoding. A connection publishes one stream at a time and accepts one play: a second publish releases the previous stream's publisher first, and a second play is rejected so two write loops cannot share one chunk writer. Chunk writes are serialized per connection.
+
 ## H.264 RTP input
 
 Single NAL, STAP-A aggregation and FU-A fragmentation are validated before output:

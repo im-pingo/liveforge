@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"net"
 	"testing"
+	"time"
 )
 
 func TestHandshake(t *testing.T) {
@@ -66,4 +67,25 @@ func readFull(conn net.Conn, buf []byte) (int, error) {
 		n += nn
 	}
 	return n, nil
+}
+
+func TestServerHandshakeTimesOutStalledPeer(t *testing.T) {
+	oldTimeout := rtmpHandshakeTimeout
+	rtmpHandshakeTimeout = 100 * time.Millisecond
+	defer func() { rtmpHandshakeTimeout = oldTimeout }()
+
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	done := make(chan error, 1)
+	go func() { done <- ServerHandshake(serverConn) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("handshake accepted a peer that sent nothing")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("handshake did not time out on a stalled peer")
+	}
 }

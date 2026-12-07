@@ -210,3 +210,46 @@ drained:
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestRTSPSubscriberLoopRefreshesSessionActivity(t *testing.T) {
+	stream := core.NewStream("live/rtsp-reaper", config.StreamConfig{
+		GOPCache: true, GOPCacheNum: 1, RingBufferSize: 32,
+	}, config.LimitsConfig{}, core.NewEventBus())
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH264}
+	if err := stream.SetPublisher(&generationRTSPPublisher{id: "reaper", info: info}); err != nil {
+		t.Fatal(err)
+	}
+	stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeSequenceHeader, 0, 0, []byte{1, 0x64}))
+	stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe, 1000, 1000, []byte{0, 0, 0, 2, 0x65, 1}))
+
+	cfg := &config.Config{}
+	cfg.Stream.RingBufferSize = 32
+	module := &Module{server: core.NewServer(cfg)}
+	session := NewRTSPSession("reaper", "live/rtsp-reaper")
+	session.Timeout = 100 * time.Millisecond
+	if !session.SetDescription(stream.StartupSnapshot(), stream) {
+		t.Fatal("set RTSP session description")
+	}
+	session.lastTouch = time.Now().Add(-time.Second) // already beyond the timeout
+
+	conn := &generationRTSPConn{writes: make(chan []byte, 16)}
+	done := make(chan struct{})
+	go func() {
+		module.runSubscriberLoop(conn, session)
+		close(done)
+	}()
+	select {
+	case <-conn.writes:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber did not send the cached keyframe")
+	}
+	if session.IsExpired() {
+		t.Fatal("an actively sending subscriber did not refresh session activity")
+	}
+	stream.RemovePublisher()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber loop did not stop after publisher removal")
+	}
+}

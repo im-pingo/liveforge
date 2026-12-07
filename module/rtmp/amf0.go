@@ -19,6 +19,14 @@ const (
 	amf0StrictArray byte = 0x0A
 )
 
+// amf0MaxDepth bounds nesting of objects and arrays in a decoded value.
+// Real commands nest a handful of levels; deeper input is hostile.
+const amf0MaxDepth = 32
+
+// amf0CommandMaxBytes bounds a single AMF0 command message. Commands never
+// need megabyte payloads, and chunk-level framing allows up to 16 MiB.
+const amf0CommandMaxBytes = 64 << 10
+
 // AMF0Encode encodes Go values to AMF0 bytes.
 func AMF0Encode(vals ...any) ([]byte, error) {
 	var buf []byte
@@ -37,7 +45,7 @@ func AMF0Decode(data []byte) ([]any, error) {
 	var vals []any
 	offset := 0
 	for offset < len(data) {
-		val, n, err := amf0DecodeValue(data[offset:])
+		val, n, err := amf0DecodeValue(data[offset:], 0)
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +142,10 @@ func amf0EncodeStrictArray(values []any) ([]byte, error) {
 	return buf, nil
 }
 
-func amf0DecodeValue(data []byte) (any, int, error) {
+func amf0DecodeValue(data []byte, depth int) (any, int, error) {
+	if depth > amf0MaxDepth {
+		return nil, 0, fmt.Errorf("AMF0: nesting exceeds %d levels", amf0MaxDepth)
+	}
 	if len(data) < 1 {
 		return nil, 0, fmt.Errorf("AMF0: empty data")
 	}
@@ -167,42 +178,42 @@ func amf0DecodeValue(data []byte) (any, int, error) {
 		return nil, 1, nil
 
 	case amf0Object:
-		return amf0DecodeObject(data[1:])
+		return amf0DecodeObject(data[1:], depth)
 
 	case amf0ECMAArray:
-		return amf0DecodeECMAArray(data[1:])
+		return amf0DecodeECMAArray(data[1:], depth)
 
 	case amf0StrictArray:
-		return amf0DecodeStrictArray(data[1:])
+		return amf0DecodeStrictArray(data[1:], depth)
 
 	default:
 		return nil, 0, fmt.Errorf("AMF0: unsupported type marker 0x%02x", data[0])
 	}
 }
 
-func amf0DecodeObject(data []byte) (map[string]any, int, error) {
-	obj, n, err := amf0DecodeObjectProperties(data, "object")
+func amf0DecodeObject(data []byte, depth int) (map[string]any, int, error) {
+	obj, n, err := amf0DecodeObjectProperties(data, "object", depth+1)
 	if err != nil {
 		return nil, 0, err
 	}
 	return obj, n + 1, nil // +1 for the initial amf0Object marker
 }
 
-func amf0DecodeECMAArray(data []byte) (map[string]any, int, error) {
+func amf0DecodeECMAArray(data []byte, depth int) (map[string]any, int, error) {
 	if len(data) < 4 {
 		return nil, 0, fmt.Errorf("AMF0 ECMA array: need 4-byte count, got %d", len(data))
 	}
 
 	// The associative count is advisory; the object-end marker is the
 	// authoritative boundary for an ECMA array.
-	obj, n, err := amf0DecodeObjectProperties(data[4:], "ECMA array")
+	obj, n, err := amf0DecodeObjectProperties(data[4:], "ECMA array", depth+1)
 	if err != nil {
 		return nil, 0, err
 	}
 	return obj, n + 5, nil // marker and associative count
 }
 
-func amf0DecodeStrictArray(data []byte) ([]any, int, error) {
+func amf0DecodeStrictArray(data []byte, depth int) ([]any, int, error) {
 	if len(data) < 4 {
 		return nil, 0, fmt.Errorf("AMF0 strict array: need 4-byte count, got %d", len(data))
 	}
@@ -219,7 +230,7 @@ func amf0DecodeStrictArray(data []byte) ([]any, int, error) {
 		if offset < 4 || offset >= len(data) {
 			return nil, 0, fmt.Errorf("AMF0 strict array element %d: unexpected end", i)
 		}
-		value, n, err := amf0DecodeValue(data[offset:]) //nolint:gosec // offset is bounds-checked above.
+		value, n, err := amf0DecodeValue(data[offset:], depth+1) //nolint:gosec // offset is bounds-checked above.
 		if err != nil {
 			return nil, 0, fmt.Errorf("AMF0 strict array element %d: %w", i, err)
 		}
@@ -232,7 +243,7 @@ func amf0DecodeStrictArray(data []byte) ([]any, int, error) {
 	return values, offset + 1, nil // +1 for the initial strict-array marker
 }
 
-func amf0DecodeObjectProperties(data []byte, kind string) (map[string]any, int, error) {
+func amf0DecodeObjectProperties(data []byte, kind string, depth int) (map[string]any, int, error) {
 	obj := make(map[string]any)
 	offset := 0
 
@@ -256,7 +267,7 @@ func amf0DecodeObjectProperties(data []byte, kind string) (map[string]any, int, 
 		offset += nameLen
 
 		// Property value
-		val, n, err := amf0DecodeValue(data[offset:])
+		val, n, err := amf0DecodeValue(data[offset:], depth)
 		if err != nil {
 			return nil, 0, fmt.Errorf("AMF0 %s property %q: %w", kind, name, err)
 		}

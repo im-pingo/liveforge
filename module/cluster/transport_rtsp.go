@@ -374,8 +374,7 @@ type rtspPullTrack struct {
 	depacketizer pkgrtp.Depacketizer
 	assembler    *pkgrtp.AccessUnitAssembler
 	clockRate    uint32
-	base         uint32
-	haveBase     bool
+	clock        pkgrtp.TimestampUnwrapper
 }
 
 func newRTSPPullTracks(sd *sdp.SessionDescription) (map[uint8]map[uint8]*rtspPullTrack, error) {
@@ -430,20 +429,9 @@ func (t *rtspPullTrack) decode(pkt *pionrtp.Packet) ([]*avframe.AVFrame, error) 
 		}
 	}
 	frames = valid
-	if !t.haveBase {
-		for _, frame := range frames {
-			if frame.FrameType != avframe.FrameTypeSequenceHeader {
-				t.base, t.haveBase = pkt.Timestamp, true
-				break
-			}
-		}
-	}
-	if !t.haveBase {
-		return frames, nil
-	}
 	for i, frame := range frames {
 		ts := pkgrtp.FrameTimestamp(t.depacketizer, pkt, i)
-		dts := int64(ts-t.base) * 1000 / int64(t.clockRate)
+		dts := t.clock.Tick(ts, t.clockRate) * 1000 / int64(t.clockRate)
 		frame.DTS, frame.PTS = dts, dts
 	}
 	return frames, nil

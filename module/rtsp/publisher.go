@@ -27,7 +27,7 @@ type RTSPPublisher struct {
 	mu            sync.Mutex
 	closed        bool
 	frameCount    int
-	tsBases       map[uint8]uint32 // independent RTP clock origins per track
+	clocks        map[uint8]*pkgrtp.TimestampUnwrapper // independent RTP clocks per track
 
 	// RTCP RR support
 	rtcpWriter  io.Writer // TCP conn for sending RTCP
@@ -70,7 +70,7 @@ func NewRTSPPublisher(id string, info *avframe.MediaInfo, stream *core.Stream, p
 		depacketizers: make(map[uint8]pkgrtp.Depacketizer),
 		codecs:        make(PTMap),
 		assemblers:    make(map[uint8]*pkgrtp.AccessUnitAssembler),
-		tsBases:       make(map[uint8]uint32),
+		clocks:        make(map[uint8]*pkgrtp.TimestampUnwrapper),
 		localSSRC:     rand.Uint32(),
 		reception:     make(map[uint8]*rtspReceptionState),
 		done:          make(chan struct{}),
@@ -237,20 +237,20 @@ func (p *RTSPPublisher) FeedRTP(pkt *pionrtp.Packet) error {
 		slog.Debug("dropping damaged RTP access unit", "module", "rtsp", "pt", pkt.PayloadType, "error", err)
 		return nil
 	}
+	clock := p.clocks[pkt.PayloadType]
+	if clock == nil {
+		clock = &pkgrtp.TimestampUnwrapper{}
+		p.clocks[pkt.PayloadType] = clock
+	}
 	for i, frame := range frames {
 		ts := pkgrtp.FrameTimestamp(dp, pkt, i)
-		base, exists := p.tsBases[pkt.PayloadType]
-		if !exists {
-			base = ts
-			p.tsBases[pkt.PayloadType] = base
-		}
 		clockRate := uint32(90000)
 		if frame.MediaType.IsAudio() {
 			info := *p.mediaInfo
 			info.AudioCodec = frame.Codec
 			clockRate = audioClockRate(&info)
 		}
-		dts := int64(ts-base) * 1000 / int64(clockRate)
+		dts := clock.Tick(ts, clockRate) * 1000 / int64(clockRate)
 		frame.DTS, frame.PTS = dts, dts
 		p.frameCount++
 		if !p.stream.WriteFrameForPublisher(p, frame) && p.stream.Publisher() != p {

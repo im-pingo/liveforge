@@ -8,7 +8,12 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 )
+
+// rtmpHandshakeTimeout bounds each handshake read and write so a peer that
+// completes TCP setup but stalls cannot hold a connection slot forever.
+var rtmpHandshakeTimeout = 10 * time.Second
 
 const handshakeSize = 1536
 
@@ -46,6 +51,11 @@ var (
 // ServerHandshake performs the RTMP server-side handshake.
 // Tries complex handshake first (HMAC-SHA256 digest); falls back to simple if C1 has no digest.
 func ServerHandshake(conn net.Conn) error {
+	if err := conn.SetDeadline(time.Now().Add(rtmpHandshakeTimeout)); err != nil {
+		return fmt.Errorf("set handshake deadline: %w", err)
+	}
+	defer conn.SetDeadline(time.Time{}) //nolint:errcheck // best effort on cleanup
+
 	// Read C0 (1 byte) + C1 (1536 bytes)
 	c0c1 := make([]byte, 1+handshakeSize)
 	if _, err := io.ReadFull(conn, c0c1); err != nil {

@@ -352,3 +352,78 @@ func drainReader(r io.Reader) {
 func init() {
 	_ = bytes.Compare // ensure bytes import is used
 }
+
+func TestHandlerSecondPublishReleasesPreviousStream(t *testing.T) {
+	hub, bus := newTestHub()
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+	go io.Copy(io.Discard, clientConn)
+
+	handler := NewHandler(serverConn, hub, bus, 4096, nil)
+	handler.app = "live"
+	if err := handler.onPublish([]any{"publish", float64(1), nil, "first"}); err != nil {
+		t.Fatalf("first publish: %v", err)
+	}
+	first, ok := hub.Find("live/first")
+	if !ok || first.Publisher() == nil {
+		t.Fatal("first publish did not install a publisher")
+	}
+	if err := handler.onPublish([]any{"publish", float64(1), nil, "second"}); err != nil {
+		t.Fatalf("second publish: %v", err)
+	}
+	if stream, ok := hub.Find("live/first"); ok && stream.Publisher() != nil {
+		t.Fatal("second publish left the first stream with an orphaned publisher")
+	}
+	second, ok := hub.Find("live/second")
+	if !ok || second.Publisher() == nil {
+		t.Fatal("second publish did not install a publisher")
+	}
+	handler.cleanup()
+	if second.Publisher() != nil {
+		t.Fatal("cleanup left the active publisher installed")
+	}
+}
+
+func TestHandlerSecondPlayRejected(t *testing.T) {
+	hub, bus := newTestHub()
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+	go io.Copy(io.Discard, clientConn)
+
+	handler := NewHandler(serverConn, hub, bus, 4096, nil)
+	handler.app = "live"
+	if err := handler.onPublish([]any{"publish", float64(1), nil, "play-src"}); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if err := handler.onPlay([]any{"play", float64(0), nil, "play-src"}); err != nil {
+		t.Fatalf("first play: %v", err)
+	}
+	if err := handler.onPlay([]any{"play", float64(0), nil, "play-src"}); err == nil {
+		t.Fatal("second play on the same connection was accepted")
+	}
+}
+
+func TestHandlerDropsIdleConnectionBeforePublish(t *testing.T) {
+	oldTimeout := rtmpCommandReadTimeout
+	rtmpCommandReadTimeout = 100 * time.Millisecond
+	defer func() { rtmpCommandReadTimeout = oldTimeout }()
+
+	hub, bus := newTestHub()
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	defer serverConn.Close()
+
+	handler := NewHandler(serverConn, hub, bus, 4096, nil)
+	done := make(chan error, 1)
+	go func() { done <- handler.Handle() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("idle connection closed without a read error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("idle pre-publish connection was not dropped")
+	}
+}

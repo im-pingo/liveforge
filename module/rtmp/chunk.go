@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"sync"
 )
 
 // Chunk format types.
@@ -236,6 +237,10 @@ type ChunkWriter struct {
 	w         io.Writer
 	chunkSize int
 	buf       []byte // reusable write buffer to batch syscalls
+
+	// mu serializes writes: command responses and subscriber media share one
+	// writer on a connection.
+	mu sync.Mutex
 }
 
 // NewChunkWriter creates a new chunk writer.
@@ -249,7 +254,9 @@ func NewChunkWriter(w io.Writer, chunkSize int) *ChunkWriter {
 
 // SetChunkSize updates the chunk size for writing.
 func (cw *ChunkWriter) SetChunkSize(size int) {
+	cw.mu.Lock()
 	cw.chunkSize = size
+	cw.mu.Unlock()
 }
 
 // WriteMessage writes a complete message as one or more chunks.
@@ -257,6 +264,9 @@ func (cw *ChunkWriter) SetChunkSize(size int) {
 // All chunk headers and payload data are buffered and written in a single
 // syscall to minimize write overhead.
 func (cw *ChunkWriter) WriteMessage(csid uint32, msg *Message) error {
+	cw.mu.Lock()
+	defer cw.mu.Unlock()
+
 	// Estimate total size: headers + payload + continuation headers.
 	// Continuation header (1-3 bytes) every chunkSize bytes.
 	nChunks := (len(msg.Payload) + cw.chunkSize - 1) / cw.chunkSize

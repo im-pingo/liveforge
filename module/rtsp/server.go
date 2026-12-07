@@ -473,6 +473,18 @@ func (m *Module) runSubscriberLoop(conn net.Conn, session *RTSPSession) {
 		session.ClearSubscriber(sub)
 	}()
 
+	// An actively sending subscriber issues no RTSP requests, so refresh the
+	// session's activity at most once per second; otherwise the reaper closes
+	// playback after the session timeout even though media is flowing.
+	var lastActivity time.Time
+	touchActive := func() {
+		if time.Since(lastActivity) < time.Second {
+			return
+		}
+		session.Touch()
+		lastActivity = time.Now()
+	}
+
 	// Note: SPS/PPS are delivered via SDP sprop-parameter-sets.
 	// Sending VideoSeqHeader as a separate RTP frame causes duplicate
 	// timestamps with the first keyframe. Skip it for RTSP.
@@ -489,6 +501,7 @@ func (m *Module) runSubscriberLoop(conn net.Conn, session *RTSPSession) {
 		if err := sub.SendFrame(frame); err != nil {
 			return
 		}
+		touchActive()
 	}
 
 	// Start reading right after the snapshot position to avoid duplicating GOP frames.
@@ -531,6 +544,7 @@ func (m *Module) runSubscriberLoop(conn net.Conn, session *RTSPSession) {
 		if err := sub.SendFrame(frame); err != nil {
 			return
 		}
+		touchActive()
 		filter.ReportSendTime(time.Since(start))
 	}
 }
@@ -544,9 +558,13 @@ func (m *Module) udpPublishLoop(ut *UDPTransport, session *RTSPSession) {
 			return
 		default:
 		}
-		n, _, err := ut.ReadRTP(buf)
+		n, source, err := ut.ReadRTP(buf)
 		if err != nil {
 			return
+		}
+		if !ut.AcceptsSource(source) {
+			slog.Debug("dropping RTSP UDP packet from unexpected source", "module", "rtsp", "source", source.String())
+			continue
 		}
 		publisher, err := activePublisherForIngress(session)
 		if err != nil {

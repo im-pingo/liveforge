@@ -126,3 +126,38 @@ func TestRTSPPublisherSplitsMultiAUAACPackets(t *testing.T) {
 		t.Fatalf("follow-up DTS: got %d, want %d", frame.DTS, want)
 	}
 }
+
+func TestRTSPPublisherAbsorbsTimestampRewind(t *testing.T) {
+	info := &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecAAC, SampleRate: 48000}
+	stream := core.NewStream("live/aac-rewind", config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, core.NewEventBus())
+	pub, err := NewRTSPPublisher("aac-rewind", info, stream, PTMap{101: avframe.CodecAAC})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	if err := stream.SetPublisher(pub); err != nil {
+		t.Fatal(err)
+	}
+	reader := stream.RingBuffer().NewReader()
+
+	feed := func(seq uint16, ts uint32) int64 {
+		t.Helper()
+		if err := pub.FeedRTP(rtspAACPacket(seq, ts, []byte{0x21, 0x10, 0x05})); err != nil {
+			t.Fatal(err)
+		}
+		frame, ok := reader.TryRead()
+		if !ok {
+			t.Fatalf("timestamp %d was not published", ts)
+		}
+		return frame.DTS
+	}
+	if got := feed(1, 58000); got != 0 {
+		t.Fatalf("first DTS = %d, want 0", got)
+	}
+	if got := feed(2, 50000); got != 0 {
+		t.Fatalf("rewound packet DTS = %d, want clock held at 0", got)
+	}
+	if got := feed(3, 51024); got != 21 {
+		t.Fatalf("post-rewind DTS = %d, want 21", got)
+	}
+}

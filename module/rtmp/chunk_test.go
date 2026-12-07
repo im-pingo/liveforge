@@ -3,6 +3,10 @@ package rtmp
 import (
 	"bytes"
 	"encoding/binary"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -346,5 +350,56 @@ func TestChunkWriteExtendedTimestampOnContinuations(t *testing.T) {
 	}
 	if wire[18] != byte(chunkFmt3<<6|6) || wire[25] != byte(chunkFmt3<<6|6) {
 		t.Errorf("continuation headers missing: %x", wire)
+	}
+}
+
+func TestChunkWriterSerializesConcurrentWrites(t *testing.T) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Close()
+	cw := NewChunkWriter(serverConn, 64)
+	cr := NewChunkReader(clientConn, 64)
+
+	const writers = 4
+	const perWriter = 25
+	total := writers * perWriter
+	received := make(chan string, total)
+	readErr := make(chan error, 1)
+	go func() {
+		for i := 0; i < total; i++ {
+			msg, err := cr.ReadMessage()
+			if err != nil {
+				readErr <- err
+				return
+			}
+			received <- string(msg.Payload)
+		}
+		readErr <- nil
+	}()
+
+	var wg sync.WaitGroup
+	for w := 0; w < writers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; i < perWriter; i++ {
+				payload := []byte(strings.Repeat(string(rune('a'+w)), 40) + "-" + strconv.Itoa(i))
+				if err := cw.WriteMessage(3, &Message{
+					TypeID:  MsgAMF0Command,
+					Length:  uint32(len(payload)),
+					Payload: payload,
+				}); err != nil {
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+	serverConn.Close()
+
+	if err := <-readErr; err != nil {
+		t.Fatalf("read concurrent writes: %v", err)
+	}
+	if got := len(received); got != total {
+		t.Fatalf("received %d messages, want %d", got, total)
 	}
 }
