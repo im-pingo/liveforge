@@ -18,13 +18,21 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Test change baseline selection
+        run: tools/ci-baseline_test.sh
+
+      - name: Select change baseline
+        id: baseline
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: tools/ci-baseline.sh >> "$GITHUB_OUTPUT"
+
       - name: Check Agent documentation
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            CHECK_AGENT_DOCS_DIFF=1 BASE_REF="origin/${{ github.base_ref }}" tools/check-agent-docs.sh
-          else
-            CHECK_AGENT_DOCS_DIFF=1 BASE_REF=HEAD^ tools/check-agent-docs.sh
-          fi
+        env:
+          BASE_REF: ${{ steps.baseline.outputs.rev }}
+        run: CHECK_AGENT_DOCS_DIFF=1 tools/check-agent-docs.sh
 
   lint:
     name: Lint
@@ -44,14 +52,23 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libavcodec-dev libswresample-dev libavutil-dev
 
+      - name: Select change baseline
+        id: baseline
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: tools/ci-baseline.sh >> "$GITHUB_OUTPUT"
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.13.2
           # The GitHub PR diff API rejects reviews larger than 20,000 lines.
-          # Keep the new-code gate independent of that API limit.
+          # Keep the new-code gate independent of that API limit. On pushes the
+          # baseline is the previous branch tip, so every pushed commit is linted.
           args: >-
-            --new-from-rev=${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^' }}
+            --new-from-rev=${{ steps.baseline.outputs.rev }}
 
   test:
     name: Test

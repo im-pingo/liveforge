@@ -1,0 +1,40 @@
+name: Vulnerability Scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly, so advisories published between pushes still fail visibly.
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Install FFmpeg dev libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libavcodec-dev libswresample-dev libavutil-dev
+
+      # Symbol-level scan: only vulnerabilities reachable from LiveForge code
+      # fail the job. Scan both build profiles because the audiocodec tag
+      # compiles a different file set.
+      - name: govulncheck (portable build)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+
+      - name: govulncheck (audiocodec build)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -tags audiocodec ./...

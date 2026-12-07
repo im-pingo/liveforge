@@ -15,6 +15,8 @@ Prerequisites are Go 1.26+, FFmpeg development libraries for the tagged baseline
 ```bash
 tools/check-agent-docs_test.sh
 CHECK_AGENT_DOCS_DIFF=1 tools/check-agent-docs.sh
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -tags audiocodec ./...
 go test ./...
 CGO_ENABLED=1 go build -tags audiocodec ./cmd/liveforge
 CGO_ENABLED=1 go test -tags audiocodec -race \
@@ -39,6 +41,8 @@ target-environment concerns; record the target-platform result rather than
 turning a local benchmark into a universal throughput claim.
 
 Every command must exit 0. `go test ./...` is the no-native-dependency quick check and skips FFmpeg-tagged transcoding integration tests. The tagged build/test pair is the project baseline.
+
+`govulncheck` must report no vulnerabilities reachable from LiveForge code; advisories in required modules that the code does not call are informational. The Vulnerability Scan workflow repeats both scans weekly and on every pull request.
 
 Verify workflow action majors remain Node 24-compatible: checkout/setup-go/upload-artifact v7, setup-buildx/login v4, build-push v7, golangci-lint v9, and action-gh-release v3. Do not add `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
 
