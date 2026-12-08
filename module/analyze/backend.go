@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
 )
 
 const (
@@ -22,16 +23,8 @@ const (
 	maxEventData     = 8192
 )
 
-// analysisEvent is the bounded result shape returned by an external backend.
-type analysisEvent struct {
-	Type       string         `json:"type"`
-	Text       string         `json:"text,omitempty"`
-	StartMS    int64          `json:"start_ms,omitempty"`
-	EndMS      int64          `json:"end_ms,omitempty"`
-	Confidence float64        `json:"confidence,omitempty"`
-	Labels     []string       `json:"labels,omitempty"`
-	Data       map[string]any `json:"data,omitempty"`
-}
+// analysisEvent is the bounded event contract shared with event consumers.
+type analysisEvent = core.AnalysisEvent
 
 type analysisResponse struct {
 	Events []analysisEvent `json:"events"`

@@ -81,6 +81,12 @@ Release artifacts remain conditional: source builds are available from the repos
 - Inputs and outputs are bounded: job bytes and frame counts, a small worker pool and queue, a 1 MiB response limit, 256 events, bounded text/labels/data, and per-job timeouts. A full queue drops the newest job without blocking ingress.
 - Results emit `EventAnalysisResult`, mapped by notify to `on_analysis`. `GET /api/v1/analyze/status` reports bounded counters and a credential-redacted endpoint under `server:read`.
 
+### Alarms And Moderation (Optional)
+
+- GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.
+- The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
+- A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. Status and hit history are exposed under `server:read`.
+
 ### SIP Gateway
 
 - Inbound and outbound calls, codec negotiation, RTP/RTCP port management, bounded concurrency, call status, dial/detail/hangup API, console operations, local self-test, and Prometheus metrics. Inbound INVITEs run synchronous publish authorization before RTP allocation, then emit generation-matched publish start/stop lifecycle events so Record and DVR sessions follow SIP calls and finalize on hangup.

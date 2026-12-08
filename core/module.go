@@ -30,6 +30,10 @@ const (
 	// EventAnalysisResult carries bounded results from an external analysis
 	// backend. It is not a stream lifecycle event.
 	EventAnalysisResult
+	// EventAlarm carries a GB28181 device alarm notification.
+	EventAlarm
+	// EventModeration carries a moderation hit derived from analysis results.
+	EventModeration
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

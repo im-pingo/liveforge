@@ -287,6 +287,11 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
+	case strings.HasPrefix(path, "moderation."):
+		if path == "moderation.enabled" || path == "moderation.history_size" {
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "dvr."):
 		if path == "dvr.enabled" || path == "dvr.listen" || path == "dvr.path" {
 			return ChangeRestart

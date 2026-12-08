@@ -67,6 +67,12 @@ Long GOPs that exceed the persistent cache limit recover their complete startup 
 
 The optional `analyze` module taps encoded frames from streams matching `analyze.stream_pattern` and posts bounded JSON jobs to an external HTTP backend. LiveForge does not decode media or run a model in-process: the backend receives H.264/H.265 Annex-B, AAC/Opus/G.711 frames with timestamps and sequence headers, and returns bounded events. Results are emitted as `on_analysis` notifications. Enable it with `analyze.enabled` and configure `analyze.endpoint`; see [out-of-process media analysis](docs/recipes/analysis-backend.md). Status is available at `GET /api/v1/analyze/status`.
 
+### Alarms And Moderation
+
+GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a bounded history, and exposed at `GET /api/v1/gb28181/alarms`; each one is also emitted as an `on_alarm` notification. See [GB28181 alarms](docs/recipes/gb28181-alarms.md).
+
+The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
+
 ### GB28181 Video Surveillance
 
 Full GB/T 28181 national standard support for connecting IP cameras and NVRs:
@@ -76,7 +82,7 @@ Full GB/T 28181 national standard support for connecting IP cameras and NVRs:
 - **Live invite** — Server-initiated INVITE to pull live video from cameras
 - **Recording playback** — Time-range playback of device-side recordings
 - **PTZ control** — Pan/tilt/zoom and preset commands per GB28181 Annex A
-- **Alarm handling** — Receive and process device alarm notifications
+- **Alarm handling** — Receive, retain, query, and notify device alarm notifications
 - **MPEG-PS demuxing** — RTP/PS stream receiving with H.264 + AAC extraction
 - **REST API** — Full device/channel/session management via `/api/v1/gb28181/*`
 - **Streams as first-class citizens** — GB28181 streams appear in the stream hub and can be played via any output protocol (HLS, RTMP, WebRTC, etc.)

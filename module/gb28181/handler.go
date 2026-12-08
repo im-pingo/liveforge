@@ -27,6 +27,7 @@ type handler struct {
 	ports    *portalloc.PortAllocator
 	prefix   string
 	auth     *sipmod.DigestAuth
+	alarm    *alarmHandler
 }
 
 const labStreamKeyHeader = "X-LiveForge-Lab-Stream-Key"
@@ -465,10 +466,8 @@ func (h *handler) handleMessage(req *sip.Request, tx sip.ServerTransaction) {
 		}
 	case "Alarm":
 		alarm, err := ParseAlarmNotify(body)
-		if err == nil {
-			slog.Info("alarm received", "module", "gb28181",
-				"device", alarm.DeviceID, "method", alarm.AlarmMethod,
-				"type", alarm.AlarmType)
+		if err == nil && h.alarm != nil {
+			h.alarm.handleAlarm(alarm)
 		}
 	default:
 		slog.Debug("unhandled message type", "module", "gb28181", "type", cmdType)

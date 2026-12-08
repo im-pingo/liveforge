@@ -61,6 +61,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
 		return err
 	}
+	if err := ValidateModerationConfig(cfg.Moderation); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
@@ -156,6 +159,41 @@ func ValidateAnalyzeConfig(cfg AnalyzeConfig) error {
 		}
 		if strings.ContainsAny(value, "\r\n") {
 			return fmt.Errorf("analyze.headers[%s] contains a newline", name)
+		}
+	}
+	return nil
+}
+
+// ValidateModerationConfig checks the optional analysis-driven moderation
+// policy. Disabled moderation accepts any staged values; enabling it requires
+// at least one usable rule.
+func ValidateModerationConfig(cfg ModerationConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("moderation.stream_pattern must not be blank")
+	}
+	if cfg.Cooldown < 0 {
+		return fmt.Errorf("moderation.cooldown must not be negative")
+	}
+	if cfg.HistorySize < 1 || cfg.HistorySize > 4096 {
+		return fmt.Errorf("moderation.history_size must be between 1 and 4096")
+	}
+	if len(cfg.Rules) == 0 {
+		return fmt.Errorf("moderation.rules must contain at least one rule when moderation is enabled")
+	}
+	for i, rule := range cfg.Rules {
+		if strings.TrimSpace(rule.Type) == "" {
+			return fmt.Errorf("moderation.rules[%d].type must not be blank", i)
+		}
+		if rule.MinScore < 0 || rule.MinScore > 1 {
+			return fmt.Errorf("moderation.rules[%d].min_score must be between 0 and 1", i)
+		}
+		switch rule.Action {
+		case "", "event", "kick":
+		default:
+			return fmt.Errorf("moderation.rules[%d].action must be event or kick", i)
 		}
 	}
 	return nil

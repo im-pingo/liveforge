@@ -106,7 +106,10 @@ func (m *Module) Init(s *core.Server) error {
 	// Alarm handler
 	m.alarm = &alarmHandler{
 		registry: m.registry,
+		store:    newAlarmStore(alarmStoreCapacity),
+		bus:      s.GetEventBus(),
 	}
+	m.handler.alarm = m.alarm
 	m.labs = newLabManagerWithLimit(m, cfg.MaxLabSessions)
 
 	// Register SIP handlers

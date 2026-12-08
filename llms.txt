@@ -51,6 +51,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - The health endpoint remains public when API bearer authentication is configured; other management and GB28181 endpoints require a token or console session.
 - MCP is served at `POST /mcp` on the management API listener and reuses management authentication; it has no separate port and is not a media transport.
 - `analyze` is disabled by default, never decodes media in-process, and requires an external HTTP backend. It posts encoded frames and returns bounded events as `on_analysis` notifications.
+- `moderation` is disabled by default, consumes only bounded `analyze` events, and never decodes media. A rule with `action: kick` disconnects the publisher whose ID and generation produced the matched window; GB28181 alarms are retained in a bounded history and emitted as `on_alarm`.
 - Treat release binaries as the portable default profile; use a source or Docker `audiocodec` build for audio transcoding.
 - Do not expose the sample configuration publicly: it disables auth and TLS and uses `admin/admin`.
 - Do not use `latest` when a versioned image or commit SHA is available.

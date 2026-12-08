@@ -82,17 +82,20 @@
     "runtime": {
       "$ref": "#/$defs/runtime",
       "x-liveforge-reload": "restart_required"
+    },
+    "moderation": {
+      "$ref": "#/$defs/moderation"
     }
   },
   "$defs": {
     "duration": {
       "type": "string",
-      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
       "description": "Go time.Duration, for example 200ms, 30s, or 1h30m."
     },
     "nonnegative_duration": {
       "type": "string",
-      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
       "description": "Non-negative Go time.Duration."
     },
     "nullable_boolean": {
@@ -1702,6 +1705,69 @@
               "type": "integer",
               "description": "Maximum Redis configuration document/materialization bytes; any non-positive value selects the 4 MiB source default."
             }
+          }
+        }
+      }
+    },
+    "moderation": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Analysis-driven moderation policy. Rules match bounded events returned by the analyze backend; no media is decoded here.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key before rules are evaluated.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration",
+          "description": "Per stream and rule suppression window for duplicate hits.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "history_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096,
+          "x-liveforge-reload": "restart_required"
+        },
+        "rules": {
+          "type": "array",
+          "description": "Rules are evaluated in order; the first match wins.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {
+                "type": "string",
+                "description": "Analysis event type to match, case-insensitive."
+              },
+              "label": {
+                "type": "string",
+                "description": "Optional label that must appear in the event labels, case-insensitive."
+              },
+              "min_score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "event",
+                  "kick"
+                ],
+                "description": "event records and emits only; kick also disconnects the publisher."
+              }
+            },
+            "required": [
+              "type"
+            ]
           }
         }
       }

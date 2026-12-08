@@ -255,6 +255,20 @@ analyze:
     video: true
     audio: true
     headers: {}
+moderation:
+    # Analysis-driven moderation. Rules match the bounded events returned by
+    # the analyze backend; no media is decoded here. Set a rule action to
+    # "kick" to disconnect the publisher that produced a matching window.
+    enabled: false
+    stream_pattern: "*"
+    cooldown: 30s
+    history_size: 256
+    rules: []
+    # rules:
+    #   - type: moderation
+    #     label: nsfw
+    #     min_score: 0.8
+    #     action: event
 dvr:
     enabled: false
     listen: ":8070"
