@@ -167,6 +167,7 @@ The local Docker Compose workflow builds the image from source by default. A rel
 - Analysis status: `GET /api/v1/analyze/status` when `analyze` is enabled (`server:read`)
 - GB28181 alarms: `GET /api/v1/gb28181/alarms` when GB28181 is enabled (`gb28181:read`; filters `device_id`, `method`, `type`, `limit` up to 512)
 - Moderation: `GET /api/v1/moderation/status` and `GET /api/v1/moderation/events` when `moderation` is enabled (`server:read`; `Cache-Control: no-store`)
+- Voice AI: `GET /api/v1/voiceai/status` when `voiceai` is enabled (`server:read`; `Cache-Control: no-store`)
 - WHIP publish: `POST /webrtc/whip/{stream_key}` with an SDP offer of at most 1 MiB
 - WHEP play: `POST /webrtc/whep/{stream_key}` with an SDP offer of at most 1 MiB
 - GB28181 API: `/api/v1/gb28181/*` when SIP and GB28181 are enabled
@@ -339,6 +340,14 @@ The optional `moderation` module applies ordered rules to the bounded events in 
 A match records a hit with text capped at 512 bytes, emits `EventModeration` (notify `on_moderation`), and applies the rule action. `event` records and emits only; `kick` also disconnects the publisher whose ID and generation produced the analyzed window, so a replacement publisher is never disconnected. `moderation.cooldown` suppresses repeated hits per stream and rule. `enabled` and `history_size` require a restart; the remaining fields are hot.
 
 `GET /api/v1/moderation/status` reports `enabled`, `stream_pattern`, rule count, hits, kicks, suppressed hits, retained hits, and a bounded `last_error`. `GET /api/v1/moderation/events` returns retained hits newest first with optional `stream_key` and `limit`. Both require `server:read` and use `Cache-Control: no-store`. See [docs/recipes/moderation.md](docs/recipes/moderation.md).
+
+## Voice AI bridge
+
+The optional `voiceai` module connects inbound G.711 SIP calls to an external duplex voice backend over WebSocket; it requires `sip.enabled` and `sip.gateway.enabled` and never runs ASR, an LLM, or TTS in-process. Configure `voiceai.endpoint` (absolute `ws` or `wss`), `stream_pattern`, `queue_size` (32), `max_message_bytes` (64 KiB), `timeout` (10s), and optional handshake `headers`. `enabled` and `queue_size` require a restart; the remaining fields are hot for new calls.
+
+Each call gets one WebSocket. The first message is JSON `{"type":"start","stream_key","direction":"inbound","codec","sample_rate":8000,"channels":1,"format":"pcm_s16le"}`. Binary messages are raw PCM16 little-endian, 8 kHz mono, 20 ms chunks (320 bytes): caller audio flows to the backend, and backend binary is encoded with the call's G.711 codec and played back at 20 ms pacing from a bounded queue of about two seconds. Backend text `{"type":"clear"}` discards queued playback for barge-in; `{"type":"stop"}` ends the bridge. On close LiveForge sends `stop` and closes normally.
+
+A backend disconnect or write failure ends only the bridge; the call stays up. Ring-buffer overwrites skip the gap. Other call codecs and outbound calls are not bridged. `GET /api/v1/voiceai/status` requires `server:read`, uses `Cache-Control: no-store`, and reports a credential-redacted endpoint, active calls, frames/bytes sent, playback frames, clears, drops, and a bounded `last_error`. See [docs/recipes/voice-ai-bridge.md](docs/recipes/voice-ai-bridge.md).
 
 ## Verification
 

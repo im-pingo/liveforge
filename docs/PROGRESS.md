@@ -87,6 +87,12 @@ Release artifacts remain conditional: source builds are available from the repos
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. Status and hit history are exposed under `server:read`.
 
+### Voice AI Bridge (Optional)
+
+- The optional `voiceai` module bridges inbound G.711 SIP calls to an external duplex WebSocket backend. LiveForge decodes call audio to PCM16, streams bounded 20 ms chunks, and encodes returned PCM with the negotiated codec.
+- Playback uses a bounded queue of about two seconds, 20 ms RTP pacing, and a `clear` control message for barge-in. A backend disconnect ends only the bridge; the call stays up.
+- `GET /api/v1/voiceai/status` reports a credential-redacted endpoint and bounded counters under `server:read` with `Cache-Control: no-store`.
+
 ### SIP Gateway
 
 - Inbound and outbound calls, codec negotiation, RTP/RTCP port management, bounded concurrency, call status, dial/detail/hangup API, console operations, local self-test, and Prometheus metrics. Inbound INVITEs run synchronous publish authorization before RTP allocation, then emit generation-matched publish start/stop lifecycle events so Record and DVR sessions follow SIP calls and finalize on hangup.

@@ -552,6 +552,34 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/voiceai/status:
+    get:
+      tags: [voiceai]
+      operationId: getVoiceAIStatus
+      summary: Read the SIP voice bridge status
+      description: Returns bounded counters and the redacted voice backend endpoint. Voice AI is disabled unless `voiceai.enabled` is true and requires the SIP gateway.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Voice bridge counters and redacted endpoint.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean}
+                  endpoint: {type: string}
+                  stream_pattern: {type: string}
+                  active_calls: {type: integer}
+                  frames_sent: {type: integer}
+                  bytes_sent: {type: integer}
+                  playback_frames: {type: integer}
+                  clears: {type: integer}
+                  dropped: {type: integer}
+                  last_error: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]

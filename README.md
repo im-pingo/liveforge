@@ -73,6 +73,10 @@ GB28181 alarm `MESSAGE` notifications are validated against the device registry,
 
 The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
 
+### Voice AI For SIP Calls
+
+The optional `voiceai` module bridges inbound G.711 SIP calls to an external duplex voice backend over WebSocket. LiveForge decodes call audio to PCM16, streams it to the backend, and encodes returned PCM back into the call with paced RTP playback and barge-in clearing. ASR, the LLM, and TTS stay outside the server. See [voice AI bridge](docs/recipes/voice-ai-bridge.md); status is available at `GET /api/v1/voiceai/status`.
+
 ### GB28181 Video Surveillance
 
 Full GB/T 28181 national standard support for connecting IP cameras and NVRs:
