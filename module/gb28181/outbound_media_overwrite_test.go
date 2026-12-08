@@ -191,24 +191,26 @@ func TestGBOutboundDirectRepeatedOverwriteBeforeIDRClearsRecoveryEpoch(t *testin
 	assertGBOverwriteEvent(t, events, gbOverwriteLogEvent{
 		reader: "source", action: "wait_keyframe", overwritten: 2,
 	})
-	close(<-pauses)
 
-	stream.WriteFrame(gbOverwriteVideoHeader(0xc1, 100))
-	stream.WriteFrame(gbOverwriteAudio(0xc2, 120))
-	assertGBPSPack(t, capture.readPack(t), avframe.MediaTypeAudio, 0xc2, 120)
+	// The reader is paused after advancing to live, so a second burst queued
+	// here is deterministically overwritten as a whole: two slots, four
+	// frames, and no reader consumption before the burst completes.
 	for _, frame := range []*avframe.AVFrame{
-		gbOverwriteAudio(0xd0, 140),
-		gbOverwriteVideo(avframe.FrameTypeInterframe, 0xd1, 160),
-		gbOverwriteVideo(avframe.FrameTypeInterframe, 0xd2, 180),
-		gbOverwriteAudio(0xd3, 200),
+		gbOverwriteVideoHeader(0xb0, 100),
+		gbOverwriteVideo(avframe.FrameTypeInterframe, 0xb1, 120),
+		gbOverwriteAudio(0xb2, 140),
+		gbOverwriteAudio(0xb3, 160),
 	} {
 		stream.WriteFrame(frame)
 	}
+	close(<-pauses)
 	assertGBOverwriteEvent(t, events, gbOverwriteLogEvent{
 		reader: "source", action: "wait_keyframe", overwritten: 2,
 	})
 	close(<-pauses)
 
+	// The second overwrite advanced the cursor to live, so the IDR written
+	// next cannot trigger a third overflow before it is read.
 	stream.WriteFrame(gbOverwriteVideo(avframe.FrameTypeKeyframe, 0xe0, 220))
 	stream.WriteFrame(gbOverwriteAudio(0xe1, 240))
 	assertGBPSPack(t, capture.readPack(t), avframe.MediaTypeAudio, 0xe1, 240)

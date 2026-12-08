@@ -234,7 +234,10 @@ func TestInboundReceiverFailureRollsBackAllResources(t *testing.T) {
 func TestInboundFinalResponseFailureRollsBackAcceptedSetup(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42130, 42131)
+	// Fixed ports below the ephemeral ranges (32768+ on Linux, 49152+ on
+	// macOS) so an unrelated outbound socket on a CI runner cannot occupy
+	// them while the closed receiver is rebound.
+	ports, err := portalloc.New(20000, 20001)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,13 +263,13 @@ func TestInboundFinalResponseFailureRollsBackAcceptedSetup(t *testing.T) {
 	if stream, ok := hub.Find("gb28181/channel"); ok && stream.Publisher() != nil {
 		t.Fatal("final-response failure left publisher installed")
 	}
-	reused, err := NewRTPReceiver(42130, NewPublisher("reuse", nil))
+	reused, err := NewRTPReceiver(20000, NewPublisher("reuse", nil))
 	if err != nil {
 		t.Fatalf("final-response failure left receiver socket open: %v", err)
 	}
 	reused.Close()
 	rtpPort, rtcpPort, err := ports.AllocatePair()
-	if err != nil || rtpPort != 42130 || rtcpPort != 42131 {
+	if err != nil || rtpPort != 20000 || rtcpPort != 20001 {
 		t.Fatalf("final-response failure did not release allocator pair: %d/%d, %v", rtpPort, rtcpPort, err)
 	}
 	ports.Free(rtpPort, rtcpPort)

@@ -192,3 +192,5 @@ go test ./module/metrics -run '^$' -bench '^BenchmarkMetricsCardinalityMatrix$' 
 ```
 
 Do not claim Docker images, release assets, optional audio transcoding, or deferred Simulcast behavior without the corresponding artifact/build/runtime verification.
+
+Ring-buffer overwrite tests assert exact lost-position counts only when the reader cannot consume concurrently: before it starts, or while it is paused inside the overwrite observer. A running reader may consume a frame between writes, so those tests assert ordering and the recovery restart instead.
