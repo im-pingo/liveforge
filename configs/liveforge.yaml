@@ -269,6 +269,17 @@ moderation:
     #     label: nsfw
     #     min_score: 0.8
     #     action: event
+voiceai:
+    # Duplex voice bridge for inbound SIP calls. Call audio is decoded from
+    # G.711 to PCM16 and streamed to an external WebSocket backend; returned
+    # PCM is encoded back into the call. No ASR, LLM, or TTS runs in-process.
+    enabled: false
+    endpoint: "ws://127.0.0.1:9100/voice"
+    stream_pattern: "*"
+    queue_size: 32
+    max_message_bytes: 65536
+    timeout: 10s
+    headers: {}
 dvr:
     enabled: false
     listen: ":8070"

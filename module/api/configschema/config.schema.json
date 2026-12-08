@@ -85,6 +85,9 @@
     },
     "moderation": {
       "$ref": "#/$defs/moderation"
+    },
+    "voiceai": {
+      "$ref": "#/$defs/voiceai"
     }
   },
   "$defs": {
@@ -1769,6 +1772,51 @@
               "type"
             ]
           }
+        }
+      }
+    },
+    "voiceai": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Duplex voice bridge for inbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket; returned PCM is encoded into the negotiated codec and played back into the call.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Absolute ws or wss endpoint. Keep credentials in headers, not in the URL.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key. New calls use the current pattern.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra WebSocket handshake headers. Newline characters are rejected.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_message_bytes": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 1048576,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     }

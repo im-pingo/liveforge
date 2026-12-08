@@ -494,6 +494,7 @@
     "analyze_status": "GET /api/v1/analyze/status returns enabled, credential-redacted endpoint, stream pattern, active sessions, jobs sent/failed/dropped, events emitted, reader overwrites, and a bounded last error; server:read; Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits; server:read; Cache-Control: no-store; hits are bounded and newest first",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, active calls, frames/bytes sent, playback frames, clears, drops, and a bounded last error; server:read; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
       "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
@@ -640,6 +641,15 @@
       "actions": "event records and emits on_moderation; kick also disconnects the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected",
       "bounds": "history_size 1-4096 (default 256), cooldown per stream and rule, matched text capped at 512 bytes",
       "docs": "docs/recipes/moderation.md"
+    },
+    "voice_ai_bridge": {
+      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint)",
+      "requires": "sip.enabled and sip.gateway.enabled; inbound calls only",
+      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, codec, sample_rate, channels, format",
+      "uplink": "caller G.711 audio is decoded to PCM16 and streamed to the backend; ring overwrites skip the gap",
+      "downlink": "backend PCM is encoded with the negotiated G.711 codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
+      "failure": "a backend disconnect or write failure ends only the bridge; the SIP call stays up and no audio is played",
+      "docs": "docs/recipes/voice-ai-bridge.md"
     },
     "playback_startup_continuity": {
       "gop_overflow": "Startup snapshots repair incomplete cached GOP spans from the earliest still-retained keyframe through the captured live cursor; temporary replay holds at most one ring of frame references and does not enlarge persistent GOP caches",
@@ -928,6 +938,7 @@
     "docs/recipes/mcp-control-plane.md",
     "docs/recipes/analysis-backend.md",
     "docs/recipes/gb28181-alarms.md",
-    "docs/recipes/moderation.md"
+    "docs/recipes/moderation.md",
+    "docs/recipes/voice-ai-bridge.md"
   ]
 }

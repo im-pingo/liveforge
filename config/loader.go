@@ -270,6 +270,12 @@ func defaults() *Config {
 			Cooldown:      30 * time.Second,
 			HistorySize:   256,
 		},
+		VoiceAI: VoiceAIConfig{
+			StreamPattern:   "*",
+			QueueSize:       32,
+			MaxMessageBytes: 64 << 10,
+			Timeout:         10 * time.Second,
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",

@@ -26,6 +26,7 @@ type Config struct {
 	Record     RecordConfig     `yaml:"record"`
 	Analyze    AnalyzeConfig    `yaml:"analyze"`
 	Moderation ModerationConfig `yaml:"moderation"`
+	VoiceAI    VoiceAIConfig    `yaml:"voiceai"`
 	DVR        DVRConfig        `yaml:"dvr"`
 	API        APIConfig        `yaml:"api"`
 	Metrics    MetricsConfig    `yaml:"metrics"`
@@ -548,6 +549,19 @@ type ModerationRule struct {
 	Label    string  `yaml:"label"`
 	MinScore float64 `yaml:"min_score"`
 	Action   string  `yaml:"action"`
+}
+
+// VoiceAIConfig controls the optional duplex voice bridge for inbound SIP
+// calls. Encoded call audio is forwarded to an external WebSocket backend as
+// PCM16, and returned PCM is encoded and played back into the call.
+type VoiceAIConfig struct {
+	Enabled         bool              `yaml:"enabled"`
+	Endpoint        string            `yaml:"endpoint"`
+	StreamPattern   string            `yaml:"stream_pattern"`
+	Headers         map[string]string `yaml:"headers"`
+	QueueSize       int               `yaml:"queue_size"`
+	MaxMessageBytes int64             `yaml:"max_message_bytes"`
+	Timeout         time.Duration     `yaml:"timeout"`
 }
 
 // DVRConfig holds DVR/time-shift playback settings.

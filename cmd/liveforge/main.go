@@ -29,6 +29,7 @@ import (
 	sipmod "github.com/im-pingo/liveforge/module/sip"
 	sipgwmod "github.com/im-pingo/liveforge/module/sipgateway"
 	srtmod "github.com/im-pingo/liveforge/module/srt"
+	voiceaimod "github.com/im-pingo/liveforge/module/voiceai"
 	webrtcmod "github.com/im-pingo/liveforge/module/webrtc"
 	"github.com/im-pingo/liveforge/pkg/logger"
 )
@@ -146,11 +147,13 @@ func main() {
 		s.RegisterModule(gb28181mod.NewModule(sipModule.Service()))
 	}
 
+	var sipgwModule *sipgwmod.Module
 	if cfg.SIP.Gateway.Enabled {
 		if sipModule == nil {
 			log.Fatal("sip gateway requires sip to be enabled")
 		}
-		s.RegisterModule(sipgwmod.NewModule(sipModule.Service()))
+		sipgwModule = sipgwmod.NewModule(sipModule.Service())
+		s.RegisterModule(sipgwModule)
 	}
 
 	// Notify must be registered before API so its WebSocket handler
@@ -173,6 +176,15 @@ func main() {
 
 	if cfg.Moderation.Enabled {
 		s.RegisterModule(moderationmod.NewModule())
+	}
+
+	// Voice AI bridges inbound SIP calls, so it requires the gateway module
+	// and must register before API snapshots routes.
+	if cfg.VoiceAI.Enabled {
+		if sipgwModule == nil {
+			log.Fatal("voiceai requires the sip gateway to be enabled")
+		}
+		s.RegisterModule(voiceaimod.NewModule(sipgwModule))
 	}
 
 	if cfg.API.Enabled {
