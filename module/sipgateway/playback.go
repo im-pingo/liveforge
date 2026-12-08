@@ -10,6 +10,8 @@ import (
 const (
 	// playbackQueueDepth holds about two seconds of 20 ms audio frames.
 	playbackQueueDepth = 100
+	// playbackFrameBytes is one 20 ms G.711 payload (8 samples per millisecond).
+	playbackFrameBytes = 160
 	// playbackTick paces one queued payload per 20 ms of call audio.
 	playbackTick = 20 * time.Millisecond
 	// playbackSampleRate is the G.711 clock rate.
@@ -69,6 +71,7 @@ func (cs *CallSession) playbackLoop() {
 	defer ticker.Stop()
 
 	var dts int64
+	var pending []byte
 	for {
 		select {
 		case <-cs.mediaClosed:
@@ -76,10 +79,21 @@ func (cs *CallSession) playbackLoop() {
 		case <-ticker.C:
 		}
 
-		payload := cs.dequeuePlayback()
-		if len(payload) == 0 {
+		if len(pending) == 0 {
+			pending = cs.dequeuePlayback()
+		}
+		if len(pending) == 0 {
 			continue
 		}
+		// A backend chunk larger than 20 ms must not be sent in one tick;
+		// that would play it faster than real time.
+		chunk := len(pending)
+		if chunk > playbackFrameBytes {
+			chunk = playbackFrameBytes
+		}
+		payload := pending[:chunk]
+		pending = pending[chunk:]
+
 		cs.mu.RLock()
 		conn, rtcpConn, remoteAddr := cs.conn, cs.rtcpConn, cs.remoteAddr
 		cs.mu.RUnlock()

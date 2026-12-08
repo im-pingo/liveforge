@@ -76,7 +76,7 @@ func TestPlaybackLoopSendsPacedRTP(t *testing.T) {
 		<-finished
 	})
 
-	payload := bytes.Repeat([]byte{0x11}, 160)
+	payload := bytes.Repeat([]byte{0x11}, playbackFrameBytes*2)
 	if !cs.queuePlayback(payload) {
 		t.Fatal("queue rejected playback payload")
 	}
@@ -85,7 +85,7 @@ func TestPlaybackLoopSendsPacedRTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	buffer := make([]byte, 1500)
-	for {
+	for sent := 0; sent < 2; {
 		n, _, readErr := listener.ReadFromUDP(buffer)
 		if readErr != nil {
 			t.Fatalf("no RTP packet was sent: %v", readErr)
@@ -94,12 +94,16 @@ func TestPlaybackLoopSendsPacedRTP(t *testing.T) {
 		if unmarshalErr := packet.Unmarshal(buffer[:n]); unmarshalErr != nil {
 			continue
 		}
-		if !bytes.Equal(packet.Payload, payload) {
-			t.Fatalf("RTP payload = %x, want %x", packet.Payload, payload)
+		want := payload[sent*playbackFrameBytes : (sent+1)*playbackFrameBytes]
+		if !bytes.Equal(packet.Payload, want) {
+			t.Fatalf("RTP payload %d = %x, want %x", sent, packet.Payload, want)
 		}
 		if packet.PayloadType != 0 {
 			t.Fatalf("RTP payload type = %d, want 0", packet.PayloadType)
 		}
-		return
+		if wantTimestamp := uint32(sent * playbackFrameBytes); packet.Timestamp != wantTimestamp {
+			t.Fatalf("RTP timestamp %d = %d, want %d", sent, packet.Timestamp, wantTimestamp)
+		}
+		sent++
 	}
 }
