@@ -72,6 +72,7 @@ type CallSession struct {
 	mediaClosed      chan struct{}
 	closed           chan struct{}
 	terminalDone     chan struct{}
+	playback         chan []byte
 }
 
 type sipVideoTrack struct {
@@ -342,6 +343,7 @@ func newCallSession(callID, streamKey string, codec negotiatedCodec, direction s
 		mediaClosed:    make(chan struct{}),
 		closed:         make(chan struct{}),
 		terminalDone:   make(chan struct{}),
+		playback:       make(chan []byte, playbackQueueDepth),
 	}
 }
 
@@ -424,6 +426,7 @@ func (cs *CallSession) startInbound(stream *core.Stream, remoteIP string, remote
 		go cs.receiveVideoLoop(cs.video)
 		go cs.receiveInboundRTCPLoop(cs.video.rtcpConn)
 	}
+	go cs.playbackLoop()
 	return nil
 }
 

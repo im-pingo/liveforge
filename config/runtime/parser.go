@@ -292,6 +292,11 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
+	case strings.HasPrefix(path, "voiceai."):
+		if path == "voiceai.enabled" || path == "voiceai.queue_size" {
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "dvr."):
 		if path == "dvr.enabled" || path == "dvr.listen" || path == "dvr.path" {
 			return ChangeRestart

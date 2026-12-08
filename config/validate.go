@@ -64,6 +64,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateModerationConfig(cfg.Moderation); err != nil {
 		return err
 	}
+	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
@@ -194,6 +197,44 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 		case "", "event", "kick":
 		default:
 			return fmt.Errorf("moderation.rules[%d].action must be event or kick", i)
+		}
+	}
+	return nil
+}
+
+// ValidateVoiceAIConfig checks the optional duplex voice bridge. Disabled
+// voice AI accepts any staged values; enabling it requires a usable
+// WebSocket backend and bounded audio queues.
+func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	rawEndpoint := strings.TrimSpace(cfg.Endpoint)
+	if rawEndpoint == "" {
+		return fmt.Errorf("voiceai.endpoint must be configured when voiceai is enabled")
+	}
+	parsed, err := url.Parse(rawEndpoint)
+	if err != nil || (parsed.Scheme != "ws" && parsed.Scheme != "wss") || parsed.Host == "" {
+		return fmt.Errorf("voiceai.endpoint must be an absolute ws or wss URL")
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("voiceai.stream_pattern must not be blank")
+	}
+	if cfg.QueueSize < 1 || cfg.QueueSize > 1024 {
+		return fmt.Errorf("voiceai.queue_size must be between 1 and 1024")
+	}
+	if cfg.MaxMessageBytes < 320 || cfg.MaxMessageBytes > 1<<20 {
+		return fmt.Errorf("voiceai.max_message_bytes must be between 320 and 1048576")
+	}
+	if cfg.Timeout <= 0 {
+		return fmt.Errorf("voiceai.timeout must be greater than zero")
+	}
+	for name, value := range cfg.Headers {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
+			return fmt.Errorf("voiceai.headers contains an invalid header name")
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("voiceai.headers[%s] contains a newline", name)
 		}
 	}
 	return nil

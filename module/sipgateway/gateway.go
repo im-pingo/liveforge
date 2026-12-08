@@ -765,6 +765,37 @@ func (gw *Gateway) ActiveCalls() int {
 	return len(gw.sessions)
 }
 
+// PlayAudio queues encoded audio for the active inbound call publishing to
+// streamKey. It reports false when no such call exists or its queue is full.
+func (gw *Gateway) PlayAudio(streamKey string, payload []byte) bool {
+	if gw == nil || streamKey == "" || len(payload) == 0 {
+		return false
+	}
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	for _, session := range gw.sessions {
+		if session.streamKey == streamKey && session.direction == "inbound" {
+			return session.queuePlayback(payload)
+		}
+	}
+	return false
+}
+
+// ClearPlayback discards queued playback audio for an inbound call.
+func (gw *Gateway) ClearPlayback(streamKey string) {
+	if gw == nil || streamKey == "" {
+		return
+	}
+	gw.mu.RLock()
+	defer gw.mu.RUnlock()
+	for _, session := range gw.sessions {
+		if session.streamKey == streamKey && session.direction == "inbound" {
+			session.clearPlayback()
+			return
+		}
+	}
+}
+
 // ListCalls returns stable call snapshots sorted by call-ID.
 func (gw *Gateway) ListCalls() []CallSnapshot {
 	gw.mu.RLock()

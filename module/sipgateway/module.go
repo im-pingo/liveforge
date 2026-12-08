@@ -45,6 +45,21 @@ func (m *Module) Init(s *core.Server) error {
 	return nil
 }
 
+// PlayAudio queues encoded audio for an active inbound call.
+func (m *Module) PlayAudio(streamKey string, payload []byte) bool {
+	if m.gw == nil {
+		return false
+	}
+	return m.gw.PlayAudio(streamKey, payload)
+}
+
+// ClearPlayback discards queued playback audio for an inbound call.
+func (m *Module) ClearPlayback(streamKey string) {
+	if m.gw != nil {
+		m.gw.ClearPlayback(streamKey)
+	}
+}
+
 // Hooks returns empty hooks — gateway uses SIP event dispatch.
 func (m *Module) Hooks() []core.HookRegistration { return nil }
 
