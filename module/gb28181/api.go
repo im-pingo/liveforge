@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,9 @@ func registerAPI(s *core.Server, m *Module) {
 	// Sessions
 	s.RegisterAPIHandler("GET "+apiPrefix+"/sessions", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiListSessions)))
 	s.RegisterAPIHandler("DELETE "+apiPrefix+"/sessions/", core.WithAPIPermission("gb28181:delete", http.HandlerFunc(m.apiDeleteSession)))
+
+	// Alarms
+	s.RegisterAPIHandler("GET "+apiPrefix+"/alarms", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiListAlarms)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/test", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiSelfTest)))
 }
 
@@ -445,6 +449,34 @@ func (m *Module) apiDeleteSession(w http.ResponseWriter, r *http.Request) {
 	m.handler.closeSession(session, false)
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
+}
+
+// --- Alarm endpoints ---
+
+const (
+	alarmDefaultLimit = 100
+	alarmMaxLimit     = alarmStoreCapacity
+)
+
+func (m *Module) apiListAlarms(w http.ResponseWriter, r *http.Request) {
+	if m.alarm == nil || m.alarm.store == nil {
+		writeJSON(w, http.StatusOK, []AlarmRecord{})
+		return
+	}
+	limit := alarmDefaultLimit
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "limit must be a positive integer"})
+			return
+		}
+		if parsed > alarmMaxLimit {
+			parsed = alarmMaxLimit
+		}
+		limit = parsed
+	}
+	q := r.URL.Query()
+	writeJSON(w, http.StatusOK, m.alarm.store.list(q.Get("device_id"), q.Get("method"), q.Get("type"), limit))
 }
 
 // --- Helpers ---

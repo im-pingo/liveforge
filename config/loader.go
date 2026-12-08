@@ -265,6 +265,11 @@ func defaults() *Config {
 			Video:         true,
 			Audio:         true,
 		},
+		Moderation: ModerationConfig{
+			StreamPattern: "*",
+			Cooldown:      30 * time.Second,
+			HistorySize:   256,
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",

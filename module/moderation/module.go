@@ -1,0 +1,350 @@
+package moderation
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
+)
+
+const (
+	apiPrefix           = "/api/v1/moderation"
+	hookConsumer        = "moderation"
+	maxHitText          = 512
+	maxCooldownEntries  = 1024
+	defaultEventsLimit  = 100
+	analysisEventsExtra = "events"
+)
+
+// Module turns bounded analysis results into moderation hits. Rules are
+// evaluated against events produced by module/analyze; the module never
+// decodes media or calls a model itself.
+type Module struct {
+	server *core.Server
+	cfg    atomic.Pointer[config.ModerationConfig]
+	hits   *hitStore
+
+	mu        sync.Mutex
+	cooldowns map[string]time.Time
+	closing   bool
+
+	hitsTotal  atomic.Uint64
+	kicks      atomic.Uint64
+	suppressed atomic.Uint64
+	lastError  atomic.Value
+}
+
+// Status is the bounded operator view of the moderation policy.
+type Status struct {
+	Enabled       bool   `json:"enabled"`
+	StreamPattern string `json:"stream_pattern"`
+	Rules         int    `json:"rules"`
+	Hits          uint64 `json:"hits"`
+	Kicks         uint64 `json:"kicks"`
+	Suppressed    uint64 `json:"suppressed"`
+	Retained      int    `json:"retained"`
+	LastError     string `json:"last_error,omitempty"`
+}
+
+// NewModule creates a new moderation module.
+func NewModule() *Module {
+	m := &Module{cooldowns: make(map[string]time.Time)}
+	m.lastError.Store("")
+	return m
+}
+
+// Name returns the module name.
+func (m *Module) Name() string { return "moderation" }
+
+// Init binds the module to the server and publishes its read-only endpoints.
+func (m *Module) Init(s *core.Server) error {
+	m.server = s
+	cfg := s.Config().Moderation
+	m.cfg.Store(&cfg)
+	m.hits = newHitStore(cfg.HistorySize)
+	s.RegisterAPIHandler("GET "+apiPrefix+"/events", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleEvents)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/status", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
+	slog.Info("enabled", "module", "moderation", "pattern", cfg.StreamPattern,
+		"rules", len(cfg.Rules), "cooldown", cfg.Cooldown)
+	return nil
+}
+
+// Hooks returns the async analysis-result hook.
+func (m *Module) Hooks() []core.HookRegistration {
+	return []core.HookRegistration{
+		{
+			Event:    core.EventAnalysisResult,
+			Mode:     core.HookAsync,
+			Priority: 60,
+			Consumer: hookConsumer,
+			Handler:  m.onAnalysisResult,
+		},
+	}
+}
+
+// PrepareReload validates and constructs the candidate policy before any
+// module is mutated. The commit is an atomic pointer swap.
+func (m *Module) PrepareReload(s *core.Server) (func(), error) {
+	cfg := s.Config().Moderation
+	return func() { m.cfg.Store(&cfg) }, nil
+}
+
+// OnReload applies policy changes to future analysis results.
+func (m *Module) OnReload(s *core.Server) error {
+	commit, err := m.PrepareReload(s)
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// Close stops accepting new hits. In-flight async hooks finish on their own.
+func (m *Module) Close() error {
+	m.mu.Lock()
+	m.closing = true
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || !matchStreamPattern(cfg.StreamPattern, ctx.StreamKey) {
+		return nil
+	}
+	events, ok := ctx.Extra[analysisEventsExtra].([]core.AnalysisEvent)
+	if !ok || len(events) == 0 {
+		return nil
+	}
+	for _, event := range events {
+		rule, ok := matchRule(cfg.Rules, event)
+		if !ok {
+			continue
+		}
+		m.handleHit(cfg, ctx, event, rule)
+	}
+	return nil
+}
+
+// handleHit records one rule match, optionally disconnecting the publisher
+// that produced the matching window, and emits the moderation event.
+func (m *Module) handleHit(cfg *config.ModerationConfig, ctx *core.EventContext, event core.AnalysisEvent, rule config.ModerationRule) {
+	now := time.Now().UTC()
+	cooldownKey := strings.ToLower(ctx.StreamKey) + "\x00" + strings.ToLower(rule.Type) + "\x00" + strings.ToLower(rule.Label)
+
+	m.mu.Lock()
+	if m.closing {
+		m.mu.Unlock()
+		return
+	}
+	if cfg.Cooldown > 0 {
+		if last, ok := m.cooldowns[cooldownKey]; ok && now.Sub(last) < cfg.Cooldown {
+			m.mu.Unlock()
+			m.suppressed.Add(1)
+			return
+		}
+	}
+	m.cooldowns[cooldownKey] = now
+	if len(m.cooldowns) > maxCooldownEntries {
+		for key, at := range m.cooldowns {
+			if now.Sub(at) >= cfg.Cooldown {
+				delete(m.cooldowns, key)
+			}
+		}
+	}
+	m.mu.Unlock()
+
+	action := rule.Action
+	if action == "" {
+		action = "event"
+	}
+	kicked := false
+	if action == "kick" {
+		kicked = m.kick(ctx)
+	}
+
+	hit := m.hits.add(Hit{
+		Time:        now,
+		StreamKey:   ctx.StreamKey,
+		PublisherID: ctx.PublisherID,
+		Rule:        rule.Type,
+		Label:       rule.Label,
+		EventType:   event.Type,
+		Confidence:  event.Confidence,
+		Text:        truncateText(event.Text, maxHitText),
+		Action:      action,
+		Kicked:      kicked,
+	})
+	m.hitsTotal.Add(1)
+	if kicked {
+		m.kicks.Add(1)
+	}
+
+	slog.Warn("moderation hit", "module", "moderation",
+		"hit_id", hit.ID, "stream", hit.StreamKey, "rule", hit.Rule,
+		"event_type", hit.EventType, "action", hit.Action, "kicked", hit.Kicked)
+
+	if err := m.server.GetEventBus().EmitAsync(core.EventModeration, &core.EventContext{
+		StreamKey:           ctx.StreamKey,
+		PublisherID:         ctx.PublisherID,
+		PublisherGeneration: ctx.PublisherGeneration,
+		Protocol:            "moderation",
+		Extra: map[string]any{
+			"hit_id":     hit.ID,
+			"rule":       hit.Rule,
+			"label":      hit.Label,
+			"event_type": hit.EventType,
+			"confidence": hit.Confidence,
+			"text":       hit.Text,
+			"action":     hit.Action,
+			"kicked":     hit.Kicked,
+		},
+	}); err != nil {
+		m.setLastError("emit moderation hit: " + err.Error())
+		slog.Warn("moderation event admission failed", "module", "moderation", "hit_id", hit.ID, "error", err)
+	}
+}
+
+// kick disconnects the publisher identified by the analysis event. It never
+// kicks a replacement publisher or a newer generation.
+func (m *Module) kick(ctx *core.EventContext) bool {
+	stream, ok := m.server.StreamHub().Find(ctx.StreamKey)
+	if !ok || stream.State() == core.StreamStateDestroying {
+		return false
+	}
+	pub := stream.Publisher()
+	if pub == nil {
+		return false
+	}
+	if ctx.PublisherID != "" && pub.ID() != ctx.PublisherID {
+		return false
+	}
+	startup := stream.StartupSnapshot()
+	if ctx.PublisherGeneration != 0 && startup.Generation != ctx.PublisherGeneration {
+		return false
+	}
+
+	pub.Close()
+	stream.RemovePublisherIf(pub)
+	if err := m.server.GetEventBus().Emit(core.EventPublishStop, &core.EventContext{
+		StreamKey:           ctx.StreamKey,
+		StreamInstanceID:    startup.StreamInstanceID,
+		PublisherGeneration: startup.Generation,
+		PublisherID:         pub.ID(),
+		Protocol:            "moderation",
+	}); err != nil {
+		slog.Error("publisher terminal lifecycle admission failed", "module", "moderation",
+			"stream", ctx.StreamKey, "error", err)
+	}
+	return true
+}
+
+func (m *Module) status() Status {
+	cfg := m.cfg.Load()
+	st := Status{}
+	if cfg != nil {
+		st.Enabled = cfg.Enabled
+		st.StreamPattern = cfg.StreamPattern
+		st.Rules = len(cfg.Rules)
+	}
+	st.Hits = m.hitsTotal.Load()
+	st.Kicks = m.kicks.Load()
+	st.Suppressed = m.suppressed.Load()
+	if m.hits != nil {
+		st.Retained = m.hits.len()
+	}
+	if value, ok := m.lastError.Load().(string); ok {
+		st.LastError = value
+	}
+	return st
+}
+
+func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(m.status())
+}
+
+func (m *Module) handleEvents(w http.ResponseWriter, r *http.Request) {
+	limit := defaultEventsLimit
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			http.Error(w, "limit must be a positive integer", http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	hits := []Hit{}
+	if m.hits != nil {
+		hits = m.hits.list(strings.TrimSpace(r.URL.Query().Get("stream_key")), limit)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(hits)
+}
+
+func (m *Module) setLastError(message string) {
+	m.lastError.Store(truncateText(message, 512))
+}
+
+// matchStreamPattern reports whether a stream key matches the configured
+// glob pattern.
+func matchStreamPattern(pattern, streamKey string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	matched, err := path.Match(pattern, streamKey)
+	return err == nil && matched
+}
+
+// matchRule returns the first rule matching an analysis event.
+func matchRule(rules []config.ModerationRule, event core.AnalysisEvent) (config.ModerationRule, bool) {
+	for _, rule := range rules {
+		if !strings.EqualFold(strings.TrimSpace(rule.Type), event.Type) {
+			continue
+		}
+		if rule.Label != "" && !hasLabel(event.Labels, rule.Label) {
+			continue
+		}
+		if rule.MinScore > 0 && event.Confidence < rule.MinScore {
+			continue
+		}
+		return rule, true
+	}
+	return config.ModerationRule{}, false
+}
+
+func hasLabel(labels []string, want string) bool {
+	for _, label := range labels {
+		if strings.EqualFold(label, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func truncateText(text string, limit int) string {
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && (text[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return text[:cut]
+}
+
+var (
+	_ core.Reloadable     = (*Module)(nil)
+	_ core.ReloadPreparer = (*Module)(nil)
+)

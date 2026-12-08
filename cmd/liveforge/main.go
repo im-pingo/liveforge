@@ -21,6 +21,7 @@ import (
 	gb28181mod "github.com/im-pingo/liveforge/module/gb28181"
 	"github.com/im-pingo/liveforge/module/httpstream"
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
+	moderationmod "github.com/im-pingo/liveforge/module/moderation"
 	"github.com/im-pingo/liveforge/module/notify"
 	"github.com/im-pingo/liveforge/module/record"
 	"github.com/im-pingo/liveforge/module/rtmp"
@@ -164,10 +165,14 @@ func main() {
 		s.RegisterModule(cluster.NewModule())
 	}
 
-	// Analyze and cluster must be registered before API so their HTTP
-	// handlers are available when the API module snapshots routes.
+	// Analyze, moderation, and cluster must be registered before API so their
+	// HTTP handlers are available when the API module snapshots routes.
 	if cfg.Analyze.Enabled {
 		s.RegisterModule(analyzemod.NewModule())
+	}
+
+	if cfg.Moderation.Enabled {
+		s.RegisterModule(moderationmod.NewModule())
 	}
 
 	if cfg.API.Enabled {

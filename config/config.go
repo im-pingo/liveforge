@@ -25,6 +25,7 @@ type Config struct {
 	Cluster    ClusterConfig    `yaml:"cluster"`
 	Record     RecordConfig     `yaml:"record"`
 	Analyze    AnalyzeConfig    `yaml:"analyze"`
+	Moderation ModerationConfig `yaml:"moderation"`
 	DVR        DVRConfig        `yaml:"dvr"`
 	API        APIConfig        `yaml:"api"`
 	Metrics    MetricsConfig    `yaml:"metrics"`
@@ -527,6 +528,26 @@ type AnalyzeConfig struct {
 	Video         bool              `yaml:"video"`
 	Audio         bool              `yaml:"audio"`
 	Headers       map[string]string `yaml:"headers"`
+}
+
+// ModerationConfig applies policy to analysis results. It never decodes media
+// itself: rules match the bounded events produced by the analysis backend.
+type ModerationConfig struct {
+	Enabled       bool             `yaml:"enabled"`
+	StreamPattern string           `yaml:"stream_pattern"`
+	Cooldown      time.Duration    `yaml:"cooldown"`
+	HistorySize   int              `yaml:"history_size"`
+	Rules         []ModerationRule `yaml:"rules"`
+}
+
+// ModerationRule matches one kind of analysis result. Action is "event"
+// (default) to record and emit only, or "kick" to also disconnect the
+// publisher that produced the matching window.
+type ModerationRule struct {
+	Type     string  `yaml:"type"`
+	Label    string  `yaml:"label"`
+	MinScore float64 `yaml:"min_score"`
+	Action   string  `yaml:"action"`
 }
 
 // DVRConfig holds DVR/time-shift playback settings.

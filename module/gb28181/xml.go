@@ -68,13 +68,14 @@ type DeviceInfoResponse struct {
 
 // AlarmNotify represents an alarm notification from a device.
 type AlarmNotify struct {
-	XMLName     xml.Name `xml:"Notify"`
-	CmdType     string   `xml:"CmdType"`
-	SN          int      `xml:"SN"`
-	DeviceID    string   `xml:"DeviceID"`
-	AlarmMethod string   `xml:"AlarmMethod"`
-	AlarmType   string   `xml:"AlarmType"`
-	AlarmTime   string   `xml:"AlarmTime"`
+	XMLName       xml.Name `xml:"Notify"`
+	CmdType       string   `xml:"CmdType"`
+	SN            int      `xml:"SN"`
+	DeviceID      string   `xml:"DeviceID"`
+	AlarmPriority string   `xml:"AlarmPriority"`
+	AlarmMethod   string   `xml:"AlarmMethod"`
+	AlarmType     string   `xml:"AlarmType"`
+	AlarmTime     string   `xml:"AlarmTime"`
 }
 
 // PTZControlMessage represents a PTZ control command sent to a device.
