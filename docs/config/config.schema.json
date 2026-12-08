@@ -66,6 +66,9 @@
     "record": {
       "$ref": "#/$defs/record"
     },
+    "analyze": {
+      "$ref": "#/$defs/analyze"
+    },
     "dvr": {
       "$ref": "#/$defs/dvr"
     },
@@ -1332,6 +1335,72 @@
               "type": "string"
             }
           }
+        }
+      }
+    },
+    "analyze": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "endpoint": {
+          "type": "string",
+          "description": "Absolute HTTP(S) endpoint that accepts bounded encoded-frame jobs and returns {\"events\": [...]}. LiveForge never decodes media in-process. Keep credentials in headers, not in the URL.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key. New publish events use the current pattern; active sessions retain their creation policy.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "interval": {
+          "$ref": "#/$defs/duration",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 1,
+          "x-liveforge-reload": "restart_required"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_job_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 67108864,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_frames": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "video": {
+          "type": "boolean",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "audio": {
+          "type": "boolean",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Extra HTTP request headers for the backend. Newline characters are rejected.",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     },

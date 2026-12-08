@@ -254,6 +254,17 @@ func defaults() *Config {
 			Redis:        RuntimeRedisSourceConfig{MaxBytes: DefaultRuntimeSourceMaxBytes},
 		},
 		Record: RecordConfig{Format: "fmp4"},
+		Analyze: AnalyzeConfig{
+			StreamPattern: "*",
+			Interval:      2 * time.Second,
+			Timeout:       10 * time.Second,
+			QueueSize:     8,
+			Workers:       2,
+			MaxJobBytes:   4 << 20,
+			MaxFrames:     600,
+			Video:         true,
+			Audio:         true,
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",

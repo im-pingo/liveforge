@@ -27,6 +27,9 @@ const (
 	EventOriginPullStart
 	EventOriginPullStop
 	EventSubscriberSkip
+	// EventAnalysisResult carries bounded results from an external analysis
+	// backend. It is not a stream lifecycle event.
+	EventAnalysisResult
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

@@ -13,6 +13,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
 	"github.com/im-pingo/liveforge/module/cluster"
@@ -161,6 +162,12 @@ func main() {
 	// are available when the API module snapshots routes.
 	if cfg.Cluster.Forward.Enabled || cfg.Cluster.Origin.Enabled {
 		s.RegisterModule(cluster.NewModule())
+	}
+
+	// Analyze and cluster must be registered before API so their HTTP
+	// handlers are available when the API module snapshots routes.
+	if cfg.Analyze.Enabled {
+		s.RegisterModule(analyzemod.NewModule())
 	}
 
 	if cfg.API.Enabled {
