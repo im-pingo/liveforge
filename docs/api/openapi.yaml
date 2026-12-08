@@ -23,6 +23,12 @@ info:
     for each request, preferring `api.auth.bearer_token`, then the first named
     admin token. See `docs/recipes/cluster-relay-operations.md` before exposing
     these internal paths.
+
+    The same management listener also serves the Model Context Protocol control
+    plane at `POST /mcp` over stateless Streamable HTTP. It reuses this
+    document's bearer/console authentication and RBAC roles, but it is a
+    JSON-RPC surface and is not part of this OpenAPI contract. See
+    `docs/recipes/mcp-control-plane.md`.
 servers:
   - url: http://127.0.0.1:8090
     description: Default local management listener
@@ -476,6 +482,34 @@ paths:
         '429': {$ref: '#/components/responses/RateLimited'}
         '502': {$ref: '#/components/responses/BadGateway'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/analyze/status:
+    get:
+      tags: [analyze]
+      operationId: getAnalyzeStatus
+      summary: Read the out-of-process analysis pipeline status
+      description: Returns bounded counters and a credential-redacted backend endpoint. Analysis is disabled unless `analyze.enabled` is true.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Analysis pipeline counters and redacted endpoint.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean}
+                  endpoint: {type: string}
+                  stream_pattern: {type: string}
+                  active_streams: {type: integer}
+                  jobs_sent: {type: integer}
+                  jobs_failed: {type: integer}
+                  jobs_dropped: {type: integer}
+                  events_emitted: {type: integer}
+                  reader_overwrites: {type: integer}
+                  last_error: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]

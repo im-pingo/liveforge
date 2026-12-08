@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -57,6 +58,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateRecordConfig(cfg.Record); err != nil {
 		return err
 	}
+	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
@@ -102,6 +106,56 @@ func ValidateAuditConfig(cfg AuditConfig) error {
 		resolved, err := ResolveUserPath(cfg.Path)
 		if err != nil || strings.TrimSpace(resolved) == "" || filepath.Base(resolved) == "." || filepath.Base(resolved) == ".." || strings.HasSuffix(resolved, string(filepath.Separator)) {
 			return fmt.Errorf("api.audit.path must resolve to a file path")
+		}
+	}
+	return nil
+}
+
+// ValidateAnalyzeConfig checks the optional out-of-process analysis pipeline.
+// Disabled analysis accepts any values so a staged configuration remains
+// loadable; enabling it requires a usable HTTP backend and bounded jobs.
+func ValidateAnalyzeConfig(cfg AnalyzeConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	rawEndpoint := strings.TrimSpace(cfg.Endpoint)
+	if rawEndpoint == "" {
+		return fmt.Errorf("analyze.endpoint must be configured when analyze is enabled")
+	}
+	parsed, err := url.Parse(rawEndpoint)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("analyze.endpoint must be an absolute http or https URL")
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("analyze.stream_pattern must not be blank")
+	}
+	if cfg.Interval <= 0 {
+		return fmt.Errorf("analyze.interval must be greater than zero")
+	}
+	if cfg.Timeout <= 0 {
+		return fmt.Errorf("analyze.timeout must be greater than zero")
+	}
+	if cfg.QueueSize <= 0 {
+		return fmt.Errorf("analyze.queue_size must be greater than zero")
+	}
+	if cfg.Workers <= 0 {
+		return fmt.Errorf("analyze.workers must be greater than zero")
+	}
+	if cfg.MaxJobBytes < 1024 || cfg.MaxJobBytes > 64<<20 {
+		return fmt.Errorf("analyze.max_job_bytes must be between 1024 and 67108864")
+	}
+	if cfg.MaxFrames <= 0 || cfg.MaxFrames > 100000 {
+		return fmt.Errorf("analyze.max_frames must be between 1 and 100000")
+	}
+	if !cfg.Video && !cfg.Audio {
+		return fmt.Errorf("analyze.video or analyze.audio must be enabled")
+	}
+	for name, value := range cfg.Headers {
+		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
+			return fmt.Errorf("analyze.headers contains an invalid header name")
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return fmt.Errorf("analyze.headers[%s] contains a newline", name)
 		}
 	}
 	return nil

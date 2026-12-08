@@ -21,6 +21,7 @@ var eventMapping = map[core.EventType]string{
 	core.EventPublishAlive:   "on_publish_alive",
 	core.EventSubscribeAlive: "on_subscribe_alive",
 	core.EventStreamAlive:    "on_stream_alive",
+	core.EventAnalysisResult: "on_analysis",
 }
 
 // Module implements HTTP and WebSocket notifications for stream lifecycle events.

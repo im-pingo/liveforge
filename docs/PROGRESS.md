@@ -53,6 +53,7 @@ Release artifacts remain conditional: source builds are available from the repos
 
 - Public `GET /api/v1/server/health`; protected stream, server, config, cluster, SIP Gateway, recording/DVR, security, audit, GB28181, and debug operations.
 - Named bearer tokens with viewer/operator/admin RBAC, legacy admin bearer compatibility, and role-bearing console sessions.
+- MCP control plane at `POST /mcp` on the management listener: stateless MCP Streamable HTTP, management authentication, viewer read tools for streams and server information, operator/admin audited publisher control, and per-request tool filtering by RBAC role.
 - The deprecated `auth.api.bearer_token` migrates only when `api.auth.bearer_token` is empty; the current path wins when both exist.
 - Bounded in-memory audit plus structured logs for authentication failures, authorization denials, console login failures, rate-limited mutations, mutation outcomes, and accepted config application.
 - Audit metadata removes keys containing token, secret, password, or authorization.
@@ -72,6 +73,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - Storage Console actions preview completed recordings and DVR sessions with available segments; recording media uses the management session while DVR media remains on its separate listener without browser bearer-token persistence.
 - DVR playlist/segment serving with synchronous-only subscribe authorization and no asynchronous subscribe lifecycle emission, retention cleanup, storage/session status, and Prometheus metrics.
 - DVR media registration is valid on Go 1.26 and dispatches `GET /dvr/{app}/{key}.m3u8` and `GET /dvr/{app}/{key}/{filename}`, including nested stream keys. Encoded path separators, dot segments, and extra resource levels return 404 before playback authorization or storage lookup.
+
+### Media Analysis (Optional)
+
+- Out-of-process `analyze` module: matches streams by glob, taps encoded frames from the ring buffer, posts bounded JSON jobs to an external HTTP backend, and never decodes media or loads a model in-process.
+- Video windows start at a keyframe and close at the next keyframe after `analyze.interval`; audio-only windows start on the first audio frame; ring overwrites abandon the window; generation end flushes the final valid window.
+- Inputs and outputs are bounded: job bytes and frame counts, a small worker pool and queue, a 1 MiB response limit, 256 events, bounded text/labels/data, and per-job timeouts. A full queue drops the newest job without blocking ingress.
+- Results emit `EventAnalysisResult`, mapped by notify to `on_analysis`. `GET /api/v1/analyze/status` reports bounded counters and a credential-redacted endpoint under `server:read`.
 
 ### SIP Gateway
 

@@ -15,6 +15,7 @@ func RegisterRoutes(mux *http.ServeMux, s *core.Server) {
 
 func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	h := newHandlersWithAudit(s, audit)
+	registerMCPRoute(mux, s, audit)
 	mux.HandleFunc("GET /api/v1/streams", h.handleStreams)
 	mux.HandleFunc("GET /api/v1/server/info", h.handleServerInfo)
 	mux.HandleFunc("GET /api/v1/server/stats", h.handleServerStats)

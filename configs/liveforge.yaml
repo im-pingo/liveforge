@@ -237,6 +237,24 @@ record:
         max_size: 512MB
     on_file_complete:
         url: ""
+analyze:
+    # Out-of-process media analysis. LiveForge taps encoded frames and posts
+    # bounded jobs to the configured HTTP backend; it never decodes media or
+    # runs a model in-process.
+    enabled: false
+    # Absolute HTTP(S) endpoint that accepts the job JSON and returns
+    # {"events": [...]}. Keep credentials in headers, not in the URL.
+    endpoint: "http://127.0.0.1:9000/analyze"
+    stream_pattern: "*"
+    interval: 2s
+    timeout: 10s
+    queue_size: 8
+    workers: 2
+    max_job_bytes: 4194304
+    max_frames: 600
+    video: true
+    audio: true
+    headers: {}
 dvr:
     enabled: false
     listen: ":8070"

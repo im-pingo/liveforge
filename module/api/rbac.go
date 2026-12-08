@@ -47,6 +47,13 @@ func (c *SecurityCounters) Snapshot() SecurityMetricsSnapshot {
 
 type principalContextKey struct{}
 
+// principalFromContext returns the authenticated management principal stored by
+// buildSecurityHandler.
+func principalFromContext(ctx context.Context) (principal, bool) {
+	p, ok := ctx.Value(principalContextKey{}).(principal)
+	return p, ok
+}
+
 var rolePermissions = map[string]map[string]bool{
 	"viewer": {
 		"server:read": true, "streams:read": true, "cluster:read": true,
@@ -249,7 +256,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !customAPI && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/debug/") {
+		if !customAPI && !strings.HasPrefix(r.URL.Path, "/api/") && !strings.HasPrefix(r.URL.Path, "/debug/") && !isMCPPath(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}

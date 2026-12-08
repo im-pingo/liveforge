@@ -302,16 +302,22 @@ type ServerCapabilities struct {
 }
 
 func (h *Handlers) handleServerInfo(w http.ResponseWriter, r *http.Request) {
-	cfg := h.server.Config()
+	writeJSON(w, http.StatusOK, buildServerInfo(h.server))
+}
+
+// buildServerInfo returns the same server summary for the REST handler and the
+// MCP control plane.
+func buildServerInfo(s *core.Server) ServerInfo {
+	cfg := s.Config()
 	endpoints := make(map[string]string)
 	endpointSchemes := make(map[string]string)
 	if cfg.HTTP.Enabled {
-		endpoints["http"] = endpointAddress(h.server, "httpstream", cfg.HTTP.Listen)
-		endpointSchemes["http"] = endpointScheme(h.server, "httpstream", tlsScheme(h.server))
+		endpoints["http"] = endpointAddress(s, "httpstream", cfg.HTTP.Listen)
+		endpointSchemes["http"] = endpointScheme(s, "httpstream", tlsScheme(s))
 	}
 	if cfg.WebRTC.Enabled {
-		endpoints["webrtc"] = endpointAddress(h.server, "webrtc", cfg.WebRTC.Listen)
-		endpointSchemes["webrtc"] = endpointScheme(h.server, "webrtc", tlsScheme(h.server))
+		endpoints["webrtc"] = endpointAddress(s, "webrtc", cfg.WebRTC.Listen)
+		endpointSchemes["webrtc"] = endpointScheme(s, "webrtc", tlsScheme(s))
 	}
 	if cfg.RTMP.Enabled {
 		endpoints["rtmp"] = cfg.RTMP.Listen
@@ -320,13 +326,13 @@ func (h *Handlers) handleServerInfo(w http.ResponseWriter, r *http.Request) {
 		endpoints["rtsp"] = cfg.RTSP.Listen
 	}
 	if cfg.DVR.Enabled {
-		endpoints["dvr"] = endpointAddress(h.server, "dvr", cfg.DVR.Listen)
-		endpointSchemes["dvr"] = endpointScheme(h.server, "dvr", tlsScheme(h.server))
+		endpoints["dvr"] = endpointAddress(s, "dvr", cfg.DVR.Listen)
+		endpointSchemes["dvr"] = endpointScheme(s, "dvr", tlsScheme(s))
 	}
-	writeJSON(w, http.StatusOK, ServerInfo{
+	return ServerInfo{
 		Version:         core.Version,
-		Uptime:          int64(time.Since(h.server.StartTime()).Seconds()),
-		Modules:         h.server.ModuleNames(),
+		Uptime:          int64(time.Since(s.StartTime()).Seconds()),
+		Modules:         s.ModuleNames(),
 		Endpoints:       endpoints,
 		EndpointSchemes: endpointSchemes,
 		Capabilities: ServerCapabilities{
@@ -334,7 +340,7 @@ func (h *Handlers) handleServerInfo(w http.ResponseWriter, r *http.Request) {
 				audiocodec.Global().CanTranscode(avframe.CodecG711A, avframe.CodecAAC) &&
 				audiocodec.Global().CanTranscode(avframe.CodecG711U, avframe.CodecAAC),
 		},
-	})
+	}
 }
 
 func endpointAddress(server *core.Server, moduleName, configured string) string {
