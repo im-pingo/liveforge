@@ -57,7 +57,7 @@ func TestMetadataRegistryAddBetweenAndClear(t *testing.T) {
 	registry := newMetadataRegistry()
 	now := time.Now()
 
-	total := registry.add("live/test", []TimedMetadataEvent{
+	_, total := registry.add("live/test", []TimedMetadataEvent{
 		{TimeMS: 200, SchemeIDURI: "urn:test"},
 		{TimeMS: 100, SchemeIDURI: "urn:test"},
 	}, 8, now)
@@ -122,6 +122,34 @@ func TestMetadataHandlerLifecycle(t *testing.T) {
 	recorder := post(`{"events":[{"time_ms":1000,"duration_ms":500,"value":"detection","data":{"label":"person"}}]}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("ingest status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	var emitted []core.MetadataEvent
+	module.server.GetEventBus().Register(core.HookRegistration{
+		Event: core.EventMetadata,
+		Mode:  core.HookSync,
+		Handler: func(ctx *core.EventContext) error {
+			if ctx.StreamKey != "live/test" {
+				t.Errorf("event stream key = %q", ctx.StreamKey)
+			}
+			events, ok := ctx.Extra[core.MetadataEventsExtraKey].([]core.MetadataEvent)
+			if !ok {
+				t.Errorf("missing metadata events in Extra")
+				return nil
+			}
+			emitted = append(emitted, events...)
+			return nil
+		},
+	})
+	recorder = post(`{"events":[{"time_ms":1500,"data":{"label":"car"}}]}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("second ingest status = %d", recorder.Code)
+	}
+	if len(emitted) != 1 || emitted[0].TimeMS != 1500 || emitted[0].ID == 0 {
+		t.Fatalf("emitted events = %+v", emitted)
+	}
+	if string(emitted[0].Data) != `{"label":"car"}` {
+		t.Fatalf("emitted data = %s", emitted[0].Data)
 	}
 
 	list := httptest.NewRecorder()

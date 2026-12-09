@@ -175,6 +175,11 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 	sessionID := uuid.New().String()
 	sess := newSession(sessionID, pc, streamKey, "whep", m)
 	sess.layer = selectedLayer
+	// Metadata DataChannels are client-created before the offer. Registering
+	// the handler unconditionally keeps the feature flag reloadable.
+	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
+		m.acceptMetadataChannel(dc, streamKey)
+	})
 	lifecycleCtx := *subscribeCtx
 	lifecycleCtx.SubscriberID = sessionID
 	lifecycleCtx.StreamInstanceID = lifecycleStartup.StreamInstanceID

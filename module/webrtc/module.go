@@ -42,11 +42,16 @@ type Module struct {
 	nextInitialBitrate   int64 // per-session override, set before NewPeerConnection
 	nextInitialBitrateMu sync.Mutex
 	whepTrackFactory     whepTrackFactory
+
+	metadataMu       sync.Mutex
+	metadataChannels map[string]map[*metadataChannel]struct{}
 }
 
 // NewModule creates a new WebRTC module.
 func NewModule() *Module {
-	return &Module{}
+	return &Module{
+		metadataChannels: make(map[string]map[*metadataChannel]struct{}),
+	}
 }
 
 // Name returns the module name.
@@ -218,7 +223,16 @@ func (m *Module) Init(s *core.Server) error {
 }
 
 // Hooks returns the module's event hooks (none for WebRTC).
-func (m *Module) Hooks() []core.HookRegistration { return nil }
+func (m *Module) Hooks() []core.HookRegistration {
+	return []core.HookRegistration{
+		{
+			Event:    core.EventMetadata,
+			Mode:     core.HookSync,
+			Consumer: "webrtc-metadata",
+			Handler:  m.onMetadataEvent,
+		},
+	}
+}
 
 // OnReload makes updated GCC bitrate bounds and ICE server credentials
 // available to new sessions. GCC enablement, listener, ICE mode, candidates,
@@ -279,6 +293,7 @@ func (m *Module) Close() error {
 	if limiter != nil {
 		limiter.Close()
 	}
+	m.closeMetadataChannels()
 	m.wg.Wait()
 	slog.Info("stopped", "module", "webrtc")
 	return nil

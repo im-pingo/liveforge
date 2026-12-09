@@ -94,10 +94,11 @@ func (r *metadataRegistry) lookup(streamKey string) *metadataTrack {
 	return track
 }
 
-func (r *metadataRegistry) add(streamKey string, events []TimedMetadataEvent, maxEvents int, now time.Time) int {
+func (r *metadataRegistry) add(streamKey string, events []TimedMetadataEvent, maxEvents int, now time.Time) ([]TimedMetadataEvent, int) {
 	track := r.track(streamKey)
 	track.mu.Lock()
 	defer track.mu.Unlock()
+	added := make([]TimedMetadataEvent, 0, len(events))
 	for _, ev := range events {
 		id := ev.ID
 		if id == 0 {
@@ -118,12 +119,20 @@ func (r *metadataRegistry) add(streamKey string, events []TimedMetadataEvent, ma
 			},
 			addedAt: now,
 		})
+		added = append(added, TimedMetadataEvent{
+			TimeMS:      ev.TimeMS,
+			DurationMS:  ev.DurationMS,
+			SchemeIDURI: ev.SchemeIDURI,
+			Value:       ev.Value,
+			ID:          id,
+			Data:        append(json.RawMessage(nil), ev.Data...),
+		})
 	}
 	sort.SliceStable(track.events, func(i, j int) bool {
 		return track.events[i].TimeMS < track.events[j].TimeMS
 	})
 	track.pruneLocked(now, maxEvents)
-	return len(track.events)
+	return added, len(track.events)
 }
 
 // pruneLocked drops expired events and enforces the per-stream count bound.
@@ -310,6 +319,31 @@ func frameDTSRange(frames []*avframe.AVFrame) (int64, int64, bool) {
 	return first, last, ok
 }
 
+// emitMetadataEvent publishes accepted events on the shared bus for in-band
+// consumers such as the WebRTC DataChannel fan-out. Synchronous dispatch is
+// intentional: consumers only enqueue in memory, and per-request ordering is
+// preserved.
+func (m *Module) emitMetadataEvent(streamKey string, events []TimedMetadataEvent) {
+	if m.server == nil || len(events) == 0 {
+		return
+	}
+	payload := make([]core.MetadataEvent, 0, len(events))
+	for _, ev := range events {
+		payload = append(payload, core.MetadataEvent{
+			TimeMS:      ev.TimeMS,
+			DurationMS:  ev.DurationMS,
+			SchemeIDURI: ev.SchemeIDURI,
+			Value:       ev.Value,
+			ID:          ev.ID,
+			Data:        append([]byte(nil), ev.Data...),
+		})
+	}
+	_ = m.server.GetEventBus().EmitSync(core.EventMetadata, &core.EventContext{
+		StreamKey: streamKey,
+		Extra:     map[string]any{core.MetadataEventsExtraKey: payload},
+	})
+}
+
 func (m *Module) metadataConfig() config.HLSMetadataConfig {
 	if m.server == nil {
 		return config.HLSMetadataConfig{}
@@ -371,7 +405,8 @@ func (m *Module) handleMetadataIngest(w http.ResponseWriter, r *http.Request) {
 		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	total := m.metadata.add(streamKey, events, cfg.MaxEvents, time.Now())
+	added, total := m.metadata.add(streamKey, events, cfg.MaxEvents, time.Now())
+	m.emitMetadataEvent(streamKey, added)
 	writeSubtitleJSON(w, http.StatusOK, map[string]any{"accepted": len(events), "total": total})
 }
 

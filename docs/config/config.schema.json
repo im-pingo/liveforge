@@ -551,6 +551,21 @@
               "x-liveforge-reload": "hot_reload"
             }
           }
+        },
+        "metadata_channel": {
+          "$ref": "#/$defs/webrtc_metadata_channel",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "webrtc_metadata_channel": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional timed metadata delivery over a client-created WHEP DataChannel.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       }
     },

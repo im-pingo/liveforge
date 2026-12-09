@@ -34,6 +34,9 @@ const (
 	EventAlarm
 	// EventModeration carries a moderation hit derived from analysis results.
 	EventModeration
+	// EventMetadata carries externally produced timed metadata accepted for
+	// in-band delivery (fMP4 emsg or WebRTC DataChannel).
+	EventMetadata
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

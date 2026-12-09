@@ -41,8 +41,12 @@ func sessionCount(m *Module) int {
 
 func TestModuleHooks(t *testing.T) {
 	m := NewModule()
-	if hooks := m.Hooks(); hooks != nil {
-		t.Errorf("Hooks should be nil, got %v", hooks)
+	hooks := m.Hooks()
+	if len(hooks) != 1 {
+		t.Fatalf("Hooks length = %d, want the metadata hook", len(hooks))
+	}
+	if hooks[0].Event != core.EventMetadata || hooks[0].Mode != core.HookSync {
+		t.Fatalf("unexpected hook: %+v", hooks[0])
 	}
 }
 
