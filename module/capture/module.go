@@ -1,0 +1,265 @@
+package capture
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os/exec"
+	"path"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
+)
+
+const (
+	apiPrefix       = "/api/v1/captures"
+	cleanupInterval = 10 * time.Minute
+)
+
+var errDisabled = errors.New("capture is disabled")
+
+// Module implements the optional on-demand snapshot and clip API. Snapshots
+// are decoded by an external ffmpeg process; clips are remuxed in-process
+// from the stream's encoded frames. LiveForge never runs a model or a video
+// decoder in-process.
+type Module struct {
+	server  *core.Server
+	cfg     atomic.Pointer[config.CaptureConfig]
+	store   *Store
+	command commandFunc
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	clips      chan *clipRequest
+	workers    sync.WaitGroup
+	closing    atomic.Bool
+	activeJobs atomic.Int64
+
+	snapshotSlots chan struct{}
+
+	snapshots atomic.Uint64
+	clipsDone atomic.Uint64
+	failed    atomic.Uint64
+	rejected  atomic.Uint64
+	lastError atomic.Value
+}
+
+// Status is the bounded operator view of the capture module.
+type Status struct {
+	Enabled       bool   `json:"enabled"`
+	OutputDir     string `json:"output_dir,omitempty"`
+	StreamPattern string `json:"stream_pattern"`
+	ActiveJobs    int64  `json:"active_jobs"`
+	Snapshots     uint64 `json:"snapshots"`
+	Clips         uint64 `json:"clips"`
+	Failed        uint64 `json:"failed"`
+	Rejected      uint64 `json:"rejected"`
+	LastError     string `json:"last_error,omitempty"`
+}
+
+// NewModule creates a new capture module.
+func NewModule() *Module {
+	ctx, cancel := context.WithCancel(context.Background())
+	m := &Module{
+		ctx:     ctx,
+		cancel:  cancel,
+		command: exec.CommandContext,
+		clips:   make(chan *clipRequest),
+	}
+	m.lastError.Store("")
+	return m
+}
+
+// Name returns the module name.
+func (m *Module) Name() string { return "capture" }
+
+// Init stores capture policy, binds the artifact directory, and starts the
+// clip workers and status endpoint.
+func (m *Module) Init(s *core.Server) error {
+	m.server = s
+	cfg := s.Config().Capture
+	m.cfg.Store(&cfg)
+	m.snapshotSlots = make(chan struct{}, positive(cfg.MaxConcurrent, 1))
+
+	registerAPI(s, m)
+
+	if !cfg.Enabled {
+		slog.Info("disabled", "module", "capture")
+		return nil
+	}
+	root, err := captureRoot(cfg)
+	if err != nil {
+		return err
+	}
+	store, err := NewStore(root, cfg.MaxArtifacts, cfg.Retention)
+	if err != nil {
+		return err
+	}
+	m.store = store
+	m.clips = make(chan *clipRequest, cfg.QueueSize)
+	for range cfg.MaxConcurrent {
+		m.workers.Add(1)
+		go m.clipWorker()
+	}
+	m.workers.Add(1)
+	go m.cleanupLoop()
+	slog.Info("enabled", "module", "capture", "pattern", cfg.StreamPattern,
+		"output_dir", root, "ffmpeg", cfg.FFmpegPath, "workers", cfg.MaxConcurrent)
+	return nil
+}
+
+// Hooks returns no hooks: capture is strictly on demand.
+func (m *Module) Hooks() []core.HookRegistration { return nil }
+
+// PrepareReload validates candidate policy. Enabled state, the artifact
+// directory, and worker pool bounds are process lifecycle settings and stay
+// at their Init values; every other field applies to new requests.
+func (m *Module) PrepareReload(s *core.Server) (func(), error) {
+	cfg := s.Config().Capture
+	if current := m.cfg.Load(); current != nil {
+		cfg.Enabled = current.Enabled
+		cfg.OutputDir = current.OutputDir
+		cfg.MaxConcurrent = current.MaxConcurrent
+		cfg.QueueSize = current.QueueSize
+		cfg.MaxArtifacts = current.MaxArtifacts
+	}
+	return func() { m.cfg.Store(&cfg) }, nil
+}
+
+// OnReload applies capture policy to new requests.
+func (m *Module) OnReload(s *core.Server) error {
+	commit, err := m.PrepareReload(s)
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// Close stops workers and rejects queued clip requests. A running clip
+// finalizes the frames it already wrote.
+func (m *Module) Close() error {
+	if m.closing.Swap(true) {
+		return nil
+	}
+	m.cancel()
+	if m.clips != nil {
+		for {
+			select {
+			case req := <-m.clips:
+				if req != nil && m.store != nil {
+					m.store.fail(req.artifact.ID, errDisabled)
+				}
+			default:
+				m.workers.Wait()
+				return nil
+			}
+		}
+	}
+	m.workers.Wait()
+	return nil
+}
+
+func (m *Module) clipWorker() {
+	defer m.workers.Done()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case req, ok := <-m.clips:
+			if !ok || req == nil {
+				return
+			}
+			m.activeJobs.Add(1)
+			m.runClip(m.ctx, req)
+			m.activeJobs.Add(-1)
+		}
+	}
+}
+
+func (m *Module) cleanupLoop() {
+	defer m.workers.Done()
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.ctx.Done():
+			return
+		case now := <-ticker.C:
+			if m.store != nil {
+				m.store.cleanup(now.UTC())
+			}
+		}
+	}
+}
+
+func (m *Module) failArtifact(id string, err error) {
+	m.failed.Add(1)
+	m.setLastError(err.Error())
+	if m.store != nil {
+		m.store.fail(id, err)
+	}
+	slog.Warn("capture failed", "module", "capture", "id", id, "error", err)
+}
+
+func (m *Module) setLastError(message string) {
+	if len(message) > 512 {
+		message = message[:512]
+	}
+	m.lastError.Store(message)
+}
+
+func (m *Module) status() Status {
+	cfg := m.cfg.Load()
+	st := Status{ActiveJobs: m.activeJobs.Load()}
+	if cfg != nil {
+		st.Enabled = cfg.Enabled
+		st.OutputDir = cfg.OutputDir
+		st.StreamPattern = cfg.StreamPattern
+	}
+	st.Snapshots = m.snapshots.Load()
+	st.Clips = m.clipsDone.Load()
+	st.Failed = m.failed.Load()
+	st.Rejected = m.rejected.Load()
+	if value, ok := m.lastError.Load().(string); ok {
+		st.LastError = value
+	}
+	return st
+}
+
+func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, m.status())
+}
+
+func captureRoot(cfg config.CaptureConfig) (string, error) {
+	return config.ResolveUserPath(cfg.OutputDir)
+}
+
+// matchPattern applies the same complete-key glob semantics as record,
+// DVR, analyze, and moderation.
+func matchPattern(pattern, key string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	matched, err := path.Match(pattern, key)
+	return err == nil && matched
+}
+
+func positive(value, fallback int) int {
+	if value > 0 {
+		return value
+	}
+	return fallback
+}
+
+var (
+	_ core.Reloadable     = (*Module)(nil)
+	_ core.ReloadPreparer = (*Module)(nil)
+)

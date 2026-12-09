@@ -1,0 +1,425 @@
+package capture
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// ArtifactKind identifies the type of a captured artifact.
+type ArtifactKind string
+
+const (
+	KindSnapshot ArtifactKind = "snapshot"
+	KindClip     ArtifactKind = "clip"
+)
+
+// ArtifactState is the lifecycle state of one capture artifact.
+type ArtifactState string
+
+const (
+	StateRunning ArtifactState = "running"
+	StateReady   ArtifactState = "ready"
+	StateFailed  ArtifactState = "failed"
+)
+
+// Artifact is the management representation of one capture. The file path is
+// deliberately not serialized: callers address artifacts by ID.
+type Artifact struct {
+	ID           string        `json:"id"`
+	Kind         ArtifactKind  `json:"kind"`
+	StreamKey    string        `json:"stream_key"`
+	State        ArtifactState `json:"state"`
+	ContentType  string        `json:"content_type,omitempty"`
+	SizeBytes    int64         `json:"size_bytes"`
+	DurationMS   int64         `json:"duration_ms,omitempty"`
+	Truncated    bool          `json:"truncated,omitempty"`
+	AudioOmitted string        `json:"audio_omitted,omitempty"`
+	CreatedAt    time.Time     `json:"created_at"`
+	CompletedAt  *time.Time    `json:"completed_at,omitempty"`
+	Error        string        `json:"error,omitempty"`
+
+	path string
+}
+
+// Store owns captured artifacts on the local filesystem. Metadata is kept in
+// memory; artifacts that outlive a process restart are reaped by retention.
+type Store struct {
+	root         string
+	maxArtifacts int
+	retention    time.Duration
+
+	mu    sync.Mutex
+	items map[string]*Artifact
+	order []string
+}
+
+const (
+	artifactIDPrefix = "cap_"
+	artifactIDBytes  = 8
+)
+
+// NewStore creates the capture root if needed and removes artifacts older than
+// the retention window.
+func NewStore(root string, maxArtifacts int, retention time.Duration) (*Store, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, errors.New("capture output directory is empty")
+	}
+	if maxArtifacts <= 0 {
+		return nil, errors.New("capture max artifacts must be positive")
+	}
+	if retention <= 0 {
+		return nil, errors.New("capture retention must be positive")
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, fmt.Errorf("create capture directory: %w", err)
+	}
+	s := &Store{
+		root:         root,
+		maxArtifacts: maxArtifacts,
+		retention:    retention,
+		items:        make(map[string]*Artifact),
+	}
+	s.removeStaleFiles(time.Now(), true)
+	return s, nil
+}
+
+// Root returns the local artifact directory.
+func (s *Store) Root() string { return s.root }
+
+// create reserves a new artifact ID and metadata record.
+func (s *Store) create(kind ArtifactKind, streamKey string) (*Artifact, error) {
+	id, err := newArtifactID()
+	if err != nil {
+		return nil, err
+	}
+	artifact := &Artifact{
+		ID:        id,
+		Kind:      kind,
+		StreamKey: streamKey,
+		State:     StateRunning,
+		CreatedAt: time.Now().UTC(),
+	}
+	artifact.path = s.finalPath(id, kind)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.evictLocked(); err != nil {
+		return nil, err
+	}
+	s.items[id] = artifact
+	s.order = append(s.order, id)
+	return cloneArtifact(artifact), nil
+}
+
+func (s *Store) finalPath(id string, kind ArtifactKind) string {
+	ext := ".bin"
+	switch kind {
+	case KindSnapshot:
+		ext = ".jpg"
+	case KindClip:
+		ext = ".mp4"
+	}
+	return filepath.Join(s.root, id+ext)
+}
+
+func (s *Store) tempPath(id string) string {
+	return filepath.Join(s.root, id+".part")
+}
+
+// get returns a copy of one artifact record.
+func (s *Store) get(id string) (Artifact, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	artifact, ok := s.items[id]
+	if !ok {
+		return Artifact{}, false
+	}
+	return *cloneArtifact(artifact), true
+}
+
+// list returns newest-first artifacts, up to limit.
+func (s *Store) list(limit int) []Artifact {
+	if limit <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Artifact, 0, min(limit, len(s.order)))
+	for i := len(s.order) - 1; i >= 0 && len(out) < limit; i-- {
+		if artifact, ok := s.items[s.order[i]]; ok {
+			out = append(out, *cloneArtifact(artifact))
+		}
+	}
+	return out
+}
+
+// writeFile atomically publishes a complete artifact body.
+func (s *Store) writeFile(artifact *Artifact, data []byte, contentType string) error {
+	if artifact == nil {
+		return errors.New("nil artifact")
+	}
+	if int64(len(data)) == 0 {
+		return errors.New("empty artifact")
+	}
+	temp := s.tempPath(artifact.ID)
+	if err := os.WriteFile(temp, data, 0o600); err != nil {
+		return fmt.Errorf("write capture: %w", err)
+	}
+	if err := os.Rename(temp, artifact.path); err != nil { // #nosec G703 -- artifact.path and temp are built from generated cap_ IDs under the configured capture root.
+		_ = os.Remove(temp)
+		return fmt.Errorf("publish capture: %w", err)
+	}
+	s.complete(artifact.ID, int64(len(data)), 0, contentType, false)
+	return nil
+}
+
+// commitFile publishes a temporary file written by a clip worker.
+func (s *Store) commitFile(id string, size int64, duration time.Duration, truncated bool) error {
+	s.mu.Lock()
+	artifact, ok := s.items[id]
+	if !ok {
+		s.mu.Unlock()
+		return errors.New("capture artifact was removed")
+	}
+	final := artifact.path
+	s.mu.Unlock()
+
+	if err := os.Rename(s.tempPath(id), final); err != nil {
+		return fmt.Errorf("publish capture: %w", err)
+	}
+	s.complete(id, size, duration, "video/mp4", truncated)
+	return nil
+}
+
+// complete records a successful artifact publication.
+func (s *Store) complete(id string, size int64, duration time.Duration, contentType string, truncated bool) {
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	artifact, ok := s.items[id]
+	if !ok {
+		return
+	}
+	artifact.State = StateReady
+	artifact.SizeBytes = size
+	artifact.ContentType = contentType
+	artifact.Truncated = truncated
+	if duration > 0 {
+		artifact.DurationMS = duration.Milliseconds()
+	}
+	artifact.CompletedAt = &now
+}
+
+// fail records a failed capture and removes any partial file.
+func (s *Store) fail(id string, err error) {
+	_ = os.Remove(s.tempPath(id))
+	now := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	artifact, ok := s.items[id]
+	if !ok {
+		return
+	}
+	artifact.State = StateFailed
+	artifact.Error = boundedError(err)
+	artifact.CompletedAt = &now
+}
+
+// setAudioOmitted records why a clip carries no audio track.
+func (s *Store) setAudioOmitted(id, reason string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if artifact, ok := s.items[id]; ok {
+		artifact.AudioOmitted = reason
+	}
+}
+
+// removeArtifact deletes one artifact and its file.
+func (s *Store) remove(id string) error {
+	s.mu.Lock()
+	artifact, ok := s.items[id]
+	if !ok {
+		s.mu.Unlock()
+		return os.ErrNotExist
+	}
+	if artifact.State == StateRunning {
+		s.mu.Unlock()
+		return errors.New("capture is still running")
+	}
+	delete(s.items, id)
+	s.order = removeID(s.order, id)
+	path := artifact.path
+	partial := s.tempPath(id)
+	s.mu.Unlock()
+
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	_ = os.Remove(partial)
+	return nil
+}
+
+// open returns the artifact file for HTTP delivery.
+func (s *Store) open(id string) (*os.File, Artifact, bool) {
+	s.mu.Lock()
+	artifact, ok := s.items[id]
+	if !ok || artifact.State != StateReady {
+		s.mu.Unlock()
+		return nil, Artifact{}, false
+	}
+	snapshot := *cloneArtifact(artifact)
+	path := artifact.path
+	s.mu.Unlock()
+
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, Artifact{}, false
+	}
+	return file, snapshot, true
+}
+
+// cleanup removes completed artifacts past the retention window.
+func (s *Store) cleanup(now time.Time) {
+	type expired struct {
+		id   string
+		path string
+	}
+	var remove []expired
+
+	s.mu.Lock()
+	for id, artifact := range s.items {
+		if artifact.State == StateRunning {
+			continue
+		}
+		reference := artifact.CreatedAt
+		if artifact.CompletedAt != nil {
+			reference = *artifact.CompletedAt
+		}
+		if now.Sub(reference) < s.retention {
+			continue
+		}
+		remove = append(remove, expired{id: id, path: artifact.path})
+		delete(s.items, id)
+		s.order = removeID(s.order, id)
+	}
+	s.mu.Unlock()
+
+	for _, item := range remove {
+		_ = os.Remove(item.path)
+		_ = os.Remove(s.tempPath(item.id))
+	}
+	s.removeStaleFiles(now, false)
+}
+
+// removeStaleFiles reaps files left by a previous process. Only names that
+// match this store's generated IDs are touched. Partial files are removed only
+// at startup, when no capture job can still own one.
+func (s *Store) removeStaleFiles(now time.Time, includePartial bool) {
+	entries, err := os.ReadDir(s.root)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		partial := strings.HasSuffix(name, ".part")
+		if partial && !includePartial {
+			continue
+		}
+		id := strings.TrimSuffix(strings.TrimSuffix(name, ".part"), filepath.Ext(name))
+		if !validArtifactID(id) {
+			continue
+		}
+		info, statErr := entry.Info()
+		if statErr != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) >= s.retention {
+			_ = os.Remove(filepath.Join(s.root, name))
+		}
+	}
+}
+
+// evictLocked removes the oldest completed artifact when the record count is
+// over the configured bound. Running artifacts are never evicted.
+func (s *Store) evictLocked() error {
+	for len(s.order) >= s.maxArtifacts {
+		victim := ""
+		for _, id := range s.order {
+			if artifact, ok := s.items[id]; ok && artifact.State != StateRunning {
+				victim = id
+				break
+			}
+		}
+		if victim == "" {
+			return nil
+		}
+		artifact := s.items[victim]
+		delete(s.items, victim)
+		s.order = removeID(s.order, victim)
+		if err := os.Remove(artifact.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("evict capture: %w", err)
+		}
+		_ = os.Remove(s.tempPath(victim))
+	}
+	return nil
+}
+
+func removeID(ids []string, target string) []string {
+	for i, id := range ids {
+		if id == target {
+			return append(ids[:i], ids[i+1:]...)
+		}
+	}
+	return ids
+}
+
+func cloneArtifact(artifact *Artifact) *Artifact {
+	copied := *artifact
+	return &copied
+}
+
+func newArtifactID() (string, error) {
+	var raw [artifactIDBytes]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate capture id: %w", err)
+	}
+	return artifactIDPrefix + hex.EncodeToString(raw[:]), nil
+}
+
+// validArtifactID constrains every path element derived from an ID.
+func validArtifactID(id string) bool {
+	if !strings.HasPrefix(id, artifactIDPrefix) {
+		return false
+	}
+	rest := id[len(artifactIDPrefix):]
+	if len(rest) != artifactIDBytes*2 {
+		return false
+	}
+	for _, char := range rest {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func boundedError(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := err.Error()
+	if len(message) > 512 {
+		message = message[:512]
+	}
+	return message
+}

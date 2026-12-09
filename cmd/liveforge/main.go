@@ -16,6 +16,7 @@ import (
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
+	capturemod "github.com/im-pingo/liveforge/module/capture"
 	"github.com/im-pingo/liveforge/module/cluster"
 	dvrmod "github.com/im-pingo/liveforge/module/dvr"
 	gb28181mod "github.com/im-pingo/liveforge/module/gb28181"
@@ -185,6 +186,10 @@ func main() {
 			log.Fatal("voiceai requires the sip gateway to be enabled")
 		}
 		s.RegisterModule(voiceaimod.NewModule(sipgwModule))
+	}
+
+	if cfg.Capture.Enabled {
+		s.RegisterModule(capturemod.NewModule())
 	}
 
 	if cfg.API.Enabled {

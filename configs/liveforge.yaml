@@ -237,6 +237,25 @@ record:
         max_size: 512MB
     on_file_complete:
         url: ""
+capture:
+    # On-demand snapshot and short-clip API. Snapshots decode one keyframe
+    # with an external ffmpeg process; clips remux encoded frames into
+    # fragmented MP4 in-process. Requires no build tag.
+    enabled: false
+    stream_pattern: "*"
+    # Bare names are resolved through PATH. Snapshots return 503 when ffmpeg
+    # cannot be started; clips do not need it.
+    ffmpeg_path: ffmpeg
+    output_dir: ./captures
+    snapshot_timeout: 10s
+    clip_timeout: 2m
+    default_clip_duration: 10s
+    max_clip_duration: 60s
+    max_concurrent: 2
+    queue_size: 4
+    max_artifacts: 256
+    retention: 24h
+    max_artifact_bytes: 268435456
 analyze:
     # Out-of-process media analysis. LiveForge taps encoded frames and posts
     # bounded jobs to the configured HTTP backend; it never decodes media or

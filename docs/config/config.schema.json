@@ -66,6 +66,9 @@
     "record": {
       "$ref": "#/$defs/record"
     },
+    "capture": {
+      "$ref": "#/$defs/capture"
+    },
     "analyze": {
       "$ref": "#/$defs/analyze"
     },
@@ -1341,6 +1344,85 @@
               "type": "string"
             }
           }
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "On-demand snapshot and short-clip API. Snapshots decode one keyframe with an external ffmpeg process; clips remux encoded frames into fMP4 in-process.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key before a capture is admitted.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "description": "ffmpeg executable used for JPEG snapshots. A bare name is resolved through PATH; snapshots fail with 503 when it cannot be started.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "output_dir": {
+          "type": "string",
+          "description": "Directory holding capture artifacts. A leading ~/ is expanded to the process user's home directory. Changing the directory requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "snapshot_timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum time to wait for a keyframe and one JPEG decode.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "clip_timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Wall-clock ceiling for one clip job, including waiting for the live feed.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "default_clip_duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Clip duration used when the request omits duration_seconds.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_clip_duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Largest clip duration a request may ask for.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_concurrent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "description": "Concurrent snapshot processes and clip workers. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1024,
+          "description": "Queued clip jobs admitted before new requests return 429. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_artifacts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "Retained artifact metadata records; the oldest completed artifact is evicted first. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum age of a completed artifact before cleanup removes it. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_artifact_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1073741824,
+          "description": "Largest artifact body in bytes; oversized snapshot output is rejected and oversized clips stop early and set truncated.",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     },
