@@ -13,6 +13,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	alarmenrichmod "github.com/im-pingo/liveforge/module/alarmenrich"
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
@@ -195,6 +196,13 @@ func main() {
 
 	if cfg.Capture.Enabled {
 		s.RegisterModule(capturemod.NewModule())
+	}
+
+	if cfg.AlarmEnrich.Enabled {
+		if !cfg.GB28181.Enabled || !cfg.Capture.Enabled {
+			log.Fatal("alarm_enrich requires gb28181 and capture to be enabled")
+		}
+		s.RegisterModule(alarmenrichmod.NewModule())
 	}
 
 	if cfg.API.Enabled {

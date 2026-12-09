@@ -37,6 +37,9 @@ const (
 	// EventMetadata carries externally produced timed metadata accepted for
 	// in-band delivery (fMP4 emsg or WebRTC DataChannel).
 	EventMetadata
+	// EventAlarmEnriched carries a GB28181 alarm enriched with capture
+	// artifacts and recent analysis context.
+	EventAlarmEnriched
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

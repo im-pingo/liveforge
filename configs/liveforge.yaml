@@ -372,6 +372,20 @@ transcript:
     max_segments_per_request: 32
     retention: 1h
     max_streams: 512
+alarm_enrich:
+    # Correlates GB28181 alarms with a live device stream, captures a JPEG
+    # snapshot (and optionally a clip) through the capture module, attaches
+    # recent analysis events, and emits on_alarm_enriched. Requires gb28181
+    # and capture to be enabled.
+    enabled: false
+    stream_pattern: "*"
+    snapshot: true
+    clip: false
+    clip_duration: 10s
+    timeout: 30s
+    workers: 2
+    queue_size: 8
+    max_recent_events: 5
 voiceai:
     # Duplex voice bridge for inbound SIP calls. Call audio is decoded from
     # G.711 to PCM16 and streamed to an external WebSocket backend; returned

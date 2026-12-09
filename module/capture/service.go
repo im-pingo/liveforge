@@ -1,0 +1,114 @@
+package capture
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/im-pingo/liveforge/core"
+)
+
+// Snapshot captures one JPEG for streamKey and waits for the artifact to
+// complete. It implements core.CaptureService for in-process consumers.
+func (m *Module) Snapshot(ctx context.Context, streamKey string) (core.CaptureArtifact, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || m.store == nil {
+		return core.CaptureArtifact{}, errDisabled
+	}
+	stream, ok := m.server.StreamHub().Find(streamKey)
+	if !ok || stream.State() == core.StreamStateDestroying {
+		return core.CaptureArtifact{}, fmt.Errorf("stream %q not found", streamKey)
+	}
+	wait := 2 * time.Second
+	if cfg.SnapshotTimeout < wait {
+		wait = cfg.SnapshotTimeout / 2
+	}
+	slotCtx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	select {
+	case m.snapshotSlots <- struct{}{}:
+		defer func() { <-m.snapshotSlots }()
+	case <-slotCtx.Done():
+		m.rejected.Add(1)
+		return core.CaptureArtifact{}, errors.New("capture capacity is exhausted")
+	}
+
+	artifact, err := m.store.create(KindSnapshot, streamKey)
+	if err != nil {
+		return core.CaptureArtifact{}, err
+	}
+	if err := m.captureSnapshot(ctx, stream, artifact); err != nil {
+		m.failArtifact(artifact.ID, err)
+		failed, _ := m.store.get(artifact.ID)
+		return captureArtifact(failed), err
+	}
+	m.snapshots.Add(1)
+	ready, _ := m.store.get(artifact.ID)
+	return captureArtifact(ready), nil
+}
+
+// Clip remuxes a bounded clip for streamKey and waits for the worker to finish
+// or the context to expire. It implements core.CaptureService.
+func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Duration) (core.CaptureArtifact, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || m.store == nil || m.clips == nil {
+		return core.CaptureArtifact{}, errDisabled
+	}
+	stream, ok := m.server.StreamHub().Find(streamKey)
+	if !ok || stream.State() == core.StreamStateDestroying {
+		return core.CaptureArtifact{}, fmt.Errorf("stream %q not found", streamKey)
+	}
+	if duration <= 0 {
+		duration = cfg.DefaultClipDuration
+	}
+	if duration > cfg.MaxClipDuration {
+		return core.CaptureArtifact{}, fmt.Errorf("clip duration must not exceed %s", cfg.MaxClipDuration)
+	}
+	artifact, err := m.store.create(KindClip, streamKey)
+	if err != nil {
+		return core.CaptureArtifact{}, err
+	}
+	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
+	select {
+	case m.clips <- request:
+	default:
+		m.rejected.Add(1)
+		m.store.fail(artifact.ID, errors.New("capture queue is full"))
+		failed, _ := m.store.get(artifact.ID)
+		return captureArtifact(failed), errors.New("capture queue is full")
+	}
+
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		current, _ := m.store.get(artifact.ID)
+		switch current.State {
+		case StateReady:
+			return captureArtifact(current), nil
+		case StateFailed:
+			if current.Error != "" {
+				return captureArtifact(current), errors.New(current.Error)
+			}
+			return captureArtifact(current), errors.New("capture failed")
+		}
+		select {
+		case <-ctx.Done():
+			return captureArtifact(current), ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func captureArtifact(artifact Artifact) core.CaptureArtifact {
+	return core.CaptureArtifact{
+		ID:          artifact.ID,
+		Kind:        string(artifact.Kind),
+		State:       string(artifact.State),
+		ContentType: artifact.ContentType,
+		SizeBytes:   artifact.SizeBytes,
+		DurationMS:  artifact.DurationMS,
+		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
+		Error:       artifact.Error,
+	}
+}

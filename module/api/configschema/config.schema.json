@@ -96,6 +96,9 @@
     "transcript": {
       "$ref": "#/$defs/transcript"
     },
+    "alarm_enrich": {
+      "$ref": "#/$defs/alarm_enrich"
+    },
     "voiceai": {
       "$ref": "#/$defs/voiceai"
     }
@@ -2228,6 +2231,60 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 65536,
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "alarm_enrich": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "GB28181 alarm enrichment: correlate an alarm with a live device stream, capture a snapshot or clip, attach recent analysis events, and emit on_alarm_enriched.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the resolved stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "snapshot": {
+          "type": "boolean",
+          "description": "Capture a JPEG snapshot for the resolved stream.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "clip": {
+          "type": "boolean",
+          "description": "Capture a bounded clip after the snapshot.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "clip_duration": {
+          "$ref": "#/$defs/duration",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Bound for one enrichment job, including captures.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "x-liveforge-reload": "restart_required"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64,
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_recent_events": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32,
+          "description": "Recent analysis events attached to each enriched alarm.",
           "x-liveforge-reload": "hot_reload"
         }
       }

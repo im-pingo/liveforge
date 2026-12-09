@@ -326,6 +326,15 @@ func defaults() *Config {
 			Retention:             time.Hour,
 			MaxStreams:            512,
 		},
+		AlarmEnrich: AlarmEnrichConfig{
+			StreamPattern:   "*",
+			Snapshot:        true,
+			ClipDuration:    10 * time.Second,
+			Timeout:         30 * time.Second,
+			Workers:         2,
+			QueueSize:       8,
+			MaxRecentEvents: 5,
+		},
 		VoiceAI: VoiceAIConfig{
 			StreamPattern:   "*",
 			QueueSize:       32,
