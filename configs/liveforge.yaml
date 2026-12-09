@@ -407,6 +407,15 @@ voiceai:
     outbound:
         enabled: false
         stream_prefix: "sip/voiceai"
+    # Energy-based speech detection. speech_start/speech_end are sent to the
+    # backend; barge_in clears queued playback when the caller talks over the
+    # bot. threshold_db is dBFS (-90..0).
+    vad:
+        enabled: false
+        threshold_db: -35
+        min_speech_ms: 200
+        hangover_ms: 300
+        barge_in: true
 dvr:
     enabled: false
     listen: ":8070"

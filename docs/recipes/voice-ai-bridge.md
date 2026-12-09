@@ -21,6 +21,12 @@ voiceai:
   outbound:
     enabled: true
     stream_prefix: "sip/voiceai"
+  vad:
+    enabled: true
+    threshold_db: -35
+    min_speech_ms: 200
+    hangover_ms: 300
+    barge_in: true
 ```
 
 | Field | Default | Reload | Meaning |
@@ -35,6 +41,11 @@ voiceai:
 | `reconnect_max_delay` | `30s` | hot | Upper bound for reconnect backoff, 1s–10m. Initial retry is 1s. |
 | `outbound.enabled` | `false` | hot | Allows `POST /api/v1/voiceai/calls`. |
 | `outbound.stream_prefix` | `sip/voiceai` | hot | Prefix for stream keys generated when a dial request omits one. |
+| `vad.enabled` | `false` | hot | Energy-based speech detection on call audio. |
+| `vad.threshold_db` | `-35` | hot | Speech threshold in dBFS (−90 to 0). |
+| `vad.min_speech_ms` | `200` | hot | Speech required before `speech_start`, 20–2000 ms. |
+| `vad.hangover_ms` | `300` | hot | Silence required before `speech_end`, 0–5000 ms. |
+| `vad.barge_in` | `true` | hot | Clear queued playback when the caller starts speaking. |
 
 Per-call `headers` credentials should come from the environment; the status endpoint always redacts userinfo, query strings, and fragments.
 
@@ -54,7 +65,8 @@ After that:
 
 - **LiveForge → backend**: binary PCM of the remote party's audio, as it is published into the call's stream.
 - **Backend → LiveForge**: binary PCM to play to the remote party. LiveForge encodes it with the call's negotiated codec and sends one 20 ms RTP frame per tick from a bounded playback queue (about two seconds).
-- **Backend → LiveForge (text)**: `{"type":"clear"}` discards queued playback audio for barge-in; `{"type":"stop"}` ends the bridge for this call.
+- **Backend → LiveForge (text)**: `{"type":"clear"}` discards queued playback audio for barge-in; `{"type":"dtmf","digit":"5","duration_ms":160}` sends an in-dialog SIP INFO DTMF relay; `{"type":"stop"}` ends the bridge for this call.
+- **LiveForge → backend (text)**: `{"type":"dtmf","digit":"5","duration_ms":160}` forwards a DTMF digit received in an in-dialog SIP INFO; with `vad.enabled`, `{"type":"speech_start","barge_in":true}` and `{"type":"speech_end"}` report speech edges.
 
 When the bridge ends (call hangup or `stop`), LiveForge sends `{"type":"stop"}` and closes with a normal status. A transient disconnect closes the socket without `stop` so the backend can resume.
 
@@ -72,6 +84,12 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 `DELETE /api/v1/voiceai/calls/{call_id}` (`voiceai:call`, audited) stops the bridge and hangs up the SIP dialog. The SIP gateway's own `DELETE /api/v1/sipgateway/calls/{call_id}` remains available for calls that are not bridged.
 
+## DTMF
+
+Inbound DTMF is accepted from in-dialog SIP INFO with `application/dtmf-relay` bodies (`Signal=5`, optional `Duration`), or a bare `application/dtmf` body. Digits `0-9`, `*`, `#`, and `A-D` are forwarded to the backend and also emitted as the `on_dtmf` notify event (`call_id`, `digit`, `duration_ms`).
+
+Outbound DTMF uses the backend `dtmf` control message; LiveForge sends a SIP INFO to the dialog's remote target with the call's negotiated dialog headers. Both directions use `SIP INFO`; RFC 4733 RTP telephone-events are not depacketized.
+
 ## Behavior
 
 - An inbound bridge is started from the stream's publish event and stops with the publish-stop event. A replacement publisher never inherits the old bridge.
@@ -81,7 +99,7 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Endpoint
 
-`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `dropped`, and a bounded `last_error`.
+`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `speech_starts`, `barge_ins`, `dtmf_received`, `dtmf_sent`, `dropped`, and a bounded `last_error`.
 
 ## Limits
 
@@ -89,3 +107,5 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 - Outbound interactive calls are offered only when PCMA or PCMU is configured in `sip.gateway.codecs`.
 - The playback queue holds about two seconds; excess backend audio is dropped.
 - The bridge never records calls and never opens media files.
+- DTMF is SIP INFO only; RTP telephone-event (RFC 4733) packets are ignored.
+- VAD uses a fixed 20 ms frame clock; the call rate is 8 kHz.

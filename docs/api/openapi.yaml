@@ -679,6 +679,10 @@ paths:
                   playback_frames: {type: integer}
                   clears: {type: integer}
                   reconnects: {type: integer}
+                  speech_starts: {type: integer}
+                  barge_ins: {type: integer}
+                  dtmf_received: {type: integer}
+                  dtmf_sent: {type: integer}
                   dropped: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}

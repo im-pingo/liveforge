@@ -106,6 +106,7 @@ type service struct {
 	inviteHandlers    []InviteHandler
 	byeHandlers       []ByeHandler
 	messageHandlers   []MessageHandler
+	infoHandlers      []InfoHandler
 	subscribeHandlers []SubscribeHandler
 	notifyHandlers    []NotifyHandler
 
@@ -166,6 +167,9 @@ func (s *service) init(cfg config.SIPConfig) error {
 	})
 	srv.OnMessage(func(req *sip.Request, tx sip.ServerTransaction) {
 		s.dispatchMessage(req, tx)
+	})
+	srv.OnInfo(func(req *sip.Request, tx sip.ServerTransaction) {
+		s.dispatchInfo(req, tx)
 	})
 	srv.OnSubscribe(func(req *sip.Request, tx sip.ServerTransaction) {
 		s.dispatchSubscribe(req, tx)
@@ -240,6 +244,12 @@ func (s *service) OnMessage(handler MessageHandler) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.messageHandlers = append(s.messageHandlers, handler)
+}
+
+func (s *service) OnInfo(handler InfoHandler) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.infoHandlers = append(s.infoHandlers, handler)
 }
 
 func (s *service) OnSubscribe(handler SubscribeHandler) {
@@ -383,6 +393,22 @@ func (s *service) dispatchBye(req *sip.Request, tx sip.ServerTransaction) {
 	if len(handlers) == 0 {
 		resp := sip.NewResponseFromRequest(req, 200, "OK", nil)
 		tx.Respond(resp)
+		return
+	}
+	for _, h := range handlers {
+		h(req, tx)
+	}
+}
+
+func (s *service) dispatchInfo(req *sip.Request, tx sip.ServerTransaction) {
+	s.mu.RLock()
+	handlers := make([]InfoHandler, len(s.infoHandlers))
+	copy(handlers, s.infoHandlers)
+	s.mu.RUnlock()
+
+	if len(handlers) == 0 {
+		resp := sip.NewResponseFromRequest(req, 405, "Method Not Allowed", nil)
+		_ = tx.Respond(resp)
 		return
 	}
 	for _, h := range handlers {

@@ -372,6 +372,17 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	if len(cfg.Outbound.StreamPrefix) > 128 {
 		return fmt.Errorf("voiceai.outbound.stream_prefix must not exceed 128 characters")
 	}
+	if cfg.VAD.Enabled {
+		if cfg.VAD.ThresholdDB > 0 || cfg.VAD.ThresholdDB < -90 {
+			return fmt.Errorf("voiceai.vad.threshold_db must be between -90 and 0")
+		}
+		if cfg.VAD.MinSpeechMS < 20 || cfg.VAD.MinSpeechMS > 2000 {
+			return fmt.Errorf("voiceai.vad.min_speech_ms must be between 20 and 2000")
+		}
+		if cfg.VAD.HangoverMS < 0 || cfg.VAD.HangoverMS > 5000 {
+			return fmt.Errorf("voiceai.vad.hangover_ms must be between 0 and 5000")
+		}
+	}
 	for name, value := range cfg.Headers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
 			return fmt.Errorf("voiceai.headers contains an invalid header name")

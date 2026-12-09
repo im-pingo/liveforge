@@ -3,6 +3,7 @@ package sipgateway
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/im-pingo/liveforge/core"
 	sipmod "github.com/im-pingo/liveforge/module/sip"
@@ -107,6 +108,14 @@ func (m *Module) DialInteractive(ctx context.Context, targetURI, streamKey strin
 		return "", ErrGatewayDisabled
 	}
 	return m.gw.DialInteractive(ctx, targetURI, streamKey)
+}
+
+// SendDTMF sends one in-dialog INFO DTMF relay to a call's remote party.
+func (m *Module) SendDTMF(ctx context.Context, callID, digit string, duration time.Duration) error {
+	if m.gw == nil {
+		return ErrGatewayDisabled
+	}
+	return m.gw.SendDTMF(ctx, callID, digit, duration)
 }
 
 // Hangup terminates an active SIP call.

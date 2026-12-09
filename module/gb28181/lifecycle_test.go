@@ -160,6 +160,7 @@ func (failingInviteService) OnRegister(sipmod.RegisterHandler)   {}
 func (failingInviteService) OnInvite(sipmod.InviteHandler)       {}
 func (failingInviteService) OnBye(sipmod.ByeHandler)             {}
 func (failingInviteService) OnMessage(sipmod.MessageHandler)     {}
+func (failingInviteService) OnInfo(sipmod.InfoHandler)           {}
 func (failingInviteService) OnSubscribe(sipmod.SubscribeHandler) {}
 func (failingInviteService) OnNotify(sipmod.NotifyHandler)       {}
 func (failingInviteService) SendRequest(context.Context, *sip.Request) (*sip.Response, error) {

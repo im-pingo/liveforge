@@ -345,6 +345,12 @@ func defaults() *Config {
 			Outbound: VoiceAIOutboundConfig{
 				StreamPrefix: "sip/voiceai",
 			},
+			VAD: VoiceAIVADConfig{
+				ThresholdDB: -35,
+				MinSpeechMS: 200,
+				HangoverMS:  300,
+				BargeIn:     true,
+			},
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",

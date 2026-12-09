@@ -82,6 +82,21 @@ func (t *InviteTransaction) finish() {
 	})
 }
 
+// BuildInDialogRequest constructs an in-dialog request (INFO, REFER) for a
+// dialog established by invite and its final response. recipient is the remote
+// target: the request URI for a client dialog, or the contact URI for a server
+// dialog. CSeq increments for every new in-dialog request.
+func BuildInDialogRequest(invite *sip.Request, resp *sip.Response, method sip.RequestMethod, recipient sip.Uri, seqNo uint32, body []byte, contentType string) *sip.Request {
+	req := sip.NewRequest(method, recipient)
+	req.SipVersion = invite.SipVersion
+	copyDialogHeadersWithCSeq(req, invite, resp, method, seqNo)
+	if len(body) > 0 {
+		req.SetBody(body)
+		req.AppendHeader(sip.NewHeader("Content-Type", contentType))
+	}
+	return req
+}
+
 // buildACK creates an ACK request for a 2xx response.
 func buildACK(invite *sip.Request, resp *sip.Response) *sip.Request {
 	ack := sip.NewRequest(sip.ACK, invite.Recipient)
@@ -102,6 +117,17 @@ func buildBYE(invite *sip.Request, resp *sip.Response) *sip.Request {
 
 // copyDialogHeaders copies From, To, Call-ID and CSeq into a new in-dialog request.
 func copyDialogHeaders(dst, invite *sip.Request, resp *sip.Response, method sip.RequestMethod) {
+	seqNo := uint32(1)
+	if cseq := invite.CSeq(); cseq != nil {
+		seqNo = cseq.SeqNo
+		if method != sip.ACK {
+			seqNo++
+		}
+	}
+	copyDialogHeadersWithCSeq(dst, invite, resp, method, seqNo)
+}
+
+func copyDialogHeadersWithCSeq(dst, invite *sip.Request, resp *sip.Response, method sip.RequestMethod, seqNo uint32) {
 	// From (same as INVITE)
 	if from := invite.From(); from != nil {
 		dst.AppendHeader(sip.HeaderClone(from))
@@ -113,15 +139,6 @@ func copyDialogHeaders(dst, invite *sip.Request, resp *sip.Response, method sip.
 	// Call-ID
 	if callID := invite.CallID(); callID != nil {
 		dst.AppendHeader(sip.HeaderClone(callID))
-	}
-	// CSeq
-	cseq := invite.CSeq()
-	seqNo := uint32(1)
-	if cseq != nil {
-		seqNo = cseq.SeqNo
-		if method == sip.BYE {
-			seqNo++
-		}
 	}
 	dst.AppendHeader(&sip.CSeqHeader{
 		SeqNo:      seqNo,

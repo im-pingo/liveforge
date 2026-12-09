@@ -50,14 +50,18 @@ type Module struct {
 	closing bool
 	wg      sync.WaitGroup
 
-	active     atomic.Int64
-	framesSent atomic.Uint64
-	bytesSent  atomic.Uint64
-	playback   atomic.Uint64
-	clears     atomic.Uint64
-	reconnects atomic.Uint64
-	dropped    atomic.Uint64
-	lastError  atomic.Value
+	active       atomic.Int64
+	framesSent   atomic.Uint64
+	bytesSent    atomic.Uint64
+	playback     atomic.Uint64
+	clears       atomic.Uint64
+	reconnects   atomic.Uint64
+	speechStarts atomic.Uint64
+	bargeIns     atomic.Uint64
+	dtmfSent     atomic.Uint64
+	dtmfReceived atomic.Uint64
+	dropped      atomic.Uint64
+	lastError    atomic.Value
 }
 
 // Status is the bounded operator view of the voice bridge.
@@ -73,6 +77,10 @@ type Status struct {
 	PlaybackFrames       uint64 `json:"playback_frames"`
 	Clears               uint64 `json:"clears"`
 	Reconnects           uint64 `json:"reconnects"`
+	SpeechStarts         uint64 `json:"speech_starts"`
+	BargeIns             uint64 `json:"barge_ins"`
+	DTMFReceived         uint64 `json:"dtmf_received"`
+	DTMFSent             uint64 `json:"dtmf_sent"`
 	Dropped              uint64 `json:"dropped"`
 	LastError            string `json:"last_error,omitempty"`
 }
@@ -135,6 +143,13 @@ func (m *Module) Hooks() []core.HookRegistration {
 			Priority: 55,
 			Consumer: hookConsumer,
 			Handler:  m.onPublishStop,
+		},
+		{
+			Event:    core.EventCallDTMF,
+			Mode:     core.HookAsync,
+			Priority: 55,
+			Consumer: hookConsumer + "-dtmf",
+			Handler:  m.onDTMF,
 		},
 	}
 }
@@ -202,6 +217,38 @@ func (m *Module) onPublishStop(ctx *core.EventContext) error {
 	if b != nil {
 		b.wait()
 	}
+	return nil
+}
+
+// onDTMF forwards a SIP key press to the matching backend session.
+func (m *Module) onDTMF(ctx *core.EventContext) error {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || ctx.Extra == nil {
+		return nil
+	}
+	callID, _ := ctx.Extra["call_id"].(string)
+	digit, _ := ctx.Extra["digit"].(string)
+	durationMS, _ := ctx.Extra["duration_ms"].(int)
+	if digit == "" {
+		return nil
+	}
+	m.mu.Lock()
+	var target *bridge
+	for _, candidate := range m.bridges {
+		if callID != "" && candidate.callID == callID {
+			target = candidate
+			break
+		}
+		if target == nil && candidate.key == ctx.StreamKey {
+			target = candidate
+		}
+	}
+	m.mu.Unlock()
+	if target == nil {
+		return nil
+	}
+	target.sendControl(map[string]any{"type": "dtmf", "digit": digit, "duration_ms": durationMS})
+	m.dtmfReceived.Add(1)
 	return nil
 }
 
@@ -361,6 +408,10 @@ func (m *Module) status() Status {
 	st.PlaybackFrames = m.playback.Load()
 	st.Clears = m.clears.Load()
 	st.Reconnects = m.reconnects.Load()
+	st.SpeechStarts = m.speechStarts.Load()
+	st.BargeIns = m.bargeIns.Load()
+	st.DTMFReceived = m.dtmfReceived.Load()
+	st.DTMFSent = m.dtmfSent.Load()
 	st.Dropped = m.dropped.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value

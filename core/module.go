@@ -37,6 +37,8 @@ const (
 	// EventMetadata carries externally produced timed metadata accepted for
 	// in-band delivery (fMP4 emsg or WebRTC DataChannel).
 	EventMetadata
+	// EventCallDTMF carries an in-dialog DTMF digit from a SIP call.
+	EventCallDTMF
 	// EventAlarmEnriched carries a GB28181 alarm enriched with capture
 	// artifacts and recent analysis context.
 	EventAlarmEnriched

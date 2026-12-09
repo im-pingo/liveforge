@@ -700,6 +700,16 @@ type VoiceAIConfig struct {
 	Reconnect       bool                  `yaml:"reconnect"`
 	ReconnectMax    time.Duration         `yaml:"reconnect_max_delay"`
 	Outbound        VoiceAIOutboundConfig `yaml:"outbound"`
+	VAD             VoiceAIVADConfig      `yaml:"vad"`
+}
+
+// VoiceAIVADConfig controls energy-based speech detection on call audio.
+type VoiceAIVADConfig struct {
+	Enabled     bool    `yaml:"enabled"`
+	ThresholdDB float64 `yaml:"threshold_db"`
+	MinSpeechMS int     `yaml:"min_speech_ms"`
+	HangoverMS  int     `yaml:"hangover_ms"`
+	BargeIn     bool    `yaml:"barge_in"`
 }
 
 // VoiceAIOutboundConfig controls backend-initiated outbound calls.

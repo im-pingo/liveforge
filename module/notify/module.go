@@ -24,6 +24,7 @@ var eventMapping = map[core.EventType]string{
 	core.EventAnalysisResult: "on_analysis",
 	core.EventAlarm:          "on_alarm",
 	core.EventAlarmEnriched:  "on_alarm_enriched",
+	core.EventCallDTMF:       "on_dtmf",
 	core.EventModeration:     "on_moderation",
 }
 

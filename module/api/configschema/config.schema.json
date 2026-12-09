@@ -2202,6 +2202,40 @@
               "x-liveforge-reload": "hot_reload"
             }
           }
+        },
+        "vad": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Energy-based speech detection on call audio. Emits speech_start/speech_end to the backend and clears queued playback on barge-in.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "threshold_db": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 0,
+              "x-liveforge-reload": "hot_reload"
+            },
+            "min_speech_ms": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 2000,
+              "x-liveforge-reload": "hot_reload"
+            },
+            "hangover_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5000,
+              "x-liveforge-reload": "hot_reload"
+            },
+            "barge_in": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },
