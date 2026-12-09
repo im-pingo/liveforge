@@ -18,6 +18,9 @@ type ByeHandler func(req *sip.Request, tx sip.ServerTransaction)
 // MessageHandler handles SIP MESSAGE requests.
 type MessageHandler func(req *sip.Request, tx sip.ServerTransaction)
 
+// InfoHandler handles in-dialog SIP INFO requests, for example DTMF relays.
+type InfoHandler func(req *sip.Request, tx sip.ServerTransaction)
+
 // SubscribeHandler handles SIP SUBSCRIBE requests.
 type SubscribeHandler func(req *sip.Request, tx sip.ServerTransaction)
 
@@ -30,6 +33,7 @@ type SIPService interface {
 	OnInvite(handler InviteHandler)
 	OnBye(handler ByeHandler)
 	OnMessage(handler MessageHandler)
+	OnInfo(handler InfoHandler)
 	OnSubscribe(handler SubscribeHandler)
 	OnNotify(handler NotifyHandler)
 

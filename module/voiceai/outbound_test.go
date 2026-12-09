@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,7 @@ type fakeDialer struct {
 	targets []string
 	keys    []string
 	hangups []string
+	dtmfs   []string
 }
 
 func (f *fakeDialer) PlayAudio(string, []byte) bool { return true }
@@ -53,6 +55,13 @@ func (f *fakeDialer) DialInteractive(_ context.Context, target, streamKey string
 		return "", err
 	}
 	return f.callID, nil
+}
+
+func (f *fakeDialer) SendDTMF(_ context.Context, callID, digit string, duration time.Duration) error {
+	f.mu.Lock()
+	f.dtmfs = append(f.dtmfs, fmt.Sprintf("%s:%s:%d", callID, digit, duration.Milliseconds()))
+	f.mu.Unlock()
+	return nil
 }
 
 func (f *fakeDialer) Hangup(callID string) error {

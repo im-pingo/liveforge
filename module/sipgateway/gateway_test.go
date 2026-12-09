@@ -19,6 +19,8 @@ type mockSIPService struct {
 	mu             sync.Mutex
 	inviteHandlers []sipmod.InviteHandler
 	byeHandlers    []sipmod.ByeHandler
+	infoHandlers   []sipmod.InfoHandler
+	requests       []*sip.Request
 	localAddr      string
 	serverID       string
 	domain         string
@@ -35,10 +37,18 @@ func (m *mockSIPService) OnBye(h sipmod.ByeHandler) {
 	m.byeHandlers = append(m.byeHandlers, h)
 	m.mu.Unlock()
 }
-func (m *mockSIPService) OnMessage(h sipmod.MessageHandler)     {}
+func (m *mockSIPService) OnMessage(h sipmod.MessageHandler) {}
+func (m *mockSIPService) OnInfo(h sipmod.InfoHandler) {
+	m.mu.Lock()
+	m.infoHandlers = append(m.infoHandlers, h)
+	m.mu.Unlock()
+}
 func (m *mockSIPService) OnSubscribe(h sipmod.SubscribeHandler) {}
 func (m *mockSIPService) OnNotify(h sipmod.NotifyHandler)       {}
 func (m *mockSIPService) SendRequest(ctx context.Context, req *sip.Request) (*sip.Response, error) {
+	m.mu.Lock()
+	m.requests = append(m.requests, req)
+	m.mu.Unlock()
 	return nil, nil
 }
 func (m *mockSIPService) SendInvite(ctx context.Context, req *sip.Request) (*sipmod.InviteTransaction, error) {

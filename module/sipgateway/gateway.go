@@ -113,6 +113,7 @@ func NewGateway(cfg config.SIPGatewayConfig, sipSvc sipmod.SIPService, hub *core
 
 	sipSvc.OnInvite(gw.handleInvite)
 	sipSvc.OnBye(gw.handleBye)
+	sipSvc.OnInfo(gw.handleInfo)
 
 	slog.Info("sip gateway enabled", "module", "sipgateway",
 		"prefix", prefix, "max_calls", maxCalls, "codecs", codecs)
@@ -288,6 +289,7 @@ func (gw *Gateway) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 	answerBody := buildAnswerSDPWithVideo(gw.localIP, rtpPort, nc, videoRTPPort, videoCodec)
 	resp := sip.NewResponseFromRequest(req, 200, "OK", answerBody)
 	resp.AppendHeader(sip.NewHeader("Content-Type", "application/sdp"))
+	cs.setDialogRoute(req, resp)
 	_ = tx.Respond(resp)
 
 	slog.Info("call established", "module", "sipgateway",
@@ -542,6 +544,7 @@ func (gw *Gateway) dial(ctx context.Context, targetURI, streamKey, requestedCode
 	}
 
 	cs := newCallSession(callID, streamKey, nc, "outbound", rtpPort, rtcpPort)
+	cs.setDialogRoute(inviteReq, resp)
 	cs.configureMediaSockets(audioPair.RTPConn, audioPair.RTCPConn)
 	if videoRTPPort > 0 {
 		cs.configureVideo(negotiatedVideo, videoRTPPort, videoRTCPPort, remoteAddress(answerSDP), videoMedia.Port)

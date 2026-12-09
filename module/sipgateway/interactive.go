@@ -160,6 +160,7 @@ func (gw *Gateway) DialInteractive(ctx context.Context, targetURI, streamKey str
 	}
 
 	cs := newCallSession(callID, streamKey, nc, "outbound", rtpPort, rtcpPort)
+	cs.setDialogRoute(inviteReq, resp)
 	cs.configureMediaSockets(audioPair.RTPConn, audioPair.RTCPConn)
 	cs.dialog = dialog
 	gw.configureSession(cs)

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/emiago/sipgo/sip"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/rtp"
@@ -36,6 +37,9 @@ type CallSession struct {
 	releaseSubscriber func()
 	publisher         *sipPublisher
 	dialog            *dialogTeardown
+	dialogInvite      *sip.Request
+	dialogAnswer      *sip.Response
+	localCSeq         uint32
 	metrics           *gatewayMetrics
 
 	lifecycleMu sync.Mutex

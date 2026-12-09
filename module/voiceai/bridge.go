@@ -34,6 +34,11 @@ type outboundDialer interface {
 	Hangup(callID string) error
 }
 
+// dtmfSender is implemented by the SIP gateway module.
+type dtmfSender interface {
+	SendDTMF(ctx context.Context, callID, digit string, duration time.Duration) error
+}
+
 const (
 	voiceSampleRate = 8000
 	minReconnect    = time.Second
@@ -59,7 +64,9 @@ type bridge struct {
 
 	startedAt time.Time
 	codec     avframe.CodecType
+	vad       *vadState
 	audio     chan []byte
+	control   chan []byte
 	writeMu   sync.Mutex
 
 	connected  atomic.Bool
@@ -80,7 +87,9 @@ type startMessage struct {
 }
 
 type controlMessage struct {
-	Type string `json:"type"`
+	Type       string `json:"type"`
+	Digit      string `json:"digit,omitempty"`
+	DurationMS int    `json:"duration_ms,omitempty"`
 }
 
 func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg config.VoiceAIConfig) *bridge {
@@ -97,6 +106,7 @@ func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg conf
 		done:        make(chan struct{}),
 		startedAt:   time.Now().UTC(),
 		audio:       make(chan []byte, cfg.QueueSize),
+		control:     make(chan []byte, 16),
 	}
 }
 
@@ -125,6 +135,9 @@ func (b *bridge) run() {
 		return
 	}
 	b.codec = codec
+	if b.cfg.VAD.Enabled {
+		b.vad = newVADState(b.cfg.VAD)
+	}
 
 	reader := b.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
@@ -178,11 +191,45 @@ func (b *bridge) pump(reader *util.RingReader[*avframe.AVFrame], codec avframe.C
 		if !ok {
 			continue
 		}
+		b.detectSpeech(pcm)
 		select {
 		case b.audio <- pcm:
 		default:
 			b.module.dropped.Add(1)
 		}
+	}
+}
+
+// detectSpeech emits speech edges and clears queued playback on barge-in.
+func (b *bridge) detectSpeech(pcm []byte) {
+	if b.vad == nil {
+		return
+	}
+	started, ended := b.vad.process(pcm)
+	if started {
+		b.module.speechStarts.Add(1)
+		bargeIn := b.cfg.VAD.BargeIn
+		if bargeIn && b.module.gateway != nil {
+			b.module.gateway.ClearPlayback(b.key)
+			b.module.bargeIns.Add(1)
+		}
+		b.sendControl(map[string]any{"type": "speech_start", "barge_in": bargeIn})
+	}
+	if ended {
+		b.sendControl(map[string]any{"type": "speech_end"})
+	}
+}
+
+// sendControl queues one backend text message. Control messages are dropped
+// when no connection is draining them instead of delaying call audio.
+func (b *bridge) sendControl(value any) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+	select {
+	case b.control <- data:
+	default:
 	}
 }
 
@@ -303,6 +350,16 @@ func (b *bridge) writeLoop(ctx context.Context, conn *websocket.Conn) {
 			b.module.framesSent.Add(1)
 			b.framesSent.Add(1)
 			b.module.bytesSent.Add(uint64(len(pcm)))
+		case data := <-b.control:
+			writeCtx, cancel := context.WithTimeout(ctx, b.cfg.Timeout)
+			err := b.write(writeCtx, conn, websocket.MessageText, data)
+			cancel()
+			if err != nil {
+				if ctx.Err() == nil {
+					b.module.setLastError("voiceai write: " + err.Error())
+				}
+				return
+			}
 		}
 	}
 }
@@ -335,12 +392,32 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 					b.module.gateway.ClearPlayback(b.key)
 				}
 				b.module.clears.Add(1)
+			case "dtmf":
+				b.sendDTMF(message)
 			case "stop":
 				b.cancel()
 				return
 			}
 		}
 	}
+}
+
+// sendDTMF forwards one backend key press to the SIP dialog.
+func (b *bridge) sendDTMF(message controlMessage) {
+	sender, ok := b.module.gateway.(dtmfSender)
+	if !ok || sender == nil || b.callID == "" {
+		b.module.dropped.Add(1)
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 5*time.Second)
+	err := sender.SendDTMF(ctx, b.callID, message.Digit, time.Duration(message.DurationMS)*time.Millisecond)
+	cancel()
+	if err != nil {
+		b.module.setLastError("voiceai dtmf: " + err.Error())
+		b.module.dropped.Add(1)
+		return
+	}
+	b.module.dtmfSent.Add(1)
 }
 
 func (b *bridge) closeConn(conn *websocket.Conn) {
