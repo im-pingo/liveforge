@@ -245,9 +245,9 @@ func escapeVTTCueText(text string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
 }
 
-// buildHLSMasterPlaylist advertises the single media-playlist variant and,
-// when subtitles are enabled, the WebVTT rendition in the same directory.
-func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles bool) string {
+// buildHLSMasterPlaylist advertises the source media-playlist variant, the
+// optional WebVTT rendition, and the optional burned-in variant.
+func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles, burned bool) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	if subtitles {
@@ -263,6 +263,9 @@ func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles boo
 		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d\n", bandwidth)
 	}
 	fmt.Fprintf(&b, "../%s.m3u8\n", url.PathEscape(path.Base(streamKey)))
+	if burned {
+		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d\nburned.m3u8\n", bandwidth)
+	}
 	return b.String()
 }
 
@@ -312,6 +315,19 @@ func parseSubtitlePath(urlPath string) (app, key, action string, seq int, ok boo
 		action = "master"
 	case last == "subtitles.m3u8":
 		action = "playlist"
+	case last == "burned.m3u8":
+		action = "burned_playlist"
+	case strings.HasSuffix(last, ".ts"):
+		if len(parts) < 3 || parts[len(parts)-2] != "burned" {
+			return "", "", "", 0, false
+		}
+		value, err := strconv.Atoi(strings.TrimSuffix(last, ".ts"))
+		if err != nil || value < 0 {
+			return "", "", "", 0, false
+		}
+		action = "burned_segment"
+		seq = value
+		keyParts = parts[:len(parts)-2]
 	case strings.HasSuffix(last, ".vtt"):
 		if len(parts) < 3 || parts[len(parts)-2] != "subtitles" {
 			return "", "", "", 0, false
@@ -445,7 +461,11 @@ func (m *Module) serveHLSMaster(w http.ResponseWriter, _ *http.Request, streamKe
 		return
 	}
 	cfg := m.subtitleConfig()
-	body := buildHLSMasterPlaylist(streamKey, stream.Stats().BitrateKbps, cfg.Enabled)
+	burned := false
+	if _, enabled := m.burnInConfig(); enabled {
+		burned = streamHasVideo(stream)
+	}
+	body := buildHLSMasterPlaylist(streamKey, stream.Stats().BitrateKbps, cfg.Enabled, burned)
 	m.setCORSHeaders(w)
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache, no-store")

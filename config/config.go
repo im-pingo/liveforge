@@ -173,10 +173,28 @@ type HLSMetadataConfig struct {
 // HLS master playlist. Cues are posted by an external analysis backend; the
 // server only stores and segments them.
 type HLSSubtitleConfig struct {
-	Enabled           bool `yaml:"enabled"`
-	MaxCues           int  `yaml:"max_cues"`
-	MaxTextBytes      int  `yaml:"max_text_bytes"`
-	MaxCuesPerRequest int  `yaml:"max_cues_per_request"`
+	Enabled           bool            `yaml:"enabled"`
+	MaxCues           int             `yaml:"max_cues"`
+	MaxTextBytes      int             `yaml:"max_text_bytes"`
+	MaxCuesPerRequest int             `yaml:"max_cues_per_request"`
+	BurnIn            HLSBurnInConfig `yaml:"burn_in"`
+}
+
+// HLSBurnInConfig controls the optional burned-in subtitle rendition. The
+// server re-encodes HLS segments on demand with an external ffmpeg process and
+// draws the stored cues into the video frames.
+type HLSBurnInConfig struct {
+	Enabled         bool          `yaml:"enabled"`
+	FFmpegPath      string        `yaml:"ffmpeg_path"`
+	Workers         int           `yaml:"workers"`
+	Preset          string        `yaml:"preset"`
+	CRF             int           `yaml:"crf"`
+	AudioBitrate    string        `yaml:"audio_bitrate"`
+	ForceStyle      string        `yaml:"force_style"`
+	Timeout         time.Duration `yaml:"timeout"`
+	CacheSegments   int           `yaml:"cache_segments"`
+	CacheBytes      int64         `yaml:"cache_bytes"`
+	MaxSegmentBytes int64         `yaml:"max_segment_bytes"`
 }
 
 // HLSConfig holds HLS streaming settings.
