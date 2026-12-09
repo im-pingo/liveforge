@@ -169,6 +169,7 @@ The local Docker Compose workflow builds the image from source by default. A rel
 - Capture artifacts: `GET /api/v1/captures`, `GET /api/v1/captures/status` (`server:read`), `GET /api/v1/captures/{capture_id}`, and `GET /api/v1/captures/{capture_id}/content` (`streams:read`)
 - HLS subtitles: `POST|DELETE /api/v1/subtitles/{stream_key}` (`subtitles:write`) and `GET /api/v1/subtitles/{stream_key}` (`streams:read`) when `http_stream.subtitles` is enabled; the master playlist is `GET /{app}/{key}/master.m3u8`
 - fMP4 timed metadata: `POST|DELETE /api/v1/metadata/{stream_key}` (`metadata:write`) and `GET /api/v1/metadata/{stream_key}` (`streams:read`) when `http_stream.metadata` is enabled; events become `emsg` boxes in LL-HLS fMP4 parts and `/{app}/{key}.mp4`, use media DTS milliseconds, expire after five minutes, and are not delivered over MPEG-TS HLS
+- WebRTC metadata channel: clients create a `liveforge.metadata` DataChannel before the WHEP offer; when `webrtc.metadata_channel` and `http_stream.metadata` are enabled, accepted events are forwarded as JSON (`type`, `stream_key`, `event`), best-effort and live-only
 - GB28181 alarms: `GET /api/v1/gb28181/alarms` when GB28181 is enabled (`gb28181:read`; filters `device_id`, `method`, `type`, `limit` up to 512)
 - Moderation: `GET /api/v1/moderation/status` and `GET /api/v1/moderation/events` when `moderation` is enabled (`server:read`; `Cache-Control: no-store`)
 - Voice AI: `GET /api/v1/voiceai/status` when `voiceai` is enabled (`server:read`; `Cache-Control: no-store`)
