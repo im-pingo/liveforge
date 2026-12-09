@@ -380,3 +380,20 @@ func (m *LLHLSManager) SegmentCount() int {
 	defer m.mu.Unlock()
 	return len(m.segments)
 }
+
+// SubtitleSegments returns the timing window of the completed full segments.
+func (m *LLHLSManager) SubtitleSegments() []subtitleSegment {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	segments := make([]subtitleSegment, 0, len(m.segments))
+	for _, seg := range m.segments {
+		segments = append(segments, subtitleSegment{
+			SeqNum:        seg.MSN,
+			Duration:      seg.Duration,
+			StartMS:       seg.StartDTS,
+			EndMS:         seg.EndDTS,
+			Discontinuity: seg.Discontinuity,
+		})
+	}
+	return segments
+}

@@ -437,6 +437,8 @@ func (s *LLHLSSegmenter) flushCurrentSegment() {
 	seg := &LLHLSSegment{
 		MSN:           s.segMSN,
 		Duration:      totalDur,
+		StartDTS:      s.segStartDTS,
+		EndDTS:        s.segStartDTS + int64(totalDur*1000),
 		Parts:         s.segParts,
 		Discontinuity: discontinuity,
 	}

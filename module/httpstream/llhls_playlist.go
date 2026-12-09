@@ -21,6 +21,8 @@ type LLHLSPart struct {
 type LLHLSSegment struct {
 	MSN           int          // media sequence number
 	Duration      float64      // total duration in seconds
+	StartDTS      int64        // first media DTS in milliseconds
+	EndDTS        int64        // exclusive media DTS boundary in milliseconds
 	Parts         []*LLHLSPart // partial segments
 	Discontinuity bool
 	// DiscontinuitySequence is the cumulative number of EXT-X-DISCONTINUITY

@@ -340,6 +340,32 @@
         }
       }
     },
+    "hls_subtitles": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional WebVTT subtitle rendition advertised by the HLS master playlist. Cues are posted by an external backend.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_cues": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "max_text_bytes": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 65536
+        },
+        "max_cues_per_request": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      }
+    },
     "http_stream": {
       "type": "object",
       "additionalProperties": false,
@@ -396,6 +422,10 @@
               ]
             }
           }
+        },
+        "subtitles": {
+          "$ref": "#/$defs/hls_subtitles",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     },

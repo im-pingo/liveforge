@@ -294,6 +294,26 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Subtitle renditions and the master playlist live one path level below the
+	// media playlist: /app/key/master.m3u8, /app/key/subtitles.m3u8, and
+	// /app/key/subtitles/{seq}.vtt.
+	if subApp, subKey, action, seq, ok := parseSubtitlePath(r.URL.Path); ok {
+		streamKey := streamKeyFromPath(subApp, subKey)
+		if err := m.authorizeSubscribe(r, streamKey, "hls"); err != nil {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		switch action {
+		case "master":
+			m.serveHLSMaster(w, r, streamKey)
+		case "playlist":
+			m.serveSubtitlePlaylist(w, r, streamKey)
+		case "segment":
+			m.serveSubtitleSegment(w, r, streamKey, seq)
+		}
+		return
+	}
+
 	// Standard path: /app/key.format
 	app, key, format, ok := parseStreamPath(r.URL.Path)
 	if !ok {

@@ -37,6 +37,9 @@ func Validate(cfg *Config) error {
 	if cfg.HTTP.LLHLS.Enabled && cfg.HTTP.LLHLS.SegmentDuration <= 0 {
 		return fmt.Errorf("http_stream.llhls.segment_duration must be greater than zero")
 	}
+	if err := ValidateHLSSubtitlesConfig(cfg.HTTP.Subtitles); err != nil {
+		return err
+	}
 	if cfg.Stream.RingBufferSize <= 0 {
 		return fmt.Errorf("stream.ring_buffer_size must be greater than zero")
 	}
@@ -248,6 +251,25 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 // complete root configuration. Empty and zero max_size values disable size
 // rotation; otherwise the value is a non-negative decimal byte count with an
 // optional B, KB, MB, or GB suffix.
+// ValidateHLSSubtitlesConfig checks the optional WebVTT subtitle rendition.
+// Disabled subtitles accept zero values so a staged configuration remains
+// loadable.
+func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.MaxCues < 1 || cfg.MaxCues > 100000 {
+		return fmt.Errorf("http_stream.subtitles.max_cues must be between 1 and 100000")
+	}
+	if cfg.MaxTextBytes < 16 || cfg.MaxTextBytes > 65536 {
+		return fmt.Errorf("http_stream.subtitles.max_text_bytes must be between 16 and 65536")
+	}
+	if cfg.MaxCuesPerRequest < 1 || cfg.MaxCuesPerRequest > cfg.MaxCues {
+		return fmt.Errorf("http_stream.subtitles.max_cues_per_request must be between 1 and http_stream.subtitles.max_cues")
+	}
+	return nil
+}
+
 func ValidateRecordConfig(cfg RecordConfig) error {
 	switch format := strings.ToLower(strings.TrimSpace(cfg.Format)); format {
 	case "", "flv", "fmp4", "mp4", "ts", "hls":
