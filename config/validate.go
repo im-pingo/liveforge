@@ -357,6 +357,21 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	if cfg.Timeout <= 0 {
 		return fmt.Errorf("voiceai.timeout must be greater than zero")
 	}
+	if cfg.ReconnectMax < 0 {
+		return fmt.Errorf("voiceai.reconnect_max_delay must not be negative")
+	}
+	if cfg.ReconnectMax > 0 && cfg.ReconnectMax < time.Second {
+		return fmt.Errorf("voiceai.reconnect_max_delay must be at least 1s")
+	}
+	if cfg.ReconnectMax > 10*time.Minute {
+		return fmt.Errorf("voiceai.reconnect_max_delay must be at most 10m")
+	}
+	if cfg.Outbound.Enabled && strings.TrimSpace(cfg.Outbound.StreamPrefix) == "" {
+		return fmt.Errorf("voiceai.outbound.stream_prefix must not be blank when outbound calls are enabled")
+	}
+	if len(cfg.Outbound.StreamPrefix) > 128 {
+		return fmt.Errorf("voiceai.outbound.stream_prefix must not exceed 128 characters")
+	}
 	for name, value := range cfg.Headers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
 			return fmt.Errorf("voiceai.headers contains an invalid header name")

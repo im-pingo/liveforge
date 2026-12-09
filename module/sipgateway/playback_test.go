@@ -31,22 +31,31 @@ func TestPlaybackQueueBoundsAndClears(t *testing.T) {
 	}
 }
 
-func TestGatewayPlayAudioRoutesOnlyInboundCalls(t *testing.T) {
+func TestGatewayPlayAudioRoutesOnlyDuplexCalls(t *testing.T) {
 	codec := playbackTestCodec()
 	inbound := newCallSession("call-1", "sip/in", codec, "inbound", 0, 0)
-	outbound := newCallSession("call-2", "sip/out", codec, "outbound", 0, 0)
-	gw := &Gateway{sessions: map[string]*CallSession{"call-1": inbound, "call-2": outbound}}
+	inbound.playbackEnabled.Store(true)
+	interactive := newCallSession("call-2", "sip/out", codec, "outbound", 0, 0)
+	interactive.playbackEnabled.Store(true)
+	dial := newCallSession("call-3", "sip/dial", codec, "outbound", 0, 0)
+	gw := &Gateway{sessions: map[string]*CallSession{
+		"call-1": inbound, "call-2": interactive, "call-3": dial,
+	}}
 
 	if !gw.PlayAudio("sip/in", []byte{1}) {
 		t.Fatal("inbound call rejected playback")
 	}
-	if gw.PlayAudio("sip/out", []byte{1}) {
-		t.Fatal("outbound call accepted playback")
+	if !gw.PlayAudio("sip/out", []byte{1}) {
+		t.Fatal("interactive outbound call rejected playback")
+	}
+	if gw.PlayAudio("sip/dial", []byte{1}) {
+		t.Fatal("stream-feeding outbound call accepted playback")
 	}
 	if gw.PlayAudio("sip/missing", []byte{1}) {
 		t.Fatal("missing call accepted playback")
 	}
 	gw.ClearPlayback("sip/in")
+	gw.ClearPlayback("sip/out")
 }
 
 func TestPlaybackLoopSendsPacedRTP(t *testing.T) {

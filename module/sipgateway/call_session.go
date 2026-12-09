@@ -51,6 +51,7 @@ type CallSession struct {
 	startedAt        time.Time
 	lastError        string
 	publishStarted   atomic.Bool
+	playbackEnabled  atomic.Bool
 	lastRTPUnixNano  atomic.Int64
 	rtpPacketsSent   atomic.Uint64
 	rtpPacketsRecv   atomic.Uint64
@@ -426,6 +427,7 @@ func (cs *CallSession) startInbound(stream *core.Stream, remoteIP string, remote
 		go cs.receiveVideoLoop(cs.video)
 		go cs.receiveInboundRTCPLoop(cs.video.rtcpConn)
 	}
+	cs.playbackEnabled.Store(true)
 	go cs.playbackLoop()
 	return nil
 }

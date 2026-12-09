@@ -100,6 +100,15 @@ func (m *Module) Dial(ctx context.Context, targetURI, streamKey string) (string,
 	return m.gw.Dial(ctx, targetURI, streamKey)
 }
 
+// DialInteractive starts a duplex outbound call whose remote media is
+// published into streamKey and whose playback comes from PlayAudio.
+func (m *Module) DialInteractive(ctx context.Context, targetURI, streamKey string) (string, error) {
+	if m.gw == nil {
+		return "", ErrGatewayDisabled
+	}
+	return m.gw.DialInteractive(ctx, targetURI, streamKey)
+}
+
 // Hangup terminates an active SIP call.
 func (m *Module) Hangup(callID string) error {
 	if m.gw == nil {

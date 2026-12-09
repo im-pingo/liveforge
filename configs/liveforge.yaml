@@ -387,16 +387,26 @@ alarm_enrich:
     queue_size: 8
     max_recent_events: 5
 voiceai:
-    # Duplex voice bridge for inbound SIP calls. Call audio is decoded from
-    # G.711 to PCM16 and streamed to an external WebSocket backend; returned
-    # PCM is encoded back into the call. No ASR, LLM, or TTS runs in-process.
+    # Duplex voice bridge for inbound and outbound SIP calls. Call audio is
+    # decoded from G.711 to PCM16 and streamed to an external WebSocket
+    # backend; returned PCM is encoded back into the call. No ASR, LLM, or TTS
+    # runs in-process.
     enabled: false
     endpoint: "ws://127.0.0.1:9100/voice"
     stream_pattern: "*"
     queue_size: 32
     max_message_bytes: 65536
     timeout: 10s
+    # Re-establish the backend WebSocket while the call stays up.
+    reconnect: true
+    reconnect_max_delay: 30s
     headers: {}
+    # Operator-initiated calls: POST /api/v1/voiceai/calls dials the target and
+    # bridges the call to the same backend. Stream keys are generated under
+    # stream_prefix when the request omits one.
+    outbound:
+        enabled: false
+        stream_prefix: "sip/voiceai"
 dvr:
     enabled: false
     listen: ":8070"

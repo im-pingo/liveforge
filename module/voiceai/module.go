@@ -3,6 +3,8 @@ package voiceai
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -10,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
@@ -20,9 +25,18 @@ const (
 	hookConsumer = "voiceai"
 )
 
-// Module bridges inbound SIP call audio to an external duplex voice backend.
-// It never runs ASR, an LLM, or TTS in-process: call audio leaves as PCM16
-// over WebSocket and returned PCM is encoded back into the call.
+var (
+	errVoiceAIDisabled           = errors.New("voice AI is disabled")
+	errVoiceAIOutboundDisabled   = errors.New("voice AI outbound calls are disabled")
+	errVoiceAIGatewayUnavailable = errors.New("SIP gateway is unavailable")
+	errVoiceAITargetRequired     = errors.New("SIP target is required")
+	errVoiceAICallIDRequired     = errors.New("call ID is required")
+)
+
+// Module bridges SIP call audio to an external duplex voice backend. It never
+// runs ASR, an LLM, or TTS in-process: call audio leaves as PCM16 over
+// WebSocket and returned PCM is encoded back into the call. Calls can be
+// inbound (a publishing call) or outbound (this process dials the target).
 type Module struct {
 	server  *core.Server
 	gateway audioBridge
@@ -41,22 +55,38 @@ type Module struct {
 	bytesSent  atomic.Uint64
 	playback   atomic.Uint64
 	clears     atomic.Uint64
+	reconnects atomic.Uint64
 	dropped    atomic.Uint64
 	lastError  atomic.Value
 }
 
 // Status is the bounded operator view of the voice bridge.
 type Status struct {
-	Enabled        bool   `json:"enabled"`
-	Endpoint       string `json:"endpoint,omitempty"`
-	StreamPattern  string `json:"stream_pattern"`
-	ActiveCalls    int    `json:"active_calls"`
-	FramesSent     uint64 `json:"frames_sent"`
-	BytesSent      uint64 `json:"bytes_sent"`
-	PlaybackFrames uint64 `json:"playback_frames"`
-	Clears         uint64 `json:"clears"`
-	Dropped        uint64 `json:"dropped"`
-	LastError      string `json:"last_error,omitempty"`
+	Enabled              bool   `json:"enabled"`
+	Endpoint             string `json:"endpoint,omitempty"`
+	StreamPattern        string `json:"stream_pattern"`
+	OutboundEnabled      bool   `json:"outbound_enabled"`
+	OutboundStreamPrefix string `json:"outbound_stream_prefix,omitempty"`
+	ActiveCalls          int    `json:"active_calls"`
+	FramesSent           uint64 `json:"frames_sent"`
+	BytesSent            uint64 `json:"bytes_sent"`
+	PlaybackFrames       uint64 `json:"playback_frames"`
+	Clears               uint64 `json:"clears"`
+	Reconnects           uint64 `json:"reconnects"`
+	Dropped              uint64 `json:"dropped"`
+	LastError            string `json:"last_error,omitempty"`
+}
+
+// CallSnapshot is one active voice bridge.
+type CallSnapshot struct {
+	StreamKey   string    `json:"stream_key"`
+	CallID      string    `json:"call_id,omitempty"`
+	Direction   string    `json:"direction"`
+	PublisherID string    `json:"publisher_id"`
+	State       string    `json:"state"`
+	StartedAt   time.Time `json:"started_at"`
+	Reconnects  uint64    `json:"reconnects"`
+	FramesSent  uint64    `json:"frames_sent"`
 }
 
 // NewModule creates a voice AI module bound to the SIP gateway audio bridge.
@@ -81,8 +111,11 @@ func (m *Module) Init(s *core.Server) error {
 	cfg := s.Config().VoiceAI
 	m.cfg.Store(&cfg)
 	s.RegisterAPIHandler("GET "+apiPrefix+"/status", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/calls", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleCalls)))
+	s.RegisterAPIHandler("POST "+apiPrefix+"/calls", core.WithAPIPermission("voiceai:call", http.HandlerFunc(m.handleDial)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/calls/{call_id}", core.WithAPIPermission("voiceai:call", http.HandlerFunc(m.handleHangup)))
 	slog.Info("enabled", "module", "voiceai", "endpoint", redactEndpoint(cfg.Endpoint),
-		"pattern", cfg.StreamPattern, "queue", cfg.QueueSize)
+		"pattern", cfg.StreamPattern, "queue", cfg.QueueSize, "outbound", cfg.Outbound.Enabled)
 	return nil
 }
 
@@ -152,11 +185,33 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 	if cfg == nil || !cfg.Enabled || m.gateway == nil || !matchPattern(cfg.StreamPattern, ctx.StreamKey) {
 		return nil
 	}
-	stream, ok := m.server.StreamHub().Find(ctx.StreamKey)
+	direction, callID := callMetadata(ctx)
+	return m.ensureBridge(ctx.StreamKey, ctx.PublisherID, direction, callID)
+}
+
+func (m *Module) onPublishStop(ctx *core.EventContext) error {
+	m.mu.Lock()
+	b := m.bridges[ctx.StreamKey]
+	if b != nil && ctx.PublisherID != "" && b.publisherID != "" && b.publisherID != ctx.PublisherID {
+		b = nil
+	}
+	if b != nil {
+		b.stop()
+	}
+	m.mu.Unlock()
+	if b != nil {
+		b.wait()
+	}
+	return nil
+}
+
+// ensureBridge installs one bridge per live publisher. It is safe to call
+// from both the publish hook and the outbound API path.
+func (m *Module) ensureBridge(key, publisherID, direction, callID string) error {
+	stream, ok := m.server.StreamHub().Find(key)
 	if !ok {
 		return nil
 	}
-	publisherID := ctx.PublisherID
 	if publisherID == "" {
 		if pub := stream.Publisher(); pub != nil {
 			publisherID = pub.ID()
@@ -165,8 +220,6 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 	if publisherID == "" {
 		return nil
 	}
-
-	key := ctx.StreamKey
 	for {
 		m.mu.Lock()
 		if m.closing {
@@ -183,7 +236,16 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 			existing.wait()
 			continue
 		}
+		cfg := m.cfg.Load()
+		if cfg == nil || !cfg.Enabled {
+			m.mu.Unlock()
+			return nil
+		}
 		b := newBridge(m, stream, key, publisherID, *cfg)
+		if direction != "" {
+			b.direction = direction
+		}
+		b.callID = callID
 		b.onDone = func() {
 			m.mu.Lock()
 			if m.bridges[key] == b {
@@ -204,20 +266,83 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 	}
 }
 
-func (m *Module) onPublishStop(ctx *core.EventContext) error {
-	m.mu.Lock()
-	b := m.bridges[ctx.StreamKey]
-	if b != nil && ctx.PublisherID != "" && b.publisherID != "" && b.publisherID != ctx.PublisherID {
-		b = nil
+// dialOutbound starts a duplex SIP call and attaches a voice bridge to it.
+func (m *Module) dialOutbound(ctx context.Context, target, streamKey string) (string, string, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		return "", "", errVoiceAIDisabled
 	}
-	if b != nil {
-		b.stop()
+	if !cfg.Outbound.Enabled {
+		return "", "", errVoiceAIOutboundDisabled
+	}
+	dialer, ok := m.gateway.(outboundDialer)
+	if !ok || dialer == nil {
+		return "", "", errVoiceAIGatewayUnavailable
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return "", "", errVoiceAITargetRequired
+	}
+	streamKey = strings.TrimSpace(streamKey)
+	if streamKey == "" {
+		streamKey = strings.TrimSuffix(cfg.Outbound.StreamPrefix, "/") + "/" + uuid.NewString()
+	}
+	callID, err := dialer.DialInteractive(ctx, target, streamKey)
+	if err != nil {
+		return "", "", err
+	}
+	if bridgeErr := m.ensureBridge(streamKey, "sip-"+callID, "outbound", callID); bridgeErr != nil {
+		m.setLastError("voiceai outbound bridge: " + bridgeErr.Error())
+	}
+	return callID, streamKey, nil
+}
+
+func (m *Module) hangupCall(callID string) error {
+	if strings.TrimSpace(callID) == "" {
+		return errVoiceAICallIDRequired
+	}
+	hanger, ok := m.gateway.(outboundDialer)
+	if !ok || hanger == nil {
+		return errVoiceAIGatewayUnavailable
+	}
+	m.mu.Lock()
+	var matched []*bridge
+	for _, b := range m.bridges {
+		if b.callID == callID {
+			matched = append(matched, b)
+		}
 	}
 	m.mu.Unlock()
-	if b != nil {
+	for _, b := range matched {
+		b.stop()
+	}
+	for _, b := range matched {
 		b.wait()
 	}
-	return nil
+	return hanger.Hangup(callID)
+}
+
+func (m *Module) calls() []CallSnapshot {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]CallSnapshot, 0, len(m.bridges))
+	for key, b := range m.bridges {
+		state := "reconnecting"
+		if b.connected.Load() {
+			state = "connected"
+		}
+		out = append(out, CallSnapshot{
+			StreamKey:   key,
+			CallID:      b.callID,
+			Direction:   b.direction,
+			PublisherID: b.publisherID,
+			State:       state,
+			StartedAt:   b.startedAt,
+			Reconnects:  b.reconnects.Load(),
+			FramesSent:  b.framesSent.Load(),
+		})
+	}
+	return out
 }
 
 func (m *Module) status() Status {
@@ -227,12 +352,15 @@ func (m *Module) status() Status {
 		st.Enabled = cfg.Enabled
 		st.Endpoint = redactEndpoint(cfg.Endpoint)
 		st.StreamPattern = cfg.StreamPattern
+		st.OutboundEnabled = cfg.Outbound.Enabled
+		st.OutboundStreamPrefix = cfg.Outbound.StreamPrefix
 	}
 	st.ActiveCalls = int(m.active.Load())
 	st.FramesSent = m.framesSent.Load()
 	st.BytesSent = m.bytesSent.Load()
 	st.PlaybackFrames = m.playback.Load()
 	st.Clears = m.clears.Load()
+	st.Reconnects = m.reconnects.Load()
 	st.Dropped = m.dropped.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
@@ -244,6 +372,87 @@ func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(m.status())
+}
+
+func (m *Module) handleCalls(w http.ResponseWriter, _ *http.Request) {
+	calls := m.calls()
+	writeVoiceJSON(w, http.StatusOK, map[string]any{"calls": calls})
+}
+
+type dialRequest struct {
+	Target    string `json:"target"`
+	StreamKey string `json:"stream_key"`
+}
+
+func (m *Module) handleDial(w http.ResponseWriter, r *http.Request) {
+	var input dialRequest
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		writeVoiceError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	callID, streamKey, err := m.dialOutbound(r.Context(), input.Target, input.StreamKey)
+	if err != nil {
+		m.writeDialError(w, err)
+		return
+	}
+	writeVoiceJSON(w, http.StatusCreated, map[string]string{"call_id": callID, "stream_key": streamKey})
+}
+
+func (m *Module) handleHangup(w http.ResponseWriter, r *http.Request) {
+	callID := r.PathValue("call_id")
+	if err := m.hangupCall(callID); err != nil {
+		switch {
+		case errors.Is(err, errVoiceAICallIDRequired):
+			writeVoiceError(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, errVoiceAIGatewayUnavailable):
+			writeVoiceError(w, http.StatusServiceUnavailable, err.Error())
+		case strings.Contains(err.Error(), "not found"):
+			writeVoiceError(w, http.StatusNotFound, "call not found")
+		default:
+			writeVoiceError(w, http.StatusBadGateway, boundedError(err))
+		}
+		return
+	}
+	writeVoiceJSON(w, http.StatusOK, map[string]string{"call_id": callID})
+}
+
+func (m *Module) writeDialError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errVoiceAITargetRequired):
+		writeVoiceError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, errVoiceAIDisabled), errors.Is(err, errVoiceAIOutboundDisabled):
+		writeVoiceError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, errVoiceAIGatewayUnavailable), errors.Is(err, context.Canceled):
+		writeVoiceError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, context.DeadlineExceeded):
+		writeVoiceError(w, http.StatusGatewayTimeout, "SIP dial timed out")
+	case strings.Contains(err.Error(), "maximum calls"):
+		writeVoiceError(w, http.StatusTooManyRequests, "SIP gateway call capacity reached")
+	case strings.Contains(err.Error(), "already has a publisher"):
+		writeVoiceError(w, http.StatusConflict, "stream already has a publisher")
+	default:
+		writeVoiceError(w, http.StatusBadGateway, boundedError(err))
+	}
+}
+
+func writeVoiceJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeVoiceError(w http.ResponseWriter, status int, message string) {
+	writeVoiceJSON(w, status, map[string]string{"error": message})
+}
+
+func boundedError(err error) string {
+	message := err.Error()
+	if len(message) > 512 {
+		message = message[:512]
+	}
+	return message
 }
 
 func (m *Module) setLastError(message string) {

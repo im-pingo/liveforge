@@ -1,8 +1,8 @@
-# Voice AI Bridge For Inbound SIP Calls
+# Voice AI Bridge For SIP Calls
 
-The optional `voiceai` module connects an inbound SIP call to an external duplex voice backend over WebSocket. LiveForge decodes G.711 call audio to PCM16, streams it to the backend, and plays returned PCM back into the call. ASR, the LLM, and TTS never run in-process.
+The optional `voiceai` module connects a SIP call to an external duplex voice backend over WebSocket. LiveForge decodes G.711 call audio to PCM16, streams it to the backend, and plays returned PCM back into the call. ASR, the LLM, and TTS never run in-process.
 
-The bridge is disabled by default and requires `sip.enabled` and `sip.gateway.enabled`. It only attaches to inbound calls that publish G.711 (PCMU/PCMA) audio at 8 kHz.
+The bridge is disabled by default and requires `sip.enabled` and `sip.gateway.enabled`. It attaches to inbound calls that publish G.711 (PCMU/PCMA) audio at 8 kHz, and to outbound calls placed through `POST /api/v1/voiceai/calls` when `voiceai.outbound.enabled` is true.
 
 ## Configuration
 
@@ -14,18 +14,29 @@ voiceai:
   queue_size: 32
   max_message_bytes: 65536
   timeout: 10s
+  reconnect: true
+  reconnect_max_delay: 30s
   headers:
     Authorization: "Bearer ${VOICE_TOKEN}"
+  outbound:
+    enabled: true
+    stream_prefix: "sip/voiceai"
 ```
 
 | Field | Default | Reload | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | `false` | restart | Registers the module; requires the SIP gateway. |
 | `endpoint` | empty | hot | Absolute `ws` or `wss` URL. Keep credentials in `headers`, not in the URL. |
-| `stream_pattern` | `*` | hot | Glob matched against the call's stream key. New calls use the current pattern. |
+| `stream_pattern` | `*` | hot | Glob matched against an inbound call's stream key. New calls use the current pattern. |
 | `queue_size` | `32` | restart | Bounded queue of PCM chunks waiting for the backend. A full queue drops the newest chunk. |
 | `max_message_bytes` | `65536` | hot | Maximum backend message size (320 bytes to 1 MiB). |
 | `timeout` | `10s` | hot | Dial, read, and write timeout. |
+| `reconnect` | `true` | hot | Re-establish the backend WebSocket while the call stays up. |
+| `reconnect_max_delay` | `30s` | hot | Upper bound for reconnect backoff, 1s–10m. Initial retry is 1s. |
+| `outbound.enabled` | `false` | hot | Allows `POST /api/v1/voiceai/calls`. |
+| `outbound.stream_prefix` | `sip/voiceai` | hot | Prefix for stream keys generated when a dial request omits one. |
+
+Per-call `headers` credentials should come from the environment; the status endpoint always redacts userinfo, query strings, and fragments.
 
 ## Protocol
 
@@ -34,31 +45,47 @@ One WebSocket per call. All binary messages are raw PCM16 little-endian, 8 kHz, 
 The first message is JSON:
 
 ```json
-{"type":"start","stream_key":"sip/1001","direction":"inbound","codec":"G711U","sample_rate":8000,"channels":1,"format":"pcm_s16le"}
+{"type":"start","stream_key":"sip/1001","call_id":"6f1c...","direction":"inbound","codec":"G711U","sample_rate":8000,"channels":1,"format":"pcm_s16le"}
 ```
+
+`call_id` is included when the call is known to the SIP gateway. After a reconnect the same `start` is sent with `"resume": true`; the backend should treat it as a continuation of the same call, not a new one.
 
 After that:
 
-- **LiveForge → backend**: binary PCM of the caller's audio, as it is published into the call's stream.
-- **Backend → LiveForge**: binary PCM to play to the caller. LiveForge encodes it with the call's negotiated codec and sends one 20 ms RTP frame per tick from a bounded playback queue (about two seconds).
+- **LiveForge → backend**: binary PCM of the remote party's audio, as it is published into the call's stream.
+- **Backend → LiveForge**: binary PCM to play to the remote party. LiveForge encodes it with the call's negotiated codec and sends one 20 ms RTP frame per tick from a bounded playback queue (about two seconds).
 - **Backend → LiveForge (text)**: `{"type":"clear"}` discards queued playback audio for barge-in; `{"type":"stop"}` ends the bridge for this call.
 
-On close, LiveForge sends `{"type":"stop"}` and closes with a normal status.
+When the bridge ends (call hangup or `stop`), LiveForge sends `{"type":"stop"}` and closes with a normal status. A transient disconnect closes the socket without `stop` so the backend can resume.
+
+## Outbound calls
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"target":"sip:1002@example.com"}' \
+  "http://127.0.0.1:8090/api/v1/voiceai/calls"
+```
+
+`POST /api/v1/voiceai/calls` (`voiceai:call`, audited) dials the target with a PCMA/PCMU offer, publishes the remote side into a fresh stream, and attaches the voice bridge with `direction: "outbound"`. Omit `stream_key` to generate one under `voiceai.outbound.stream_prefix`. The call must still be answered by the peer before the request returns; a rejected INVITE produces a `502`.
+
+`GET /api/v1/voiceai/calls` (`server:read`) lists active bridges with `stream_key`, `call_id`, `direction`, `publisher_id`, `state` (`connected` or `reconnecting`), `started_at`, `reconnects`, and `frames_sent`.
+
+`DELETE /api/v1/voiceai/calls/{call_id}` (`voiceai:call`, audited) stops the bridge and hangs up the SIP dialog. The SIP gateway's own `DELETE /api/v1/sipgateway/calls/{call_id}` remains available for calls that are not bridged.
 
 ## Behavior
 
-- A slot is started from the stream's publish event and stops with the publish-stop event. A replacement publisher never inherits the old bridge.
+- An inbound bridge is started from the stream's publish event and stops with the publish-stop event. A replacement publisher never inherits the old bridge.
+- If the backend is unreachable or drops the socket, the bridge retries with 1s, 2s, 4s, … backoff capped by `reconnect_max_delay` while the call is up, resuming with `"resume": true`. While disconnected, call audio is dropped instead of queued, so the backend only receives live audio after resume.
 - Gaps caused by ring-buffer overwrite are skipped; the call is not dropped.
-- A backend disconnect or write failure ends the bridge for that call but does not hang up the call. The caller keeps talking; no audio is played.
-- Audio is only played for inbound calls. Outbound calls that this server placed are not bridged.
+- `reconnect: false` restores the old behavior: one connection per call, and the bridge ends on the first disconnect.
 
 ## Endpoint
 
-`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `dropped`, and a bounded `last_error`.
+`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `dropped`, and a bounded `last_error`.
 
 ## Limits
 
 - G.711 only: PCMU and PCMA at 8 kHz. Other call codecs are ignored with an `unsupported call codec` status error.
-- Inbound calls only.
+- Outbound interactive calls are offered only when PCMA or PCMU is configured in `sip.gateway.codecs`.
 - The playback queue holds about two seconds; excess backend audio is dropped.
 - The bridge never records calls and never opens media files.
