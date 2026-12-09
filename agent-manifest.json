@@ -493,6 +493,7 @@
     "base_path": "/api/v1",
     "analyze_status": "GET /api/v1/analyze/status returns enabled, credential-redacted endpoint, stream pattern, active sessions, jobs sent/failed/dropped, events emitted, reader overwrites, and a bounded last error; server:read; Cache-Control: no-store",
     "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON",
+    "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues, DELETE clears them, and GET lists retained cues; subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds. GET /{app}/{key}/master.m3u8 advertises the rendition through EXT-X-MEDIA when http_stream.subtitles.enabled is true; JSON responses use Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits; server:read; Cache-Control: no-store; hits are bounded and newest first",
     "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, active calls, frames/bytes sent, playback frames, clears, drops, and a bounded last error; server:read; Cache-Control: no-store",
@@ -640,6 +641,16 @@
       "permissions": "streams:read for snapshots, clips, artifact metadata, and content; server:read for status; viewer/operator/admin",
       "errors": "400 invalid input, 403 pattern mismatch, 404 missing stream/artifact, 409 not publishing or still running, 422 no video/no media/unsupported snapshot codec/oversized snapshot/failed artifact, 429 capacity or queue full, 503 disabled or ffmpeg unavailable, 504 snapshot keyframe timeout",
       "docs": "docs/recipes/media-capture.md"
+    },
+    "hls_subtitles": {
+      "status": "POST|DELETE /api/v1/subtitles/{stream_key} (subtitles:write) and GET /api/v1/subtitles/{stream_key} (streams:read)",
+      "config": "http_stream.subtitles",
+      "playlists": "master at /{app}/{key}/master.m3u8 with EXT-X-MEDIA TYPE=SUBTITLES; subtitle media playlist at /{app}/{key}/subtitles.m3u8; segments at /{app}/{key}/subtitles/{seq}.vtt",
+      "timing": "cue start_ms/end_ms use the stream's media DTS domain, the same dts_ms an analyze backend receives; cues are clipped to each media segment and rebased to segment start",
+      "segments": "the subtitle playlist mirrors the active HLS or LL-HLS full-segment window with matching media sequence numbers; LL-HLS partial segments are not subtitled",
+      "bounds": "max_cues per stream, max_text_bytes per cue, max_cues_per_request, a ten-minute cue span, and 1024 tracks; cues reset on a new publisher generation and are removed on stream destroy",
+      "permissions": "subtitles:write for POST/DELETE (operator/admin), streams:read for GET",
+      "docs": "docs/recipes/hls-subtitles.md"
     },
     "gb28181_alarms": {
       "status": "GET /api/v1/gb28181/alarms (gb28181:read; filters device_id, method, type; limit 1-512, default 100)",
@@ -953,6 +964,7 @@
     "docs/recipes/gb28181-alarms.md",
     "docs/recipes/moderation.md",
     "docs/recipes/voice-ai-bridge.md",
-    "docs/recipes/media-capture.md"
+    "docs/recipes/media-capture.md",
+    "docs/recipes/hls-subtitles.md"
   ]
 }

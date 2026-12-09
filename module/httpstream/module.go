@@ -50,6 +50,9 @@ type Module struct {
 	llhlsMu       sync.Mutex
 	llhlsManagers map[string]*LLHLSManager
 
+	// WebVTT subtitle cues per stream key, bounded in memory.
+	subtitles *subtitleRegistry
+
 	// Retain only the latest retired identity per live stream key. Replacement
 	// admission and stream destruction remove entries, bounding churn ownership.
 	generationMu       sync.Mutex
@@ -114,6 +117,7 @@ func NewModule() *Module {
 		llhlsManagers:      make(map[string]*LLHLSManager),
 		retiredGenerations: make(map[string]managerGenerationIdentity),
 		runningManagers:    make(map[segmentManager]struct{}),
+		subtitles:          newSubtitleRegistry(),
 	}
 }
 
@@ -143,6 +147,12 @@ func websocketRoutePrefix(path string) string {
 
 func (m *Module) Init(s *core.Server) error {
 	m.server = s
+	s.RegisterAPIHandler("POST /api/v1/subtitles/{stream_key...}",
+		core.WithAPIPermission("subtitles:write", http.HandlerFunc(m.handleSubtitleIngest)))
+	s.RegisterAPIHandler("DELETE /api/v1/subtitles/{stream_key...}",
+		core.WithAPIPermission("subtitles:write", http.HandlerFunc(m.handleSubtitleClear)))
+	s.RegisterAPIHandler("GET /api/v1/subtitles/{stream_key...}",
+		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleSubtitleList)))
 	cfg := s.Config()
 	m.policyMu.Lock()
 	m.policy = cfg.HTTP
@@ -221,6 +231,13 @@ func (m *Module) beginHandler() bool {
 func (m *Module) Hooks() []core.HookRegistration {
 	return []core.HookRegistration{
 		{
+			Event:    core.EventPublish,
+			Mode:     core.HookAsync,
+			Priority: 100,
+			Consumer: "httpstream-subtitles",
+			Handler:  m.onPublishSubtitles,
+		},
+		{
 			Event:    core.EventPublishStop,
 			Mode:     core.HookAsync,
 			Priority: 100,
@@ -275,12 +292,22 @@ func (m *Module) updateRateLimiter(cfg config.RateLimitConfig) {
 	}
 }
 
+func (m *Module) onPublishSubtitles(ctx *core.EventContext) error {
+	if m.subtitles != nil && ctx != nil {
+		m.subtitles.clear(ctx.StreamKey)
+	}
+	return nil
+}
+
 func (m *Module) onPublishStop(ctx *core.EventContext) error {
 	m.retireManagers(ctx.StreamKey, ctx)
 	return nil
 }
 
 func (m *Module) onStreamDestroy(ctx *core.EventContext) error {
+	if m.subtitles != nil && ctx != nil {
+		m.subtitles.clear(ctx.StreamKey)
+	}
 	m.retireManagersForLifecycle(ctx.StreamKey, ctx, false)
 	if ctx.StreamInstanceID != 0 {
 		m.registeredMu.Lock()

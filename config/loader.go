@@ -181,6 +181,11 @@ func defaults() *Config {
 				SegmentCount:    4,
 				Container:       "fmp4",
 			},
+			Subtitles: HLSSubtitleConfig{
+				MaxCues:           512,
+				MaxTextBytes:      2048,
+				MaxCuesPerRequest: 32,
+			},
 		},
 		WS: WSConfig{
 			Enabled: true,

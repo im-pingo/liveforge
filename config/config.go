@@ -149,13 +149,24 @@ type MulticastConfig struct {
 
 // HTTPConfig holds HTTP-FLV/TS/FMP4/HLS/DASH module settings.
 type HTTPConfig struct {
-	Enabled bool        `yaml:"enabled"`
-	Listen  string      `yaml:"listen"`
-	CORS    bool        `yaml:"cors"`
-	TLS     *bool       `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
-	HLS     HLSConfig   `yaml:"hls"`
-	DASH    DASHConfig  `yaml:"dash"`
-	LLHLS   LLHLSConfig `yaml:"llhls"`
+	Enabled   bool              `yaml:"enabled"`
+	Listen    string            `yaml:"listen"`
+	CORS      bool              `yaml:"cors"`
+	TLS       *bool             `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
+	HLS       HLSConfig         `yaml:"hls"`
+	DASH      DASHConfig        `yaml:"dash"`
+	LLHLS     LLHLSConfig       `yaml:"llhls"`
+	Subtitles HLSSubtitleConfig `yaml:"subtitles"`
+}
+
+// HLSSubtitleConfig controls the WebVTT subtitle rendition advertised by the
+// HLS master playlist. Cues are posted by an external analysis backend; the
+// server only stores and segments them.
+type HLSSubtitleConfig struct {
+	Enabled           bool `yaml:"enabled"`
+	MaxCues           int  `yaml:"max_cues"`
+	MaxTextBytes      int  `yaml:"max_text_bytes"`
+	MaxCuesPerRequest int  `yaml:"max_cues_per_request"`
 }
 
 // HLSConfig holds HLS streaming settings.

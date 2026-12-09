@@ -17,6 +17,8 @@ import (
 type HLSSegment struct {
 	SeqNum        int
 	Duration      float64 // seconds
+	StartDTS      int64   // first media DTS in milliseconds
+	EndDTS        int64   // exclusive media DTS boundary in milliseconds
 	Data          []byte  // complete TS segment bytes
 	Discontinuity bool
 }
@@ -132,6 +134,8 @@ func (h *HLSManager) Run(stream *core.Stream) {
 		seg := &HLSSegment{
 			SeqNum:        h.nextSeqNum,
 			Duration:      dur,
+			StartDTS:      segStartDTS,
+			EndDTS:        endDTS,
 			Data:          copyBytes(buf.Bytes()),
 			Discontinuity: recoveryPending,
 		}
@@ -333,4 +337,21 @@ func (h *HLSManager) SegmentCount() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	return len(h.segments)
+}
+
+// SubtitleSegments returns the timing window of the current playlist.
+func (h *HLSManager) SubtitleSegments() []subtitleSegment {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	segments := make([]subtitleSegment, 0, len(h.segments))
+	for _, seg := range h.segments {
+		segments = append(segments, subtitleSegment{
+			SeqNum:        seg.SeqNum,
+			Duration:      seg.Duration,
+			StartMS:       seg.StartDTS,
+			EndMS:         seg.EndDTS,
+			Discontinuity: seg.Discontinuity,
+		})
+	}
+	return segments
 }

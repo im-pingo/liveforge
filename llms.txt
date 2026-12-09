@@ -54,6 +54,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - `moderation` is disabled by default, consumes only bounded `analyze` events, and never decodes media. A rule with `action: kick` disconnects the publisher whose ID and generation produced the matched window; GB28181 alarms are retained in a bounded history and emitted as `on_alarm`.
 - `voiceai` is disabled by default and only bridges inbound G.711 SIP calls to an external WebSocket backend as PCM16; it never runs ASR, an LLM, or TTS in-process and requires `sip.gateway.enabled`.
 - `capture` is disabled by default and exposes on-demand JPEG snapshots and bounded fragmented-MP4 clips. Snapshots decode one keyframe with an external ffmpeg process; clips remux encoded frames in-process and never decode media.
+- `http_stream.subtitles` is disabled by default and advertises a WebVTT rendition at `GET /{app}/{key}/master.m3u8`. An external backend posts timed cues to `POST /api/v1/subtitles/{stream_key}`; the server only stores and segments them.
 - Treat release binaries as the portable default profile; use a source or Docker `audiocodec` build for audio transcoding.
 - Do not expose the sample configuration publicly: it disables auth and TLS and uses `admin/admin`.
 - Do not use `latest` when a versioned image or commit SHA is available.

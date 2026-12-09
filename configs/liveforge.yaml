@@ -63,6 +63,14 @@ http_stream:
         segment_duration: 1.0
         segment_count: 4
         container: "fmp4"
+    subtitles:
+        # WebVTT subtitle rendition (EXT-X-MEDIA). An external backend posts
+        # cues to POST /api/v1/subtitles/{stream_key}; the master playlist is
+        # /{app}/{key}/master.m3u8.
+        enabled: false
+        max_cues: 512
+        max_text_bytes: 2048
+        max_cues_per_request: 32
 websocket:
     # WebSocket playback is served by http_stream on its listener.
     enabled: true
