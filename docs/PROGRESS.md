@@ -95,6 +95,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - The subtitle playlist mirrors the active HLS or LL-HLS full-segment window with matching sequence numbers; LL-HLS partial segments are not subtitled.
 - Bounds: `max_cues` per stream, `max_text_bytes` per cue, `max_cues_per_request`, a ten-minute cue span, and 1024 tracks. Cues reset on a new publisher generation and are removed on stream destroy.
 
+### fMP4 Timed Metadata (Optional)
+
+- `http_stream.metadata` delivers externally produced events as ISO BMFF `emsg` version 1 boxes. Events are appended through `POST /api/v1/metadata/{stream_key}` (`metadata:write`), cleared with `DELETE`, and inspected with `GET` (`streams:read`). Times use the stream's media DTS milliseconds, matching analyze `dts_ms` and subtitle cues.
+- LL-HLS fMP4 parts are prefixed with the events whose `time_ms` falls inside the part window; the continuous `/{app}/{key}.mp4` output does the same per fragment and rebases event times with its media timeline. MPEG-TS HLS carries no `emsg`.
+- Remuxed fMP4 keeps H.264 SEI NAL units and H.265 prefix/suffix SEI; only parameter sets and AUD are stripped. `data` is arbitrary JSON written byte-for-byte into `message_data`; `scheme_id_uri` defaults to `urn:liveforge:metadata`.
+- Bounds: `max_events` per stream, `max_event_bytes` per event, `max_events_per_request`, a ten-minute event duration, a five-minute retention window, and 1024 tracks. Events reset on a new publisher generation and are removed on stream destroy.
+
 ### Alarms And Moderation (Optional)
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.

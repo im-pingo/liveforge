@@ -159,6 +159,10 @@ Apple LL-HLS implementation for sub-second latency HLS delivery:
 
 The optional `http_stream.subtitles` rendition is advertised by `GET /{app}/{key}/master.m3u8` and served from `GET /{app}/{key}/subtitles.m3u8` plus `/{app}/{key}/subtitles/{seq}.vtt`. An external analysis backend posts timed cues to `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`); cue times use the stream's media DTS domain (`dts_ms` from `analyze`), and the server clips and segments them without decoding media. Cues reset on a new publisher generation and are bounded by `max_cues`, `max_text_bytes`, and `max_cues_per_request`. See [HLS WebVTT subtitles](docs/recipes/hls-subtitles.md).
 
+### fMP4 Timed Metadata
+
+The optional `http_stream.metadata` feature delivers events to fMP4 players as ISO BMFF `emsg` boxes. An external analysis backend posts events to `POST /api/v1/metadata/{stream_key}` (`metadata:write`) using the same media DTS milliseconds as `analyze` and subtitle cues; the server prefixes the LL-HLS fMP4 part or `/{app}/{key}.mp4` fragment that covers each event, and H.264 SEI NAL units survive the remux. Events reset on a new publisher generation, are bounded by `max_events`, `max_event_bytes`, and `max_events_per_request`, and expire after five minutes. Plain HLS is MPEG-TS and carries no `emsg`; use the WebVTT rendition for text. See [fMP4 timed metadata](docs/recipes/timed-metadata.md).
+
 ### Management & Operations
 
 - **Web console** — Seven permission-aware tabs with multi-protocol preview and a dedicated `/console/publish` broadcaster workspace. All management views share the dark teal, mint/cyan/amber/coral visual system used by the console direction demo. Streams keeps fixed column tracks, restores a Preview action, and expands the selected row with four compact 60-second trends (bitrate, video FPS, audio FPS, and GOP duration) sampled once per second. The publish workspace captures the selected camera and microphone for WHIP/WebRTC, SIP, and GB28181, with a shared local preview and outbound statistics. Recent Audit is a surface inside Security, not a separate tab.
