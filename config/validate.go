@@ -77,6 +77,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateModerationConfig(cfg.Moderation); err != nil {
 		return err
 	}
+	if err := ValidateTranscriptConfig(cfg.Transcript); err != nil {
+		return err
+	}
 	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
 		return err
 	}
@@ -235,6 +238,39 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 		default:
 			return fmt.Errorf("moderation.rules[%d].action must be event or kick", i)
 		}
+	}
+	return nil
+}
+
+// ValidateTranscriptConfig checks the bounded rolling transcript. Disabled
+// transcript storage accepts any staged values.
+func ValidateTranscriptConfig(cfg TranscriptConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("transcript.stream_pattern must not be blank")
+	}
+	if cfg.MaxSegments < 1 || cfg.MaxSegments > 100000 {
+		return fmt.Errorf("transcript.max_segments must be between 1 and 100000")
+	}
+	if cfg.MaxBytes < 1024 || cfg.MaxBytes > 64<<20 {
+		return fmt.Errorf("transcript.max_bytes must be between 1024 and 67108864")
+	}
+	if cfg.MaxTextBytes < 64 || cfg.MaxTextBytes > 65536 {
+		return fmt.Errorf("transcript.max_text_bytes must be between 64 and 65536")
+	}
+	if cfg.MaxTextBytes > cfg.MaxBytes {
+		return fmt.Errorf("transcript.max_text_bytes must not exceed max_bytes")
+	}
+	if cfg.MaxSegmentsPerRequest < 1 || cfg.MaxSegmentsPerRequest > 256 {
+		return fmt.Errorf("transcript.max_segments_per_request must be between 1 and 256")
+	}
+	if cfg.Retention < 10*time.Second || cfg.Retention > 24*time.Hour {
+		return fmt.Errorf("transcript.retention must be between 10s and 24h")
+	}
+	if cfg.MaxStreams < 1 || cfg.MaxStreams > 65536 {
+		return fmt.Errorf("transcript.max_streams must be between 1 and 65536")
 	}
 	return nil
 }

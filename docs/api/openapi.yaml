@@ -852,6 +852,82 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/{streamKey}:
+    post:
+      tags: [transcript]
+      operationId: appendTranscriptSegments
+      summary: Append transcript segments
+      description: Requires transcript.enabled. Times use the stream's media DTS milliseconds. Reusing an id replaces that segment.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranscriptSegmentBatch'
+      responses:
+        '200': {description: Accepted segment count and retained total., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptIngestResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [transcript]
+      operationId: clearTranscript
+      summary: Clear the retained transcript for one stream
+      description: Requires transcript.enabled.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Transcript cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}, stream_key: {type: string}}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [transcript]
+      operationId: listTranscriptSegments
+      summary: List retained transcript segments
+      description: Returns the latest matching segments in chronological order. format=vtt renders a WebVTT document rebased to the earliest returned segment.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+        - {name: since_ms, in: query, schema: {type: integer, format: int64, minimum: 0}, description: Only segments ending after this media time.}
+        - {name: until_ms, in: query, schema: {type: integer, format: int64, minimum: 0}, description: Only segments starting before this media time.}
+        - {name: q, in: query, schema: {type: string, maxLength: 256}, description: Case-insensitive text filter.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}, description: Maximum segments; the latest matches are returned.}
+        - {name: format, in: query, schema: {type: string, enum: [json, vtt], default: json}}
+      responses:
+        '200':
+          description: Transcript segments or a WebVTT document.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TranscriptResult'}
+            text/vtt:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/status:
+    get:
+      tags: [transcript]
+      operationId: getTranscriptStatus
+      summary: Read transcript store status
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Transcript status., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]
@@ -1821,6 +1897,57 @@ components:
     TimedMetadataList:
       type: object
       properties: {stream_key: {type: string}, events: {type: array, items: {$ref: '#/components/schemas/TimedMetadataEvent'}}}
+    TranscriptSegment:
+      type: object
+      required: [start_ms, end_ms, text]
+      additionalProperties: false
+      properties:
+        id: {type: string, maxLength: 128, description: Optional caller segment ID; reusing it replaces the previous segment.}
+        start_ms: {type: integer, format: int64, minimum: 0}
+        end_ms: {type: integer, format: int64}
+        text: {type: string}
+        language: {type: string, maxLength: 32}
+        speaker: {type: string, maxLength: 64}
+        confidence: {type: number, minimum: 0, maximum: 1}
+    TranscriptSegmentBatch:
+      type: object
+      required: [segments]
+      additionalProperties: false
+      properties:
+        segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegment'}}
+    TranscriptIngestResult:
+      type: object
+      properties: {accepted: {type: integer}, segments: {type: integer}}
+    TranscriptSegmentRecord:
+      type: object
+      properties:
+        id: {type: string}
+        stream_key: {type: string}
+        start_ms: {type: integer, format: int64}
+        end_ms: {type: integer, format: int64}
+        text: {type: string}
+        language: {type: string}
+        speaker: {type: string}
+        confidence: {type: number}
+        source: {type: string}
+        received_at: {type: string, format: date-time}
+    TranscriptResult:
+      type: object
+      properties:
+        stream_key: {type: string}
+        segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
+        total: {type: integer}
+        truncated: {type: boolean}
+    TranscriptStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        from_analysis: {type: boolean}
+        streams: {type: integer}
+        segments: {type: integer}
+        accepted: {type: integer, format: int64}
+        dropped: {type: integer, format: int64}
     AnalyzeSessionStart:
       type: object
       required: [stream_key]

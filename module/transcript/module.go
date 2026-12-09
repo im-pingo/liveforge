@@ -1,0 +1,273 @@
+package transcript
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"path"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
+)
+
+const (
+	apiPrefix           = "/api/v1/transcripts"
+	hookConsumer        = "transcript"
+	analysisEventsExtra = "events"
+	maxSegmentDuration  = 10 * time.Minute
+	maxIDBytes          = 128
+	maxLanguageBytes    = 32
+	maxSpeakerBytes     = 64
+	defaultQueryLimit   = 200
+	maxQueryLimit       = 1000
+	maxSearchBytes      = 256
+)
+
+var errDisabled = errors.New("transcripts are disabled")
+
+// Module turns analysis results and direct ingest requests into a bounded
+// rolling transcript. It stores text only and never decodes media.
+type Module struct {
+	server *core.Server
+	cfg    atomic.Pointer[config.TranscriptConfig]
+	store  *store
+
+	accepted atomic.Uint64
+	dropped  atomic.Uint64
+}
+
+// Status is the bounded operator view of the transcript store.
+type Status struct {
+	Enabled       bool   `json:"enabled"`
+	StreamPattern string `json:"stream_pattern"`
+	FromAnalysis  bool   `json:"from_analysis"`
+	Streams       int    `json:"streams"`
+	Segments      int    `json:"segments"`
+	Accepted      uint64 `json:"accepted"`
+	Dropped       uint64 `json:"dropped"`
+}
+
+// NewModule creates a new transcript module.
+func NewModule() *Module {
+	return &Module{store: newStore()}
+}
+
+// Name returns the module name.
+func (m *Module) Name() string { return "transcript" }
+
+// Init binds the module to the server and publishes its endpoints.
+func (m *Module) Init(s *core.Server) error {
+	m.server = s
+	cfg := s.Config().Transcript
+	m.cfg.Store(&cfg)
+	m.store = newStore()
+	s.RegisterAPIHandler("POST "+apiPrefix+"/{stream_key...}",
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleIngest)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/{stream_key...}",
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleClear)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/status",
+		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/{stream_key...}",
+		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleQuery)))
+	slog.Info("enabled", "module", "transcript", "pattern", cfg.StreamPattern,
+		"from_analysis", cfg.FromAnalysis, "max_segments", cfg.MaxSegments,
+		"max_streams", cfg.MaxStreams, "retention", cfg.Retention)
+	return nil
+}
+
+// Hooks returns the async analysis-result hook.
+func (m *Module) Hooks() []core.HookRegistration {
+	return []core.HookRegistration{
+		{
+			Event:    core.EventAnalysisResult,
+			Mode:     core.HookAsync,
+			Priority: 65,
+			Consumer: hookConsumer,
+			Handler:  m.onAnalysisResult,
+		},
+	}
+}
+
+// PrepareReload validates and constructs the candidate configuration before
+// any state is mutated. The commit swaps the atomic configuration pointer.
+func (m *Module) PrepareReload(s *core.Server) (func(), error) {
+	cfg := s.Config().Transcript
+	return func() { m.cfg.Store(&cfg) }, nil
+}
+
+// OnReload applies transcript configuration changes.
+func (m *Module) OnReload(s *core.Server) error {
+	commit, err := m.PrepareReload(s)
+	if err != nil {
+		return err
+	}
+	commit()
+	return nil
+}
+
+// Close releases the module state.
+func (m *Module) Close() error { return nil }
+
+// Transcript implements core.TranscriptReader for the management plane.
+func (m *Module) Transcript(streamKey string, sinceMS, untilMS int64, query string, limit int) (core.TranscriptResult, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		return core.TranscriptResult{}, errDisabled
+	}
+	streamKey = strings.TrimSpace(streamKey)
+	if streamKey == "" {
+		return core.TranscriptResult{}, errors.New("stream key must not be empty")
+	}
+	if sinceMS < 0 || untilMS < 0 || (untilMS > 0 && untilMS <= sinceMS) {
+		return core.TranscriptResult{}, errors.New("invalid time window")
+	}
+	if limit <= 0 {
+		limit = defaultQueryLimit
+	}
+	if limit > maxQueryLimit {
+		limit = maxQueryLimit
+	}
+	if cfg.MaxSegments > 0 && limit > cfg.MaxSegments {
+		limit = cfg.MaxSegments
+	}
+	return m.store.query(streamKey, sinceMS, untilMS, query, limit, cfg.Retention), nil
+}
+
+func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || !cfg.FromAnalysis || !matchStreamPattern(cfg.StreamPattern, ctx.StreamKey) {
+		return nil
+	}
+	events, ok := ctx.Extra[analysisEventsExtra].([]core.AnalysisEvent)
+	if !ok || len(events) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	segments := make([]core.TranscriptSegment, 0, len(events))
+	for _, event := range events {
+		if !strings.EqualFold(strings.TrimSpace(event.Type), "transcript") {
+			continue
+		}
+		if final, ok := event.Data["final"].(bool); ok && !final {
+			continue
+		}
+		segment, ok := segmentFromAnalysis(ctx.StreamKey, event, *cfg, now)
+		if !ok {
+			m.dropped.Add(1)
+			continue
+		}
+		segments = append(segments, segment)
+	}
+	if len(segments) == 0 {
+		return nil
+	}
+	m.store.add(ctx.StreamKey, segments, *cfg)
+	m.accepted.Add(uint64(len(segments)))
+	return nil
+}
+
+func segmentFromAnalysis(streamKey string, event core.AnalysisEvent, cfg config.TranscriptConfig, now time.Time) (core.TranscriptSegment, bool) {
+	text := truncateUTF8(normalizeText(event.Text), cfg.MaxTextBytes)
+	if text == "" {
+		return core.TranscriptSegment{}, false
+	}
+	if event.StartMS < 0 || event.EndMS <= event.StartMS || event.EndMS-event.StartMS > maxSegmentDuration.Milliseconds() {
+		return core.TranscriptSegment{}, false
+	}
+	segment := core.TranscriptSegment{
+		StreamKey:  streamKey,
+		StartMS:    event.StartMS,
+		EndMS:      event.EndMS,
+		Text:       text,
+		Confidence: clampConfidence(event.Confidence),
+		Source:     "analysis",
+		ReceivedAt: now,
+	}
+	if raw, ok := event.Data["segment_id"].(string); ok {
+		segment.ID = truncateUTF8(strings.TrimSpace(raw), maxIDBytes)
+	}
+	if raw, ok := event.Data["language"].(string); ok {
+		segment.Language = truncateUTF8(strings.TrimSpace(raw), maxLanguageBytes)
+	}
+	if raw, ok := event.Data["speaker"].(string); ok {
+		segment.Speaker = truncateUTF8(strings.TrimSpace(raw), maxSpeakerBytes)
+	}
+	return segment, true
+}
+
+func (m *Module) status() Status {
+	cfg := m.cfg.Load()
+	st := Status{}
+	if cfg != nil {
+		st.Enabled = cfg.Enabled
+		st.StreamPattern = cfg.StreamPattern
+		st.FromAnalysis = cfg.FromAnalysis
+	}
+	if m.store != nil {
+		st.Streams, st.Segments = m.store.stats()
+	}
+	st.Accepted = m.accepted.Load()
+	st.Dropped = m.dropped.Load()
+	return st
+}
+
+// matchStreamPattern reports whether a stream key matches the configured
+// glob pattern.
+func matchStreamPattern(pattern, streamKey string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	matched, err := path.Match(pattern, streamKey)
+	return err == nil && matched
+}
+
+// normalizeText strips control characters while keeping line breaks and tabs.
+func normalizeText(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	var b strings.Builder
+	b.Grow(len(text))
+	for _, r := range text {
+		switch {
+		case r == '\n' || r == '\t':
+			b.WriteRune(r)
+		case r < 0x20 || r == 0x7F:
+			continue
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func truncateUTF8(text string, limit int) string {
+	if limit <= 0 || len(text) <= limit {
+		return text
+	}
+	cut := limit
+	for cut > 0 && (text[cut]&0xC0) == 0x80 {
+		cut--
+	}
+	return text[:cut]
+}
+
+func clampConfidence(value float64) float64 {
+	switch {
+	case value < 0:
+		return 0
+	case value > 1:
+		return 1
+	default:
+		return value
+	}
+}
+
+var (
+	_ core.Reloadable       = (*Module)(nil)
+	_ core.ReloadPreparer   = (*Module)(nil)
+	_ core.TranscriptReader = (*Module)(nil)
+)

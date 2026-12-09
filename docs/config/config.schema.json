@@ -93,6 +93,9 @@
     "moderation": {
       "$ref": "#/$defs/moderation"
     },
+    "transcript": {
+      "$ref": "#/$defs/transcript"
+    },
     "voiceai": {
       "$ref": "#/$defs/voiceai"
     }
@@ -393,7 +396,18 @@
         },
         "preset": {
           "type": "string",
-          "enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"]
+          "enum": [
+            "ultrafast",
+            "superfast",
+            "veryfast",
+            "faster",
+            "fast",
+            "medium",
+            "slow",
+            "slower",
+            "veryslow",
+            "placebo"
+          ]
         },
         "crf": {
           "type": "integer",
@@ -1538,7 +1552,10 @@
         },
         "storage": {
           "type": "string",
-          "enum": ["local", "s3"],
+          "enum": [
+            "local",
+            "s3"
+          ],
           "x-liveforge-reload": "restart_required"
         },
         "stream_pattern": {
@@ -1626,7 +1643,10 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["jobs", "stream"],
+          "enum": [
+            "jobs",
+            "stream"
+          ],
           "description": "jobs posts one bounded request per window to endpoint; stream keeps a WebSocket session open and exchanges windows and events on it.",
           "x-liveforge-reload": "hot_reload"
         },
@@ -2094,6 +2114,62 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "transcript": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Bounded rolling per-stream transcript built from analysis backend events of type transcript and from the ingest API. The module stores text only and never decodes media.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "from_analysis": {
+          "type": "boolean",
+          "description": "Store transcript events emitted by the analysis backend.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_segments": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 67108864,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_text_bytes": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 65536,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_segments_per_request": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256,
+          "x-liveforge-reload": "hot_reload"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Segments older than this are dropped.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_streams": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536,
           "x-liveforge-reload": "hot_reload"
         }
       }

@@ -120,6 +120,12 @@ Release artifacts remain conditional: source builds are available from the repos
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. Status and hit history are exposed under `server:read`.
 
+### Rolling Transcript (Optional)
+
+- The optional `transcript` module keeps a bounded in-memory rolling transcript per stream. It stores `type: "transcript"` events from the analysis backend (honoring `final: false`, `data.segment_id` upserts, `data.language`, and `data.speaker`) and segments appended through `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`).
+- `GET /api/v1/transcripts/{stream_key}` requires `streams:read`, filters by `since_ms`, `until_ms`, `q`, and `limit` (latest matches in chronological order), and renders WebVTT with `format=vtt`, rebased to the earliest returned segment. `DELETE` clears one stream; `GET /api/v1/transcripts/status` requires `server:read`. JSON responses use `Cache-Control: no-store`.
+- Bounds: `max_segments`, `max_bytes`, `max_text_bytes`, `max_segments_per_request`, `retention`, and `max_streams` (least-recently-used eviction). Transcripts survive publisher replacement and are not persisted across restarts. The `liveforge_get_transcript` MCP tool exposes the same query.
+
 ### Voice AI Bridge (Optional)
 
 - The optional `voiceai` module bridges inbound G.711 SIP calls to an external duplex WebSocket backend. LiveForge decodes call audio to PCM16, streams bounded 20 ms chunks, and encodes returned PCM with the negotiated codec.

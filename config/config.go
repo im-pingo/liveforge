@@ -28,6 +28,7 @@ type Config struct {
 	Capture    CaptureConfig    `yaml:"capture"`
 	Analyze    AnalyzeConfig    `yaml:"analyze"`
 	Moderation ModerationConfig `yaml:"moderation"`
+	Transcript TranscriptConfig `yaml:"transcript"`
 	VoiceAI    VoiceAIConfig    `yaml:"voiceai"`
 	DVR        DVRConfig        `yaml:"dvr"`
 	API        APIConfig        `yaml:"api"`
@@ -642,6 +643,21 @@ type ModerationRule struct {
 	Label    string  `yaml:"label"`
 	MinScore float64 `yaml:"min_score"`
 	Action   string  `yaml:"action"`
+}
+
+// TranscriptConfig controls the rolling per-stream transcript built from
+// analysis backend events of type "transcript" and from the ingest API. The
+// module stores text only; it never decodes media.
+type TranscriptConfig struct {
+	Enabled               bool          `yaml:"enabled"`
+	StreamPattern         string        `yaml:"stream_pattern"`
+	FromAnalysis          bool          `yaml:"from_analysis"`
+	MaxSegments           int           `yaml:"max_segments"`
+	MaxBytes              int           `yaml:"max_bytes"`
+	MaxTextBytes          int           `yaml:"max_text_bytes"`
+	MaxSegmentsPerRequest int           `yaml:"max_segments_per_request"`
+	Retention             time.Duration `yaml:"retention"`
+	MaxStreams            int           `yaml:"max_streams"`
 }
 
 // VoiceAIConfig controls the optional duplex voice bridge for inbound SIP

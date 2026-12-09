@@ -348,6 +348,20 @@ moderation:
     #     label: nsfw
     #     min_score: 0.8
     #     action: event
+transcript:
+    # Rolling per-stream transcript built from analysis events of type
+    # "transcript" and from POST /api/v1/transcripts/{stream_key}. Text only;
+    # no media is decoded. GET /api/v1/transcripts/{stream_key} returns JSON,
+    # or WebVTT with format=vtt. Analysis ingest requires analyze.enabled.
+    enabled: false
+    stream_pattern: "*"
+    from_analysis: true
+    max_segments: 2000
+    max_bytes: 1048576
+    max_text_bytes: 4096
+    max_segments_per_request: 32
+    retention: 1h
+    max_streams: 512
 voiceai:
     # Duplex voice bridge for inbound SIP calls. Call audio is decoded from
     # G.711 to PCM16 and streamed to an external WebSocket backend; returned
