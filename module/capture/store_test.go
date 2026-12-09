@@ -199,7 +199,7 @@ func newMemoryObjectStore() *memoryObjectStore {
 	return &memoryObjectStore{objects: make(map[string][]byte)}
 }
 
-func (m *memoryObjectStore) Put(_ context.Context, key string, reader io.Reader, size int64, _ string) (objectstore.Info, error) {
+func (m *memoryObjectStore) Put(_ context.Context, key string, reader io.ReadSeeker, size int64, _ string) (objectstore.Info, error) {
 	data, err := io.ReadAll(io.LimitReader(reader, size+1))
 	if err != nil {
 		return objectstore.Info{}, err

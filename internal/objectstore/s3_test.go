@@ -3,6 +3,8 @@ package objectstore
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -26,10 +28,18 @@ type fakeS3Object struct {
 
 // fakeS3 implements the path-style subset of S3 the store uses. Requests are
 // unsigned from the client's perspective; the fake ignores signatures.
+type fakeS3Request struct {
+	method string
+	path   string
+	query  string
+	header http.Header
+}
+
 type fakeS3 struct {
-	mu      sync.Mutex
-	bucket  string
-	objects map[string]fakeS3Object
+	mu       sync.Mutex
+	bucket   string
+	objects  map[string]fakeS3Object
+	requests []fakeS3Request
 }
 
 func newFakeS3(t *testing.T, bucket string) (*fakeS3, *httptest.Server) {
@@ -42,6 +52,9 @@ func newFakeS3(t *testing.T, bucket string) (*fakeS3, *httptest.Server) {
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	bucket, objectKey, hasObject := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	f.mu.Lock()
+	f.requests = append(f.requests, fakeS3Request{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, header: r.Header.Clone()})
+	f.mu.Unlock()
 	if bucket != f.bucket {
 		http.Error(w, "no such bucket", http.StatusNotFound)
 		return
@@ -233,6 +246,40 @@ func TestS3StoreRoundTrip(t *testing.T) {
 	}
 	if _, err := store.Stat(ctx, "cap_a.jpg"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stat after delete = %v, want ErrNotFound", err)
+	}
+}
+
+func TestS3StoreSignsRequests(t *testing.T) {
+	store, fake := newTestS3Store(t)
+	data := []byte("signed payload")
+	if _, err := store.Put(context.Background(), "cap_signed.jpg", bytes.NewReader(data), int64(len(data)), "image/jpeg"); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var put *fakeS3Request
+	for i := range fake.requests {
+		if fake.requests[i].method == http.MethodPut {
+			put = &fake.requests[i]
+			break
+		}
+	}
+	if put == nil {
+		t.Fatal("no PUT request recorded")
+	}
+	auth := put.header.Get("Authorization")
+	if !strings.HasPrefix(auth, "AWS4-HMAC-SHA256 Credential=access/") || !strings.Contains(auth, "/us-east-1/s3/aws4_request") {
+		t.Fatalf("authorization = %q", auth)
+	}
+	if !strings.Contains(auth, "SignedHeaders=") || !strings.Contains(auth, "x-amz-content-sha256") {
+		t.Fatalf("authorization lacks signed payload hash: %q", auth)
+	}
+	if got, want := put.header.Get("X-Amz-Content-Sha256"), hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("payload hash = %q, want %q", got, want)
+	}
+	if got := put.header.Get("X-Amz-Date"); got == "" {
+		t.Fatal("missing X-Amz-Date")
 	}
 }
 

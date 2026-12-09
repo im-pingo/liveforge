@@ -30,7 +30,7 @@ type ReadSeekCloser interface {
 // Store is the object storage contract. Keys are relative to the backend's
 // configured prefix.
 type Store interface {
-	Put(ctx context.Context, key string, reader io.Reader, size int64, contentType string) (Info, error)
+	Put(ctx context.Context, key string, reader io.ReadSeeker, size int64, contentType string) (Info, error)
 	Open(ctx context.Context, key string) (ReadSeekCloser, Info, error)
 	Stat(ctx context.Context, key string) (Info, error)
 	Delete(ctx context.Context, key string) error
