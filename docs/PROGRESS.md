@@ -131,8 +131,10 @@ Release artifacts remain conditional: source builds are available from the repos
 
 ### Voice AI Bridge (Optional)
 
-- The optional `voiceai` module bridges inbound G.711 SIP calls to an external duplex WebSocket backend. LiveForge decodes call audio to PCM16, streams bounded 20 ms chunks, and encodes returned PCM with the negotiated codec.
-- Playback uses a bounded queue of about two seconds, 20 ms RTP pacing, and a `clear` control message for barge-in. A backend disconnect ends only the bridge; the call stays up.
+- The optional `voiceai` module bridges G.711 SIP calls to an external duplex WebSocket backend. LiveForge decodes call audio to PCM16, streams bounded 20 ms chunks, and encodes returned PCM with the negotiated codec.
+- Outbound calls: `POST /api/v1/voiceai/calls` (`voiceai:call`, audited) dials a SIP target with a PCMA/PCMU offer, publishes the remote side into a fresh stream, and attaches the bridge with `direction: outbound`; `GET /api/v1/voiceai/calls` lists bridges and `DELETE /api/v1/voiceai/calls/{call_id}` stops the bridge and hangs up. Requires `voiceai.outbound.enabled`.
+- Reconnect: a dropped or failed backend socket retries with bounded exponential backoff (1s up to `reconnect_max_delay`, default 30s) while the call stays up, sending `resume: true`; `reconnect: false` restores one-connection behavior.
+- Playback uses a bounded queue of about two seconds, 20 ms RTP pacing, and a `clear` control message for barge-in.
 - `GET /api/v1/voiceai/status` reports a credential-redacted endpoint and bounded counters under `server:read` with `Cache-Control: no-store`.
 
 ### SIP Gateway

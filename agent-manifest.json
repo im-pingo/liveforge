@@ -500,7 +500,7 @@
     "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits with review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits",
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
-    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, active calls, frames/bytes sent, playback frames, clears, drops, and a bounded last error; server:read; Cache-Control: no-store",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, and a bounded last error; server:read; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
       "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
@@ -620,7 +620,8 @@
       "recording_media": "Only completed recordings are downloadable or playable; active and failed recordings return HTTP 409 with a JSON error and no media body",
       "gb28181": "protocol-specific device/channel endpoints may return direct JSON",
       "webrtc": "SDP success and plain-text errors; requested WHEP codec mismatch returns 415, internal track setup returns 500, and WHEP session status returns JSON diagnostics"
-    }
+    },
+    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); JSON responses use Cache-Control: no-store"
   },
   "operations": {
     "media_analysis": {
@@ -694,9 +695,10 @@
       "docs": "docs/recipes/moderation.md"
     },
     "voice_ai_bridge": {
-      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint)",
-      "requires": "sip.enabled and sip.gateway.enabled; inbound calls only",
-      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, codec, sample_rate, channels, format",
+      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint); GET /api/v1/voiceai/calls lists active bridges",
+      "requires": "sip.enabled and sip.gateway.enabled; outbound calls additionally require voiceai.outbound.enabled",
+      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, and resume after reconnect",
+      "outbound": "POST /api/v1/voiceai/calls dials a target (PCMA/PCMU offer), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
       "uplink": "caller G.711 audio is decoded to PCM16 and streamed to the backend; ring overwrites skip the gap",
       "downlink": "backend PCM is encoded with the negotiated G.711 codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
       "failure": "a backend disconnect or write failure ends only the bridge; the SIP call stays up and no audio is played",

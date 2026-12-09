@@ -189,6 +189,7 @@ func (gw *Gateway) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
 		PublisherID: "sip-" + callID,
 		Protocol:    "sip",
 		RemoteAddr:  fmt.Sprintf("%s:%d", remoteAddress(offerSDP), audioMedia.Port),
+		Extra:       map[string]any{"direction": "inbound", "call_id": callID},
 	}
 	if err := gw.eventBus.EmitSync(core.EventPublish, publishCtx); err != nil {
 		gw.metrics.setupFailures.Add(1)
@@ -765,7 +766,7 @@ func (gw *Gateway) ActiveCalls() int {
 	return len(gw.sessions)
 }
 
-// PlayAudio queues encoded audio for the active inbound call publishing to
+// PlayAudio queues encoded audio for the active duplex call publishing to
 // streamKey. It reports false when no such call exists or its queue is full.
 func (gw *Gateway) PlayAudio(streamKey string, payload []byte) bool {
 	if gw == nil || streamKey == "" || len(payload) == 0 {
@@ -774,14 +775,14 @@ func (gw *Gateway) PlayAudio(streamKey string, payload []byte) bool {
 	gw.mu.RLock()
 	defer gw.mu.RUnlock()
 	for _, session := range gw.sessions {
-		if session.streamKey == streamKey && session.direction == "inbound" {
+		if session.streamKey == streamKey && session.playbackEnabled.Load() {
 			return session.queuePlayback(payload)
 		}
 	}
 	return false
 }
 
-// ClearPlayback discards queued playback audio for an inbound call.
+// ClearPlayback discards queued playback audio for a duplex call.
 func (gw *Gateway) ClearPlayback(streamKey string) {
 	if gw == nil || streamKey == "" {
 		return
@@ -789,7 +790,7 @@ func (gw *Gateway) ClearPlayback(streamKey string) {
 	gw.mu.RLock()
 	defer gw.mu.RUnlock()
 	for _, session := range gw.sessions {
-		if session.streamKey == streamKey && session.direction == "inbound" {
+		if session.streamKey == streamKey && session.playbackEnabled.Load() {
 			session.clearPlayback()
 			return
 		}
@@ -1001,7 +1002,7 @@ func (gw *Gateway) finishSession(session *CallSession, state CallState, err erro
 	stream := session.stream
 	publisher := session.publisher
 	session.mu.RUnlock()
-	if session.direction == "inbound" && stream != nil && publisher != nil {
+	if stream != nil && publisher != nil {
 		currentPublisher := stream.Publisher()
 		if currentPublisher != nil && currentPublisher.ID() == publisher.id {
 			stream.RemovePublisherIf(currentPublisher)
@@ -1017,6 +1018,7 @@ func (gw *Gateway) finishSession(session *CallSession, state CallState, err erro
 				PublisherID:         publisher.ID(),
 				Protocol:            "sip",
 				RemoteAddr:          session.snapshot().RemoteAddress,
+				Extra:               map[string]any{"direction": session.direction, "call_id": session.callID},
 			}); eventErr != nil {
 				slog.Warn("failed to enqueue publish stop lifecycle event", "module", "sipgateway", "call", session.callID, "error", eventErr)
 			}

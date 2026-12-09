@@ -671,16 +671,92 @@ paths:
                   enabled: {type: boolean}
                   endpoint: {type: string}
                   stream_pattern: {type: string}
+                  outbound_enabled: {type: boolean}
+                  outbound_stream_prefix: {type: string}
                   active_calls: {type: integer}
                   frames_sent: {type: integer}
                   bytes_sent: {type: integer}
                   playback_frames: {type: integer}
                   clears: {type: integer}
+                  reconnects: {type: integer}
                   dropped: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/voiceai/calls:
+    get:
+      tags: [voiceai]
+      operationId: listVoiceAICalls
+      summary: List active voice bridges
+      description: Returns one entry per active bridge with direction, call identity, connection state, reconnect count, and frames sent. Requires voiceai to be enabled.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Active voice bridges.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  calls:
+                    type: array
+                    items: {$ref: '#/components/schemas/VoiceAICall'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    post:
+      tags: [voiceai]
+      operationId: dialVoiceAICall
+      summary: Place an outbound SIP call and bridge it to the voice backend
+      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
+      x-liveforge-permission: voiceai:call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [target]
+              properties:
+                target: {type: string, description: 'SIP user or sip: URI, for example sip:1002@example.com.'}
+                stream_key: {type: string, description: 'Optional stream key for the call; generated when omitted.'}
+      responses:
+        '201':
+          description: Call established and bridged.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  call_id: {type: string}
+                  stream_key: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Outbound calls are disabled or the stream already has a publisher.}
+        '429': {description: The SIP gateway call limit was reached.}
+        '502': {description: The SIP peer rejected or failed the call.}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {description: The SIP INVITE timed out.}
+  /api/v1/voiceai/calls/{callId}:
+    delete:
+      tags: [voiceai]
+      operationId: hangupVoiceAICall
+      summary: Hang up a SIP call bridged by the voice AI module
+      description: Stops the backend bridge and terminates the SIP dialog. Audited.
+      x-liveforge-permission: voiceai:call
+      parameters:
+        - {$ref: '#/components/parameters/CallId'}
+      responses:
+        '200': {description: Call terminated.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/captures/snapshot/{streamKey}:
     post:
       tags: [capture]
@@ -1906,6 +1982,18 @@ components:
     GBSessionStart: {type: object, required: [stream_key, session_id], properties: {stream_key: {type: string}, session_id: {type: string}}}
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
+    VoiceAICall:
+      type: object
+      description: One active voice bridge.
+      properties:
+        stream_key: {type: string}
+        call_id: {type: string}
+        direction: {type: string, enum: [inbound, outbound]}
+        publisher_id: {type: string}
+        state: {type: string, enum: [connected, reconnecting]}
+        started_at: {type: string, format: date-time}
+        reconnects: {type: integer}
+        frames_sent: {type: integer}
     ModerationHit:
       type: object
       properties:

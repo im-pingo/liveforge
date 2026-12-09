@@ -2137,7 +2137,7 @@
     "voiceai": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Duplex voice bridge for inbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket; returned PCM is encoded into the negotiated codec and played back into the call.",
+      "description": "Duplex voice bridge for inbound and outbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket; returned PCM is encoded into the negotiated codec and played back into the call.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -2176,6 +2176,32 @@
         "timeout": {
           "$ref": "#/$defs/duration",
           "x-liveforge-reload": "hot_reload"
+        },
+        "reconnect": {
+          "type": "boolean",
+          "description": "Re-establish the backend WebSocket while the call stays up.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "reconnect_max_delay": {
+          "$ref": "#/$defs/duration",
+          "description": "Upper bound for reconnect backoff, 1s-10m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "outbound": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Operator-initiated outbound calls bridged to the voice backend.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "stream_prefix": {
+              "type": "string",
+              "description": "Prefix for generated stream keys; one stream per outbound call.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },

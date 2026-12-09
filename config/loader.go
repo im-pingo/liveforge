@@ -340,6 +340,11 @@ func defaults() *Config {
 			QueueSize:       32,
 			MaxMessageBytes: 64 << 10,
 			Timeout:         10 * time.Second,
+			Reconnect:       true,
+			ReconnectMax:    30 * time.Second,
+			Outbound: VoiceAIOutboundConfig{
+				StreamPrefix: "sip/voiceai",
+			},
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -14,6 +16,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
+	"github.com/im-pingo/liveforge/pkg/util"
 )
 
 // audioBridge is implemented by the SIP gateway module. It is declared here
@@ -23,15 +26,30 @@ type audioBridge interface {
 	ClearPlayback(streamKey string)
 }
 
-const voiceSampleRate = 8000
+// outboundDialer is implemented by the SIP gateway module. Outbound calls
+// publish the remote side into a stream and accept playback audio, which is
+// the duplex shape the bridge needs.
+type outboundDialer interface {
+	DialInteractive(ctx context.Context, targetURI, streamKey string) (string, error)
+	Hangup(callID string) error
+}
+
+const (
+	voiceSampleRate = 8000
+	minReconnect    = time.Second
+	maxReconnect    = 30 * time.Second
+)
 
 // bridge taps one publishing call and keeps one duplex WebSocket to the voice
-// backend for its lifetime.
+// backend for its lifetime. The WebSocket is re-established with bounded
+// exponential backoff while the call stays up.
 type bridge struct {
 	module      *Module
 	stream      *core.Stream
 	key         string
 	publisherID string
+	callID      string
+	direction   string
 	cfg         config.VoiceAIConfig
 
 	ctx    context.Context
@@ -39,18 +57,26 @@ type bridge struct {
 	done   chan struct{}
 	onDone func()
 
-	audio   chan []byte
-	writeMu sync.Mutex
+	startedAt time.Time
+	codec     avframe.CodecType
+	audio     chan []byte
+	writeMu   sync.Mutex
+
+	connected  atomic.Bool
+	reconnects atomic.Uint64
+	framesSent atomic.Uint64
 }
 
 type startMessage struct {
 	Type       string `json:"type"`
 	StreamKey  string `json:"stream_key"`
+	CallID     string `json:"call_id,omitempty"`
 	Direction  string `json:"direction"`
 	Codec      string `json:"codec"`
 	SampleRate int    `json:"sample_rate"`
 	Channels   int    `json:"channels"`
 	Format     string `json:"format"`
+	Resume     bool   `json:"resume,omitempty"`
 }
 
 type controlMessage struct {
@@ -64,10 +90,12 @@ func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg conf
 		stream:      stream,
 		key:         key,
 		publisherID: publisherID,
+		direction:   "inbound",
 		cfg:         cfg,
 		ctx:         ctx,
 		cancel:      cancel,
 		done:        make(chan struct{}),
+		startedAt:   time.Now().UTC(),
 		audio:       make(chan []byte, cfg.QueueSize),
 	}
 }
@@ -88,7 +116,7 @@ func (b *bridge) run() {
 		return
 	}
 	codec := snapshot.MediaInfo.AudioCodec
-	if codec != avframe.CodecG711U && codec != avframe.CodecG711A {
+	if !supportedCallCodec(codec) {
 		b.module.setLastError("voiceai: unsupported call codec " + codec.String())
 		return
 	}
@@ -96,37 +124,40 @@ func (b *bridge) run() {
 		b.module.setLastError("voiceai: unsupported call sample rate")
 		return
 	}
-
-	dialCtx, cancelDial := context.WithTimeout(b.ctx, b.cfg.Timeout)
-	conn, _, err := websocket.Dial(dialCtx, b.cfg.Endpoint, &websocket.DialOptions{HTTPHeader: headerFromMap(b.cfg.Headers)}) //nolint:bodyclose // the websocket library owns the upgrade response body
-	cancelDial()
-	if err != nil {
-		b.module.setLastError("voiceai dial: " + err.Error())
-		slog.Warn("voice backend dial failed", "module", "voiceai", "stream", b.key, "error", err)
-		return
-	}
-	defer b.closeConn(conn)
-	conn.SetReadLimit(b.cfg.MaxMessageBytes)
-
-	if err := b.writeJSON(conn, startMessage{
-		Type:       "start",
-		StreamKey:  b.key,
-		Direction:  "inbound",
-		Codec:      codec.String(),
-		SampleRate: voiceSampleRate,
-		Channels:   1,
-		Format:     "pcm_s16le",
-	}); err != nil {
-		b.module.setLastError("voiceai start: " + err.Error())
-		return
-	}
+	b.codec = codec
 
 	reader := b.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
 
-	go b.writeLoop(conn)
-	go b.readLoop(conn, codec)
+	pumpDone := make(chan struct{})
+	go func() {
+		defer close(pumpDone)
+		b.pump(reader, codec)
+	}()
+	sessionDone := make(chan struct{})
+	go func() {
+		defer close(sessionDone)
+		b.sessions()
+	}()
 
+	select {
+	case <-b.ctx.Done():
+	case <-pumpDone:
+	case <-sessionDone:
+	}
+}
+
+// supportedCallCodec reports whether call audio can be converted to and from
+// the PCM16 stream the voice backend consumes.
+func supportedCallCodec(codec avframe.CodecType) bool {
+	return codec == avframe.CodecG711U || codec == avframe.CodecG711A
+}
+
+// pump reads call audio and hands PCM to the active backend session. Audio is
+// dropped when no session is consuming it; the backend receives live audio
+// only and must re-establish state after resume.
+func (b *bridge) pump(reader *util.RingReader[*avframe.AVFrame], codec avframe.CodecType) {
+	defer b.cancel()
 	for {
 		frame, ok, readErr := core.ReadFrameContext(b.ctx, reader)
 		if readErr != nil {
@@ -155,39 +186,136 @@ func (b *bridge) run() {
 	}
 }
 
-func (b *bridge) writeLoop(conn *websocket.Conn) {
+// sessions keeps one backend WebSocket alive for the life of the call. A
+// failed dial or a dropped connection retries with exponential backoff until
+// the call ends, the backend sends stop, or reconnect is disabled.
+func (b *bridge) sessions() {
+	backoff := minReconnect
+	maxDelay := b.cfg.ReconnectMax
+	if maxDelay <= 0 {
+		maxDelay = maxReconnect
+	}
+	resume := false
 	for {
+		if b.ctx.Err() != nil {
+			return
+		}
+		connected := b.session(resume)
+		if b.ctx.Err() != nil {
+			return
+		}
+		if !b.cfg.Reconnect {
+			b.cancel()
+			return
+		}
+		if connected {
+			backoff = minReconnect
+			resume = true
+		}
+		b.module.reconnects.Add(1)
+		b.reconnects.Add(1)
+		b.drainAudio()
+		b.module.setLastError("voiceai: reconnecting to the voice backend")
 		select {
+		case <-time.After(backoff):
 		case <-b.ctx.Done():
 			return
-		case pcm, ok := <-b.audio:
-			if !ok {
-				return
-			}
-			ctx, cancel := context.WithTimeout(b.ctx, b.cfg.Timeout)
-			err := b.write(ctx, conn, websocket.MessageBinary, pcm)
+		}
+		if next := backoff * 2; next < maxDelay {
+			backoff = next
+		} else {
+			backoff = maxDelay
+		}
+	}
+}
+
+// session runs one backend connection until it fails or the call ends. It
+// reports whether the connection was established.
+func (b *bridge) session(resume bool) bool {
+	dialCtx, cancelDial := context.WithTimeout(b.ctx, b.cfg.Timeout)
+	conn, _, err := websocket.Dial(dialCtx, b.cfg.Endpoint, &websocket.DialOptions{HTTPHeader: headerFromMap(b.cfg.Headers)}) //nolint:bodyclose // the websocket library owns the upgrade response body
+	cancelDial()
+	if err != nil {
+		if b.ctx.Err() == nil {
+			b.module.setLastError("voiceai dial: " + err.Error())
+			slog.Warn("voice backend dial failed", "module", "voiceai", "stream", b.key, "error", err)
+		}
+		return false
+	}
+	defer b.closeConn(conn)
+	conn.SetReadLimit(b.cfg.MaxMessageBytes)
+
+	if err := b.writeJSON(conn, startMessage{
+		Type:       "start",
+		StreamKey:  b.key,
+		CallID:     b.callID,
+		Direction:  b.direction,
+		Codec:      b.codec.String(),
+		SampleRate: voiceSampleRate,
+		Channels:   1,
+		Format:     "pcm_s16le",
+		Resume:     resume,
+	}); err != nil {
+		if b.ctx.Err() == nil {
+			b.module.setLastError("voiceai start: " + err.Error())
+		}
+		return false
+	}
+
+	b.connected.Store(true)
+	defer b.connected.Store(false)
+
+	sessCtx, sessCancel := context.WithCancel(b.ctx)
+	defer sessCancel()
+	go func() {
+		defer sessCancel()
+		b.writeLoop(sessCtx, conn)
+	}()
+	b.readLoop(sessCtx, conn)
+	return true
+}
+
+func (b *bridge) drainAudio() {
+	for {
+		select {
+		case <-b.audio:
+		default:
+			return
+		}
+	}
+}
+
+func (b *bridge) writeLoop(ctx context.Context, conn *websocket.Conn) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case pcm := <-b.audio:
+			writeCtx, cancel := context.WithTimeout(ctx, b.cfg.Timeout)
+			err := b.write(writeCtx, conn, websocket.MessageBinary, pcm)
 			cancel()
 			if err != nil {
-				b.module.setLastError("voiceai write: " + err.Error())
-				b.cancel()
+				if ctx.Err() == nil {
+					b.module.setLastError("voiceai write: " + err.Error())
+				}
 				return
 			}
 			b.module.framesSent.Add(1)
+			b.framesSent.Add(1)
 			b.module.bytesSent.Add(uint64(len(pcm)))
 		}
 	}
 }
 
-func (b *bridge) readLoop(conn *websocket.Conn, codec avframe.CodecType) {
-	defer b.cancel()
+func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 	for {
-		messageType, data, err := conn.Read(b.ctx)
+		messageType, data, err := conn.Read(ctx)
 		if err != nil {
 			return
 		}
 		switch messageType {
 		case websocket.MessageBinary:
-			payload, ok := encodeFromPCM(codec, data)
+			payload, ok := encodeFromPCM(b.codec, data)
 			if !ok {
 				continue
 			}
@@ -218,8 +346,10 @@ func (b *bridge) readLoop(conn *websocket.Conn, codec avframe.CodecType) {
 func (b *bridge) closeConn(conn *websocket.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if data, err := json.Marshal(controlMessage{Type: "stop"}); err == nil {
-		_ = b.write(ctx, conn, websocket.MessageText, data)
+	if b.ctx.Err() != nil {
+		if data, err := json.Marshal(controlMessage{Type: "stop"}); err == nil {
+			_ = b.write(ctx, conn, websocket.MessageText, data)
+		}
 	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 }
@@ -249,4 +379,22 @@ func headerFromMap(values map[string]string) http.Header {
 		out.Set(name, value)
 	}
 	return out
+}
+
+// callMetadata reads the gateway-provided direction and call identity from a
+// publish event, falling back to the publisher ID convention.
+func callMetadata(ctx *core.EventContext) (direction, callID string) {
+	direction = "inbound"
+	if ctx.Extra != nil {
+		if value, ok := ctx.Extra["direction"].(string); ok && value != "" {
+			direction = value
+		}
+		if value, ok := ctx.Extra["call_id"].(string); ok {
+			callID = value
+		}
+	}
+	if callID == "" && strings.HasPrefix(ctx.PublisherID, "sip-") {
+		callID = strings.TrimPrefix(ctx.PublisherID, "sip-")
+	}
+	return direction, callID
 }

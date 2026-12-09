@@ -690,13 +690,22 @@ type AlarmEnrichConfig struct {
 // calls. Encoded call audio is forwarded to an external WebSocket backend as
 // PCM16, and returned PCM is encoded and played back into the call.
 type VoiceAIConfig struct {
-	Enabled         bool              `yaml:"enabled"`
-	Endpoint        string            `yaml:"endpoint"`
-	StreamPattern   string            `yaml:"stream_pattern"`
-	Headers         map[string]string `yaml:"headers"`
-	QueueSize       int               `yaml:"queue_size"`
-	MaxMessageBytes int64             `yaml:"max_message_bytes"`
-	Timeout         time.Duration     `yaml:"timeout"`
+	Enabled         bool                  `yaml:"enabled"`
+	Endpoint        string                `yaml:"endpoint"`
+	StreamPattern   string                `yaml:"stream_pattern"`
+	Headers         map[string]string     `yaml:"headers"`
+	QueueSize       int                   `yaml:"queue_size"`
+	MaxMessageBytes int64                 `yaml:"max_message_bytes"`
+	Timeout         time.Duration         `yaml:"timeout"`
+	Reconnect       bool                  `yaml:"reconnect"`
+	ReconnectMax    time.Duration         `yaml:"reconnect_max_delay"`
+	Outbound        VoiceAIOutboundConfig `yaml:"outbound"`
+}
+
+// VoiceAIOutboundConfig controls backend-initiated outbound calls.
+type VoiceAIOutboundConfig struct {
+	Enabled      bool   `yaml:"enabled"`
+	StreamPrefix string `yaml:"stream_prefix"`
 }
 
 // DVRConfig holds DVR/time-shift playback settings.
