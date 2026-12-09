@@ -8,33 +8,34 @@ const DefaultRuntimeSourceMaxBytes int64 = 4 << 20
 
 // Config is the root configuration for the streaming server.
 type Config struct {
-	Server     ServerConfig     `yaml:"server"`
-	TLS        TLSConfig        `yaml:"tls"`
-	Limits     LimitsConfig     `yaml:"limits"`
-	Storage    StorageConfig    `yaml:"storage"`
-	RTMP       RTMPConfig       `yaml:"rtmp"`
-	RTSP       RTSPConfig       `yaml:"rtsp"`
-	HTTP       HTTPConfig       `yaml:"http_stream"`
-	WS         WSConfig         `yaml:"websocket"`
-	WebRTC     WebRTCConfig     `yaml:"webrtc"`
-	SRT        SRTConfig        `yaml:"srt"`
-	SIP        SIPConfig        `yaml:"sip"`
-	GB28181    GB28181Config    `yaml:"gb28181"`
-	Stream     StreamConfig     `yaml:"stream"`
-	Auth       AuthConfig       `yaml:"auth"`
-	Notify     NotifyConfig     `yaml:"notify"`
-	Cluster    ClusterConfig    `yaml:"cluster"`
-	Record     RecordConfig     `yaml:"record"`
-	Capture    CaptureConfig    `yaml:"capture"`
-	Analyze    AnalyzeConfig    `yaml:"analyze"`
-	Moderation ModerationConfig `yaml:"moderation"`
-	Transcript TranscriptConfig `yaml:"transcript"`
-	VoiceAI    VoiceAIConfig    `yaml:"voiceai"`
-	DVR        DVRConfig        `yaml:"dvr"`
-	API        APIConfig        `yaml:"api"`
-	Metrics    MetricsConfig    `yaml:"metrics"`
-	AudioCodec AudioCodecConfig `yaml:"audio_codec"`
-	Runtime    RuntimeConfig    `yaml:"runtime"`
+	Server      ServerConfig      `yaml:"server"`
+	TLS         TLSConfig         `yaml:"tls"`
+	Limits      LimitsConfig      `yaml:"limits"`
+	Storage     StorageConfig     `yaml:"storage"`
+	RTMP        RTMPConfig        `yaml:"rtmp"`
+	RTSP        RTSPConfig        `yaml:"rtsp"`
+	HTTP        HTTPConfig        `yaml:"http_stream"`
+	WS          WSConfig          `yaml:"websocket"`
+	WebRTC      WebRTCConfig      `yaml:"webrtc"`
+	SRT         SRTConfig         `yaml:"srt"`
+	SIP         SIPConfig         `yaml:"sip"`
+	GB28181     GB28181Config     `yaml:"gb28181"`
+	Stream      StreamConfig      `yaml:"stream"`
+	Auth        AuthConfig        `yaml:"auth"`
+	Notify      NotifyConfig      `yaml:"notify"`
+	Cluster     ClusterConfig     `yaml:"cluster"`
+	Record      RecordConfig      `yaml:"record"`
+	Capture     CaptureConfig     `yaml:"capture"`
+	Analyze     AnalyzeConfig     `yaml:"analyze"`
+	Moderation  ModerationConfig  `yaml:"moderation"`
+	Transcript  TranscriptConfig  `yaml:"transcript"`
+	AlarmEnrich AlarmEnrichConfig `yaml:"alarm_enrich"`
+	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
+	DVR         DVRConfig         `yaml:"dvr"`
+	API         APIConfig         `yaml:"api"`
+	Metrics     MetricsConfig     `yaml:"metrics"`
+	AudioCodec  AudioCodecConfig  `yaml:"audio_codec"`
+	Runtime     RuntimeConfig     `yaml:"runtime"`
 }
 
 // RuntimeConfig controls the background configuration source and refresh loop.
@@ -668,6 +669,21 @@ type TranscriptConfig struct {
 	MaxSegmentsPerRequest int           `yaml:"max_segments_per_request"`
 	Retention             time.Duration `yaml:"retention"`
 	MaxStreams            int           `yaml:"max_streams"`
+}
+
+// AlarmEnrichConfig controls GB28181 alarm enrichment: alarms are correlated
+// with a live device stream, snapshotted and optionally clipped through the
+// capture module, and emitted as EventAlarmEnriched for notify/webhooks.
+type AlarmEnrichConfig struct {
+	Enabled         bool          `yaml:"enabled"`
+	StreamPattern   string        `yaml:"stream_pattern"`
+	Snapshot        bool          `yaml:"snapshot"`
+	Clip            bool          `yaml:"clip"`
+	ClipDuration    time.Duration `yaml:"clip_duration"`
+	Timeout         time.Duration `yaml:"timeout"`
+	Workers         int           `yaml:"workers"`
+	QueueSize       int           `yaml:"queue_size"`
+	MaxRecentEvents int           `yaml:"max_recent_events"`
 }
 
 // VoiceAIConfig controls the optional duplex voice bridge for inbound SIP

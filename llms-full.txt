@@ -349,6 +349,10 @@ Devices deliver MANSCDP alarms as SIP `MESSAGE` requests with `CmdType: Alarm`. 
 
 `GET /api/v1/gb28181/alarms` returns retained alarms newest first and requires `gb28181:read`. Filters are exact matches on `device_id`, `method`, and `type`; `limit` accepts 1–512 and defaults to 100. See [docs/recipes/gb28181-alarms.md](docs/recipes/gb28181-alarms.md).
 
+## Alarm enrichment
+
+The optional `alarm_enrich` module requires `gb28181` and `capture`. On `EventAlarm` it resolves the reporting device to a live channel stream (`<gb28181.stream_prefix>/<channel_id>`, first candidate matching `alarm_enrich.stream_pattern` and present in the stream hub), captures a JPEG snapshot through the capture service, optionally records a clip of `clip_duration`, attaches up to `max_recent_events` analysis events retained for that stream, and emits `EventAlarmEnriched` (notify `on_alarm_enriched`). Capture failures are recorded in `snapshot_error`/`clip_error` and still emit. `workers`/`queue_size` bound concurrent captures; a full queue drops alarms. `GET /api/v1/alarm-enrich/status` requires `server:read` and reports counters. See [docs/recipes/alarm-enrichment.md](docs/recipes/alarm-enrichment.md).
+
 ## Moderation
 
 The optional `moderation` module applies ordered rules to the bounded events in `EventAnalysisResult`; it never decodes media and only sees results when `analyze` produces them. Each rule matches an event `type` (case-insensitive), an optional `label` (case-insensitive membership), and an optional minimum `confidence`. The first matching rule wins.

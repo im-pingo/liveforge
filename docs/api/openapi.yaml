@@ -976,6 +976,38 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/alarm-enrich/status:
+    get:
+      tags: [alarm-enrich]
+      operationId: getAlarmEnrichStatus
+      summary: Read GB28181 alarm enrichment status
+      description: Returns bounded counters for the optional alarm enrichment module. Enrichment requires gb28181 and capture.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Alarm enrichment counters.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean}
+                  stream_pattern: {type: string}
+                  snapshot: {type: boolean}
+                  clip: {type: boolean}
+                  workers: {type: integer}
+                  queue_size: {type: integer}
+                  queue_depth: {type: integer}
+                  recent_streams: {type: integer}
+                  alarms: {type: integer}
+                  enriched: {type: integer}
+                  dropped: {type: integer}
+                  unresolved: {type: integer}
+                  failed: {type: integer}
+                  last_error: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]

@@ -117,6 +117,7 @@ Release artifacts remain conditional: source builds are available from the repos
 ### Alarms And Moderation (Optional)
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.
+- `alarm_enrich` correlates an alarm with a live channel of the reporting device, captures a JPEG snapshot (and optionally a clip) through the capture service, attaches recent analysis events, and emits `EventAlarmEnriched`/`on_alarm_enriched`. Capture errors are reported in the event; a bounded worker queue drops under load. Status is exposed under `server:read`.
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. Status and hit history are exposed under `server:read`.
 - `moderation.policies` override the default `rules` for streams matching an ordered per-room glob; the first match wins and unmatched streams fall back to the top-level rules.

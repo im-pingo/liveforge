@@ -80,6 +80,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateTranscriptConfig(cfg.Transcript); err != nil {
 		return err
 	}
+	if err := ValidateAlarmEnrichConfig(cfg.AlarmEnrich); err != nil {
+		return err
+	}
 	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
 		return err
 	}
@@ -292,6 +295,37 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	}
 	if cfg.MaxStreams < 1 || cfg.MaxStreams > 65536 {
 		return fmt.Errorf("transcript.max_streams must be between 1 and 65536")
+	}
+	return nil
+}
+
+// ValidateAlarmEnrichConfig checks the optional GB28181 alarm enrichment.
+// Disabled enrichment accepts any staged values; enabling it requires a
+// usable capture action and bounded queues.
+func ValidateAlarmEnrichConfig(cfg AlarmEnrichConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("alarm_enrich.stream_pattern must not be blank")
+	}
+	if !cfg.Snapshot && !cfg.Clip {
+		return fmt.Errorf("alarm_enrich.snapshot or alarm_enrich.clip must be enabled")
+	}
+	if cfg.ClipDuration < time.Second || cfg.ClipDuration > time.Minute {
+		return fmt.Errorf("alarm_enrich.clip_duration must be between 1s and 1m")
+	}
+	if cfg.Timeout < time.Second || cfg.Timeout > 5*time.Minute {
+		return fmt.Errorf("alarm_enrich.timeout must be between 1s and 5m")
+	}
+	if cfg.Workers < 1 || cfg.Workers > 8 {
+		return fmt.Errorf("alarm_enrich.workers must be between 1 and 8")
+	}
+	if cfg.QueueSize < 1 || cfg.QueueSize > 64 {
+		return fmt.Errorf("alarm_enrich.queue_size must be between 1 and 64")
+	}
+	if cfg.MaxRecentEvents < 0 || cfg.MaxRecentEvents > 32 {
+		return fmt.Errorf("alarm_enrich.max_recent_events must be between 0 and 32")
 	}
 	return nil
 }

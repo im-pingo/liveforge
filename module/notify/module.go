@@ -23,6 +23,7 @@ var eventMapping = map[core.EventType]string{
 	core.EventStreamAlive:    "on_stream_alive",
 	core.EventAnalysisResult: "on_analysis",
 	core.EventAlarm:          "on_alarm",
+	core.EventAlarmEnriched:  "on_alarm_enriched",
 	core.EventModeration:     "on_moderation",
 }
 
