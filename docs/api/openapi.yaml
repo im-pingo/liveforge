@@ -498,17 +498,70 @@ paths:
                 type: object
                 properties:
                   enabled: {type: boolean}
+                  mode: {type: string, enum: [jobs, stream]}
                   endpoint: {type: string}
                   stream_pattern: {type: string}
                   active_streams: {type: integer}
+                  stream_sessions: {type: integer}
                   jobs_sent: {type: integer}
                   jobs_failed: {type: integer}
                   jobs_dropped: {type: integer}
                   events_emitted: {type: integer}
                   reader_overwrites: {type: integer}
+                  stream_windows_sent: {type: integer}
+                  stream_windows_dropped: {type: integer}
+                  stream_reconnects: {type: integer}
+                  stream_events: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/analyze/sessions:
+    post:
+      tags: [analyze]
+      operationId: startAnalyzeSession
+      summary: Start an analysis session for a publishing stream
+      description: Requires analyze.enabled. One session exists per stream; a duplicate start returns 409. Mutations are audited.
+      x-liveforge-permission: analyze:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnalyzeSessionStart'}
+      responses:
+        '201': {description: Created session., content: {application/json: {schema: {$ref: '#/components/schemas/AnalyzeSessionResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [analyze]
+      operationId: listAnalyzeSessions
+      summary: List active analysis sessions
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Active sessions., content: {application/json: {schema: {$ref: '#/components/schemas/AnalyzeSessionList'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/analyze/sessions/{sessionId}:
+    delete:
+      tags: [analyze]
+      operationId: stopAnalyzeSession
+      summary: Stop an analysis session
+      description: Requires analyze.enabled. Mutations are audited.
+      x-liveforge-permission: analyze:write
+      parameters:
+        - {name: sessionId, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Stop accepted., content: {application/json: {schema: {type: object, properties: {stopped: {type: boolean}, session_id: {type: string}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/moderation/status:
     get:
@@ -1768,6 +1821,38 @@ components:
     TimedMetadataList:
       type: object
       properties: {stream_key: {type: string}, events: {type: array, items: {$ref: '#/components/schemas/TimedMetadataEvent'}}}
+    AnalyzeSessionStart:
+      type: object
+      required: [stream_key]
+      additionalProperties: false
+      properties:
+        stream_key: {type: string, minLength: 1, maxLength: 256}
+        interval_ms: {type: integer, format: int64, minimum: 100, maximum: 600000}
+        video: {type: boolean}
+        audio: {type: boolean}
+    AnalyzeSession:
+      type: object
+      properties:
+        id: {type: string}
+        stream_key: {type: string}
+        mode: {type: string, enum: [jobs, stream]}
+        manual: {type: boolean}
+        state: {type: string, enum: [starting, running, streaming, reconnecting]}
+        publisher_id: {type: string}
+        stream_instance_id: {type: integer, format: int64}
+        publisher_generation: {type: integer, format: int64}
+        started_at: {type: string, format: date-time}
+        windows_sent: {type: integer, format: int64}
+        windows_dropped: {type: integer, format: int64}
+        events_received: {type: integer, format: int64}
+        media_bytes: {type: integer, format: int64}
+        last_error: {type: string}
+    AnalyzeSessionResponse:
+      type: object
+      properties: {session: {$ref: '#/components/schemas/AnalyzeSession'}}
+    AnalyzeSessionList:
+      type: object
+      properties: {sessions: {type: array, items: {$ref: '#/components/schemas/AnalyzeSession'}}}
     GBLabRequest: {type: object, additionalProperties: false, required: [mode, device_id, channel_id, stream_key], properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, mode: {type: string, enum: [publish, receive]}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string, maxLength: 256, pattern: '^(?!/)(?!.*\/$)(?!.*//)(?!\.{1,2}(?:/|$))(?!.*\/\.{1,2}(?:/|$))[\x21-\x7E]+$', description: 'Authoritative publish key for the loopback Lab simulator; printable ASCII without whitespace, with non-empty slash-separated segments that cannot be dot or dot-dot. Ordinary GB28181 devices publish to {stream_prefix}/{channel_id}.'}}}
     GBLabSession: {type: object, properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, id: {type: string}, identity: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, mode: {type: string, enum: [publish, receive]}, state: {type: string, enum: [starting, active, stopped, failed]}, direction: {type: string, enum: [inbound, outbound]}, last_error: {type: string, description: Bounded redacted setup or terminal error}, rtp_packets_sent: {type: integer, format: int64}, rtp_packets_received: {type: integer, format: int64}, rtp_bytes_sent: {type: integer, format: int64}, rtp_bytes_received: {type: integer, format: int64}, rtcp_packets_sent: {type: integer, format: int64}, rtcp_packets_received: {type: integer, format: int64}, ps_frames_sent: {type: integer, format: int64}, ps_frames_received: {type: integer, format: int64}, audio_frames_sent: {type: integer, format: int64}, audio_frames_received: {type: integer, format: int64}, video_frames_sent: {type: integer, format: int64}, video_frames_received: {type: integer, format: int64}, started_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}, last_media_at: {type: string, format: date-time}, stopped_at: {type: string, format: date-time}}}
     GBLabSessionView: {type: object, required: [session, playback], properties: {session: {$ref: '#/components/schemas/GBLabSession'}, playback: {$ref: '#/components/schemas/ProtocolLabPlayback'}}}

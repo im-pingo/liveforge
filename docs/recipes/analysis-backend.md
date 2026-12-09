@@ -9,7 +9,9 @@ Analysis is disabled by default. It is a management-plane integration: jobs carr
 ```yaml
 analyze:
   enabled: true
+  mode: jobs
   endpoint: "http://127.0.0.1:9000/analyze"
+  stream_endpoint: ""
   stream_pattern: "*"
   interval: 2s
   timeout: 10s
@@ -26,7 +28,9 @@ analyze:
 | Field | Default | Reload | Meaning |
 | --- | --- | --- | --- |
 | `enabled` | `false` | restart | Registers the module. |
-| `endpoint` | empty | hot | Absolute HTTP or HTTPS URL. Keep credentials in `headers`, not in the URL. |
+| `mode` | `jobs` | hot | `jobs` posts one request per window; `stream` keeps a WebSocket session open. See [streaming analysis sessions](analyze-streaming.md). |
+| `endpoint` | empty | hot | Absolute HTTP or HTTPS URL. Used for jobs and as the stream fallback. Keep credentials in `headers`, not in the URL. |
+| `stream_endpoint` | empty | hot | Optional absolute ws(s) URL for `mode: stream`. |
 | `stream_pattern` | `*` | hot | Glob matched against the complete stream key. New publish events use the current pattern. |
 | `interval` | `2s` | hot | Target window length. Video windows close at the next keyframe after the interval. |
 | `timeout` | `10s` | hot | Per-job backend request timeout. |
@@ -126,13 +130,33 @@ Each non-empty result emits `core.EventAnalysisResult`. The notification module 
 
 Configure `notify.http.endpoints` to deliver these events. The module does not emit an event when the backend returns no events or the job fails.
 
+## Session Control
+
+`POST /api/v1/analyze/sessions` starts a session for a publishing stream,
+`GET /api/v1/analyze/sessions` lists active sessions, and
+`DELETE /api/v1/analyze/sessions/{session_id}` stops one. Mutations require
+`analyze:write` (operator/admin, audited); listing requires `server:read`.
+One session exists per stream, so a duplicate start returns `409`.
+
+Each session view reports its id, mode, manual flag, state, publisher identity,
+started time, `windows_sent`, `windows_dropped`, `events_received`,
+`media_bytes`, and a bounded `last_error`. A session that starts mid-GOP
+backfills the cached GOP before the live cursor, so its first window begins on
+a keyframe with decoder context. See [streaming analysis sessions](analyze-streaming.md)
+for the WebSocket transport.
+
 ## Status
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8090/api/v1/analyze/status
 ```
 
-The response exposes `enabled`, a credential-redacted `endpoint`, `active_streams`, `jobs_sent`, `jobs_failed`, `jobs_dropped`, `events_emitted`, `reader_overwrites`, and a bounded `last_error`. The endpoint requires an authenticated viewer, operator, or admin principal (`server:read`).
+The response exposes `enabled`, `mode`, a credential-redacted `endpoint`,
+`active_streams`, `stream_sessions`, `jobs_sent`, `jobs_failed`,
+`jobs_dropped`, `events_emitted`, `reader_overwrites`,
+`stream_windows_sent`, `stream_windows_dropped`, `stream_reconnects`,
+`stream_events`, and a bounded `last_error`. The endpoint requires an
+authenticated viewer, operator, or admin principal (`server:read`).
 
 ## Failure Behavior
 
@@ -159,6 +183,8 @@ CGO_ENABLED=0 go test ./... -count=1
 ## Limitations
 
 - No in-process decode, frame extraction, snapshot, or model runtime.
-- No per-stream analysis override or backend-side job acknowledgement.
+- No backend-side job acknowledgement in jobs mode.
 - No Prometheus counters yet; use the status endpoint.
+- Streaming sessions are live-only; a disconnected backend misses windows
+  instead of receiving a replay. Tune `queue_size` if short gaps are expected.
 - Jobs carry encoded media over HTTP; use TLS and a private network for production backends.

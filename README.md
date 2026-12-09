@@ -65,7 +65,7 @@ Long GOPs that exceed the persistent cache limit recover their complete startup 
 
 ### Media Analysis (Out-Of-Process)
 
-The optional `analyze` module taps encoded frames from streams matching `analyze.stream_pattern` and posts bounded JSON jobs to an external HTTP backend. LiveForge does not decode media or run a model in-process: the backend receives H.264/H.265 Annex-B, AAC/Opus/G.711 frames with timestamps and sequence headers, and returns bounded events. Results are emitted as `on_analysis` notifications. Enable it with `analyze.enabled` and configure `analyze.endpoint`; see [out-of-process media analysis](docs/recipes/analysis-backend.md). Status is available at `GET /api/v1/analyze/status`.
+The optional `analyze` module taps encoded frames from streams matching `analyze.stream_pattern` and posts bounded JSON jobs to an external HTTP backend. LiveForge does not decode media or run a model in-process: the backend receives H.264/H.265 Annex-B, AAC/Opus/G.711 frames with timestamps and sequence headers, and returns bounded events. Results are emitted as `on_analysis` notifications. Enable it with `analyze.enabled` and configure `analyze.endpoint`; see [out-of-process media analysis](docs/recipes/analysis-backend.md). Status is available at `GET /api/v1/analyze/status`. With `analyze.mode: stream`, one WebSocket session carries windows out and bounded events back; `POST /api/v1/analyze/sessions` (`analyze:write`) starts analysis for a publishing stream, `GET` lists sessions, and `DELETE /api/v1/analyze/sessions/{session_id}` stops one. Sessions starting mid-GOP backfill the cached GOP before the live cursor. See [streaming analysis sessions](docs/recipes/analyze-streaming.md).
 
 ### On-Demand Capture
 
