@@ -186,6 +186,11 @@ func defaults() *Config {
 				MaxTextBytes:      2048,
 				MaxCuesPerRequest: 32,
 			},
+			Metadata: HLSMetadataConfig{
+				MaxEvents:           256,
+				MaxEventBytes:       4096,
+				MaxEventsPerRequest: 32,
+			},
 		},
 		WS: WSConfig{
 			Enabled: true,

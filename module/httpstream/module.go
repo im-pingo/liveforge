@@ -12,6 +12,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/pkg/muxer/fmp4"
 	"github.com/im-pingo/liveforge/pkg/ratelimit"
 )
 
@@ -52,6 +53,9 @@ type Module struct {
 
 	// WebVTT subtitle cues per stream key, bounded in memory.
 	subtitles *subtitleRegistry
+
+	// Timed metadata events delivered as emsg boxes in fMP4 segments.
+	metadata *metadataRegistry
 
 	// Retain only the latest retired identity per live stream key. Replacement
 	// admission and stream destruction remove entries, bounding churn ownership.
@@ -118,6 +122,7 @@ func NewModule() *Module {
 		retiredGenerations: make(map[string]managerGenerationIdentity),
 		runningManagers:    make(map[segmentManager]struct{}),
 		subtitles:          newSubtitleRegistry(),
+		metadata:           newMetadataRegistry(),
 	}
 }
 
@@ -153,6 +158,12 @@ func (m *Module) Init(s *core.Server) error {
 		core.WithAPIPermission("subtitles:write", http.HandlerFunc(m.handleSubtitleClear)))
 	s.RegisterAPIHandler("GET /api/v1/subtitles/{stream_key...}",
 		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleSubtitleList)))
+	s.RegisterAPIHandler("POST /api/v1/metadata/{stream_key...}",
+		core.WithAPIPermission("metadata:write", http.HandlerFunc(m.handleMetadataIngest)))
+	s.RegisterAPIHandler("DELETE /api/v1/metadata/{stream_key...}",
+		core.WithAPIPermission("metadata:write", http.HandlerFunc(m.handleMetadataClear)))
+	s.RegisterAPIHandler("GET /api/v1/metadata/{stream_key...}",
+		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleMetadataList)))
 	cfg := s.Config()
 	m.policyMu.Lock()
 	m.policy = cfg.HTTP
@@ -293,8 +304,14 @@ func (m *Module) updateRateLimiter(cfg config.RateLimitConfig) {
 }
 
 func (m *Module) onPublishSubtitles(ctx *core.EventContext) error {
-	if m.subtitles != nil && ctx != nil {
+	if ctx == nil {
+		return nil
+	}
+	if m.subtitles != nil {
 		m.subtitles.clear(ctx.StreamKey)
+	}
+	if m.metadata != nil {
+		m.metadata.clear(ctx.StreamKey)
 	}
 	return nil
 }
@@ -305,8 +322,13 @@ func (m *Module) onPublishStop(ctx *core.EventContext) error {
 }
 
 func (m *Module) onStreamDestroy(ctx *core.EventContext) error {
-	if m.subtitles != nil && ctx != nil {
-		m.subtitles.clear(ctx.StreamKey)
+	if ctx != nil {
+		if m.subtitles != nil {
+			m.subtitles.clear(ctx.StreamKey)
+		}
+		if m.metadata != nil {
+			m.metadata.clear(ctx.StreamKey)
+		}
 	}
 	m.retireManagersForLifecycle(ctx.StreamKey, ctx, false)
 	if ctx.StreamInstanceID != 0 {
@@ -529,6 +551,9 @@ func (m *Module) getOrCreateLLHLS(streamKey string, stream *core.Stream) *LLHLSM
 	cfg := m.server.Config().HTTP.LLHLS
 	basePath := "/" + escapeStreamKeyPath(streamKey)
 	mgr := NewLLHLSManager(streamKey, basePath, cfg.PartDuration, cfg.SegmentDuration, cfg.SegmentCount, cfg.Container)
+	mgr.SetTimedEventSource(func(startMS, endMS int64) []fmp4.Emsg {
+		return m.timedEventsBetween(streamKey, startMS, endMS)
+	})
 	mgr.streamInstanceID = identity.streamInstanceID
 	mgr.publisherGeneration = snapshot.Generation
 	mgr.publisherID = publisherID

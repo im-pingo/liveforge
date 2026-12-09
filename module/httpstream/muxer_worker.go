@@ -361,7 +361,13 @@ func (m *Module) runFMP4MuxerInput(
 				filtered = append(filtered, f)
 			}
 		}
-		seg := muxer.WriteSegment(rebaseFrames(filtered))
+		firstDTS, lastDTS, hasFrames := frameDTSRange(filtered)
+		rebased := rebaseFrames(filtered)
+		var events []fmp4.Emsg
+		if hasFrames && timelineBaseSet {
+			events = rebaseEventTimes(m.timedEventsBetween(stream.Key(), firstDTS, lastDTS+1), timelineBaseDTS)
+		}
+		seg := muxer.WriteSegmentWithEvents(rebased, events)
 		if len(seg) > 0 {
 			inst.Buffer.Write(seg)
 		}
@@ -373,20 +379,29 @@ func (m *Module) runFMP4MuxerInput(
 
 	const liveFragmentDurationMS = int64(200)
 	var liveFrames []*avframe.AVFrame
-	var liveStartDTS int64
+	var liveStartDTS, liveLastDTS int64
 	flushLiveFrames := func(endDTS int64) {
 		if len(liveFrames) == 0 {
 			return
 		}
+		endOriginal := endDTS
+		if endOriginal <= 0 {
+			endOriginal = liveLastDTS + 1
+		}
 		rebasedFrames := rebaseFrames(liveFrames)
+		var events []fmp4.Emsg
+		if endOriginal > liveStartDTS && timelineBaseSet {
+			events = rebaseEventTimes(m.timedEventsBetween(stream.Key(), liveStartDTS, endOriginal), timelineBaseDTS)
+		}
 		if endDTS != 0 && timelineBaseSet {
 			endDTS -= timelineBaseDTS
 		}
-		seg := muxer.WriteSegmentUntil(rebasedFrames, endDTS)
+		seg := muxer.WriteSegmentUntilWithEvents(rebasedFrames, endDTS, events)
 		if len(seg) > 0 {
 			inst.Buffer.Write(seg)
 		}
 		liveFrames = liveFrames[:0]
+		liveLastDTS = 0
 	}
 
 	for {
@@ -417,6 +432,9 @@ func (m *Module) runFMP4MuxerInput(
 		}
 		if len(liveFrames) == 0 {
 			liveStartDTS = frame.DTS
+		}
+		if frame.DTS > liveLastDTS {
+			liveLastDTS = frame.DTS
 		}
 		liveFrames = append(liveFrames, frame)
 	}

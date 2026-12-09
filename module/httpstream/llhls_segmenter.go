@@ -53,6 +53,10 @@ type LLHLSSegmenter struct {
 
 	inputFactory   segmentInputFactory
 	beforeLiveRead func()
+
+	// timedEvents returns events whose media DTS falls in [startMS, endMS).
+	// They are written as emsg boxes ahead of fMP4 parts.
+	timedEvents func(startMS, endMS int64) []fmp4.Emsg
 }
 
 // NewLLHLSSegmenter creates a new segmenter.
@@ -397,6 +401,11 @@ func (s *LLHLSSegmenter) flushCurrentPart(endDTS int64) {
 		s.partIndependent = false
 		s.partMediaClock.Reset()
 		return
+	}
+	if s.container == "fmp4" && s.timedEvents != nil {
+		if events := s.timedEvents(s.partStartDTS, endDTS); len(events) > 0 {
+			data = fmp4.PrependEmsgBoxes(data, events)
+		}
 	}
 
 	dur := float64(endDTS-s.partStartDTS) / 1000.0

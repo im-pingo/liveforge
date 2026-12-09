@@ -349,9 +349,9 @@ func TestFilterH264VCLNALUs(t *testing.T) {
 			wantLen: len(idr),
 		},
 		{
-			name:    "SPS+PPS+SEI+IDR keeps only IDR",
+			name:    "SPS+PPS+SEI+IDR keeps SEI and IDR",
 			input:   concat(sps, pps, sei, idr),
-			wantLen: len(idr),
+			wantLen: len(sei) + len(idr),
 		},
 		{
 			name:    "IDR only unchanged",
@@ -381,7 +381,7 @@ func TestFilterH264VCLNALUs(t *testing.T) {
 			if len(got) != tt.wantLen {
 				t.Errorf("filterH264VCLNALUs() len = %d, want %d", len(got), tt.wantLen)
 			}
-			// Verify all remaining NALUs are VCL (type 1-5)
+			// Verify all remaining NALUs are VCL (type 1-5) or SEI (type 6).
 			offset := 0
 			for offset+4 < len(got) {
 				nalLen := int(binary.BigEndian.Uint32(got[offset:]))
@@ -389,8 +389,8 @@ func TestFilterH264VCLNALUs(t *testing.T) {
 					t.Fatalf("invalid AVCC at offset %d", offset)
 				}
 				nalType := got[offset+4] & 0x1F
-				if nalType < 1 || nalType > 5 {
-					t.Errorf("non-VCL NAL type %d in output", nalType)
+				if nalType < 1 || nalType > 6 {
+					t.Errorf("unexpected NAL type %d in output", nalType)
 				}
 				offset += 4 + nalLen
 			}

@@ -36,6 +36,7 @@ var (
 	BoxTfdt = [4]byte{'t', 'f', 'd', 't'}
 	BoxTrun = [4]byte{'t', 'r', 'u', 'n'}
 	BoxMdat = [4]byte{'m', 'd', 'a', 't'}
+	BoxEmsg = [4]byte{'e', 'm', 's', 'g'}
 
 	// Codec-specific sample entry boxes
 	BoxAvc1 = [4]byte{'a', 'v', 'c', '1'}

@@ -114,3 +114,23 @@ func (m *Muxer) WriteSegmentUntil(frames []*avframe.AVFrame, endDTS int64) []byt
 	m.sequenceNumber++
 	return buildMediaSegment(frames, m.sequenceNumber, m.audioSampleRate, endDTS, 0, 0)
 }
+
+// WriteSegmentWithEvents generates a segment prefixed with emsg boxes. An
+// empty frame slice produces no segment, so the events are dropped rather
+// than emitted without media.
+func (m *Muxer) WriteSegmentWithEvents(frames []*avframe.AVFrame, events []Emsg) []byte {
+	if len(frames) == 0 {
+		return nil
+	}
+	m.sequenceNumber++
+	return PrependEmsgBoxes(buildMediaSegment(frames, m.sequenceNumber, m.audioSampleRate, 0, 0, 0), events)
+}
+
+// WriteSegmentUntilWithEvents is WriteSegmentUntil with leading emsg boxes.
+func (m *Muxer) WriteSegmentUntilWithEvents(frames []*avframe.AVFrame, endDTS int64, events []Emsg) []byte {
+	if len(frames) == 0 {
+		return nil
+	}
+	m.sequenceNumber++
+	return PrependEmsgBoxes(buildMediaSegment(frames, m.sequenceNumber, m.audioSampleRate, endDTS, 0, 0), events)
+}

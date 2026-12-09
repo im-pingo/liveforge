@@ -366,6 +366,32 @@
         }
       }
     },
+    "hls_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional timed metadata delivered as emsg boxes in fMP4 output. Events are posted by an external backend.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "max_events": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "max_event_bytes": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 65536
+        },
+        "max_events_per_request": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      }
+    },
     "http_stream": {
       "type": "object",
       "additionalProperties": false,
@@ -425,6 +451,10 @@
         },
         "subtitles": {
           "$ref": "#/$defs/hls_subtitles",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "metadata": {
+          "$ref": "#/$defs/hls_metadata",
           "x-liveforge-reload": "hot_reload"
         }
       }

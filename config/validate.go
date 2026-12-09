@@ -40,6 +40,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateHLSSubtitlesConfig(cfg.HTTP.Subtitles); err != nil {
 		return err
 	}
+	if err := ValidateHLSMetadataConfig(cfg.HTTP.Metadata); err != nil {
+		return err
+	}
 	if cfg.Stream.RingBufferSize <= 0 {
 		return fmt.Errorf("stream.ring_buffer_size must be greater than zero")
 	}
@@ -266,6 +269,25 @@ func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	}
 	if cfg.MaxCuesPerRequest < 1 || cfg.MaxCuesPerRequest > cfg.MaxCues {
 		return fmt.Errorf("http_stream.subtitles.max_cues_per_request must be between 1 and http_stream.subtitles.max_cues")
+	}
+	return nil
+}
+
+// ValidateHLSMetadataConfig checks the optional emsg timed metadata channel.
+// Disabled metadata accepts zero values so a staged configuration remains
+// loadable.
+func ValidateHLSMetadataConfig(cfg HLSMetadataConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.MaxEvents < 1 || cfg.MaxEvents > 100000 {
+		return fmt.Errorf("http_stream.metadata.max_events must be between 1 and 100000")
+	}
+	if cfg.MaxEventBytes < 16 || cfg.MaxEventBytes > 65536 {
+		return fmt.Errorf("http_stream.metadata.max_event_bytes must be between 16 and 65536")
+	}
+	if cfg.MaxEventsPerRequest < 1 || cfg.MaxEventsPerRequest > cfg.MaxEvents {
+		return fmt.Errorf("http_stream.metadata.max_events_per_request must be between 1 and http_stream.metadata.max_events")
 	}
 	return nil
 }

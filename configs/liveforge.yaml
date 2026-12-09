@@ -71,6 +71,14 @@ http_stream:
         max_cues: 512
         max_text_bytes: 2048
         max_cues_per_request: 32
+    metadata:
+        # Timed metadata delivered as emsg boxes in fMP4 output (LL-HLS with
+        # container: fmp4, and /{app}/{key}.mp4). An external backend posts
+        # events to POST /api/v1/metadata/{stream_key}.
+        enabled: false
+        max_events: 256
+        max_event_bytes: 4096
+        max_events_per_request: 32
 websocket:
     # WebSocket playback is served by http_stream on its listener.
     enabled: true
