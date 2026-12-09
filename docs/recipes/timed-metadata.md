@@ -1,0 +1,108 @@
+# fMP4 Timed Metadata (emsg)
+
+The optional `http_stream.metadata` feature delivers externally produced events
+to fMP4 players as ISO BMFF `emsg` boxes. LiveForge does not run a model or
+interpret the payload: an analysis backend posts events, and the server places
+them ahead of the segment that covers the event time. H.264 SEI NAL units are
+also preserved when the server remuxes fMP4, so camera-side metadata survives.
+
+## Endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/metadata/{stream_key}` | Append events (`metadata:write`) |
+| `DELETE /api/v1/metadata/{stream_key}` | Clear retained events (`metadata:write`) |
+| `GET /api/v1/metadata/{stream_key}` | Inspect retained events (`streams:read`) |
+
+`metadata:write` is granted to operators and admins. Viewer roles can list
+retained events but cannot inject them.
+
+## Configuration
+
+```yaml
+http_stream:
+  metadata:
+    enabled: true
+    max_events: 256
+    max_event_bytes: 4096
+    max_events_per_request: 32
+```
+
+- `enabled` gates the management endpoints. Retained events still flow to
+  segmenters that were created while the feature was enabled, so disable it
+  after draining or clear the stream explicitly.
+- `max_events` bounds each stream's event ring; the oldest events are dropped
+  first. Events also expire five minutes after they were posted.
+- `max_event_bytes` bounds one event's `data`; `max_events_per_request` bounds
+  one request.
+- Up to 1024 stream tracks are retained in memory. Events reset when a new
+  publisher generation starts and are removed when the stream is destroyed.
+
+## Posting events
+
+```bash
+curl -sS -X POST \
+  -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "events": [
+      {
+        "time_ms": 12000,
+        "duration_ms": 500,
+        "scheme_id_uri": "urn:liveforge:ai",
+        "value": "detection",
+        "data": {"label": "person", "score": 0.97, "box": [0.2, 0.3, 0.4, 0.5]}
+      }
+    ]
+  }' \
+  "http://127.0.0.1:8090/api/v1/metadata/live/camera1"
+```
+
+The response reports how many events were accepted and the current retained
+total:
+
+```json
+{"accepted": 1, "total": 1}
+```
+
+Event times are in the stream's media DTS domain in milliseconds. This is the
+same `dts_ms` value an `analyze` backend receives, so analysis results can be
+posted back without translation. `data` is arbitrary JSON and is written to the
+box byte-for-byte; players receive it as `message_data`. `scheme_id_uri`
+defaults to `urn:liveforge:metadata`; `id` is assigned monotonically when zero.
+
+## Delivery
+
+- **LL-HLS with `http_stream.llhls.container: fmp4`** — each part carries the
+  `emsg` boxes for events inside that part's time window, giving part-level
+  latency. TS parts carry no `emsg`; use the WebVTT subtitle rendition instead.
+- **`GET /{app}/{key}.mp4`** — the continuous fMP4 output prefixes each
+  fragment with the events for its window. Timestamps are rebased with the
+  media, so events line up with the player's timeline.
+- **Plain HLS (`/{app}/{key}.m3u8`) is MPEG-TS** and has no `emsg` support.
+  Text results should use `http_stream.subtitles`; see
+  [HLS WebVTT subtitles](hls-subtitles.md).
+- **SEI** — H.264 SEI NAL units are retained in fMP4 samples. H.265 prefix and
+  suffix SEI are retained because only VPS/SPS/PPS are stripped. SEI is in-band
+  and visible to native players and recording tools, but browsers do not expose
+  it to JavaScript reliably; prefer `emsg` for browser overlays.
+
+Events whose time has already passed the live window are dropped. A player that
+joins after the segment was published will not see those events, so clients
+should treat `emsg` as live-only metadata.
+
+## Playback notes
+
+- Shaka Player surfaces `emsg` through its `emsg` event.
+- hls.js exposes in-band event data depending on the transmuxer path; keep
+  payloads small and JSON-shaped.
+- Native Safari HLS does not expose `emsg` to applications.
+- Event payloads are not validated as JSON beyond syntax; consumers should
+  parse defensively and bound their own rendering work.
+
+## Verification
+
+```bash
+CGO_ENABLED=0 go test ./module/httpstream -run 'Metadata|Emsg' -count=1
+CGO_ENABLED=0 go test ./pkg/muxer/fmp4 -run 'Emsg' -count=1
+```

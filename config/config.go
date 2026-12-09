@@ -157,6 +157,16 @@ type HTTPConfig struct {
 	DASH      DASHConfig        `yaml:"dash"`
 	LLHLS     LLHLSConfig       `yaml:"llhls"`
 	Subtitles HLSSubtitleConfig `yaml:"subtitles"`
+	Metadata  HLSMetadataConfig `yaml:"metadata"`
+}
+
+// HLSMetadataConfig controls timed metadata delivered as emsg boxes in fMP4
+// segments. Events are posted by an external analysis backend.
+type HLSMetadataConfig struct {
+	Enabled             bool `yaml:"enabled"`
+	MaxEvents           int  `yaml:"max_events"`
+	MaxEventBytes       int  `yaml:"max_event_bytes"`
+	MaxEventsPerRequest int  `yaml:"max_events_per_request"`
 }
 
 // HLSSubtitleConfig controls the WebVTT subtitle rendition advertised by the

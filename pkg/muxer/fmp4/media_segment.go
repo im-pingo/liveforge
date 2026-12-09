@@ -258,10 +258,12 @@ func opusPacketDurationSamples(payload []byte) (uint32, bool) {
 	return duration, true
 }
 
-// filterH264VCLNALUs strips non-VCL NAL units from an AVCC (4-byte length-prefixed)
-// H.264 payload, keeping only slice NALUs (types 1-5). SPS(7), PPS(8), SEI(6),
-// and AUD(9) are removed since they are already in the init segment's avcC box
-// and can cause browser MSE to reject fMP4 segments.
+// filterH264VCLNALUs strips parameter-set and delimiter NAL units from an
+// AVCC (4-byte length-prefixed) H.264 payload, keeping slice NALUs (types 1-5)
+// and SEI (type 6). SPS(7), PPS(8), and AUD(9) are removed since the parameter
+// sets are already in the init segment's avcC box and can cause browser MSE to
+// reject fMP4 segments. SEI is kept so in-band timed metadata survives the
+// remux.
 func filterH264VCLNALUs(data []byte) []byte {
 	if len(data) < 5 {
 		return data
@@ -275,7 +277,7 @@ func filterH264VCLNALUs(data []byte) []byte {
 			break
 		}
 		nalType := data[offset+4] & 0x1F
-		if nalType == 6 || nalType == 7 || nalType == 8 || nalType == 9 {
+		if nalType == 7 || nalType == 8 || nalType == 9 {
 			needsFilter = true
 			break
 		}
@@ -293,8 +295,9 @@ func filterH264VCLNALUs(data []byte) []byte {
 			break
 		}
 		nalType := data[offset+4] & 0x1F
-		// Keep VCL NALUs (1=non-IDR slice, 2=slice A, 3=slice B, 4=slice C, 5=IDR)
-		if nalType >= 1 && nalType <= 5 {
+		// Keep VCL NALUs (1=non-IDR slice, 2=slice A, 3=slice B, 4=slice C,
+		// 5=IDR) and SEI (6).
+		if nalType >= 1 && nalType <= 6 {
 			result = append(result, data[offset:offset+4+nalLen]...)
 		}
 		offset += 4 + nalLen

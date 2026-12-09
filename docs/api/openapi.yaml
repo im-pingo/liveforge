@@ -745,6 +745,60 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/metadata/{streamKey}:
+    post:
+      tags: [metadata]
+      operationId: appendTimedMetadata
+      summary: Append fMP4 timed metadata events
+      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg.
+      x-liveforge-permission: metadata:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TimedMetadataBatch'
+      responses:
+        '200': {description: Accepted event count and retained total., content: {application/json: {schema: {$ref: '#/components/schemas/TimedMetadataIngestResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [metadata]
+      operationId: clearTimedMetadata
+      summary: Clear retained timed metadata events
+      description: Requires http_stream.metadata.enabled.
+      x-liveforge-permission: metadata:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Events cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [metadata]
+      operationId: listTimedMetadata
+      summary: List retained timed metadata events
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Retained events., content: {application/json: {schema: {$ref: '#/components/schemas/TimedMetadataList'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]
@@ -1691,6 +1745,29 @@ components:
     SubtitleCueList:
       type: object
       properties: {stream_key: {type: string}, cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}}
+    TimedMetadataEvent:
+      type: object
+      required: [time_ms]
+      additionalProperties: false
+      properties:
+        time_ms: {type: integer, format: int64, description: Event start in media DTS milliseconds.}
+        duration_ms: {type: integer, format: int64, description: Event duration in milliseconds; bounded to ten minutes.}
+        scheme_id_uri: {type: string, description: emsg scheme; defaults to urn:liveforge:metadata.}
+        value: {type: string, description: emsg value.}
+        id: {type: integer, format: int64, description: emsg event ID; assigned monotonically when zero.}
+        data: {description: Arbitrary JSON written byte-for-byte into message_data.}
+    TimedMetadataBatch:
+      type: object
+      required: [events]
+      additionalProperties: false
+      properties:
+        events: {type: array, items: {$ref: '#/components/schemas/TimedMetadataEvent'}}
+    TimedMetadataIngestResult:
+      type: object
+      properties: {accepted: {type: integer}, total: {type: integer}}
+    TimedMetadataList:
+      type: object
+      properties: {stream_key: {type: string}, events: {type: array, items: {$ref: '#/components/schemas/TimedMetadataEvent'}}}
     GBLabRequest: {type: object, additionalProperties: false, required: [mode, device_id, channel_id, stream_key], properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, mode: {type: string, enum: [publish, receive]}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string, maxLength: 256, pattern: '^(?!/)(?!.*\/$)(?!.*//)(?!\.{1,2}(?:/|$))(?!.*\/\.{1,2}(?:/|$))[\x21-\x7E]+$', description: 'Authoritative publish key for the loopback Lab simulator; printable ASCII without whitespace, with non-empty slash-separated segments that cannot be dot or dot-dot. Ordinary GB28181 devices publish to {stream_prefix}/{channel_id}.'}}}
     GBLabSession: {type: object, properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, id: {type: string}, identity: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, mode: {type: string, enum: [publish, receive]}, state: {type: string, enum: [starting, active, stopped, failed]}, direction: {type: string, enum: [inbound, outbound]}, last_error: {type: string, description: Bounded redacted setup or terminal error}, rtp_packets_sent: {type: integer, format: int64}, rtp_packets_received: {type: integer, format: int64}, rtp_bytes_sent: {type: integer, format: int64}, rtp_bytes_received: {type: integer, format: int64}, rtcp_packets_sent: {type: integer, format: int64}, rtcp_packets_received: {type: integer, format: int64}, ps_frames_sent: {type: integer, format: int64}, ps_frames_received: {type: integer, format: int64}, audio_frames_sent: {type: integer, format: int64}, audio_frames_received: {type: integer, format: int64}, video_frames_sent: {type: integer, format: int64}, video_frames_received: {type: integer, format: int64}, started_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}, last_media_at: {type: string, format: date-time}, stopped_at: {type: string, format: date-time}}}
     GBLabSessionView: {type: object, required: [session, playback], properties: {session: {$ref: '#/components/schemas/GBLabSession'}, playback: {$ref: '#/components/schemas/ProtocolLabPlayback'}}}

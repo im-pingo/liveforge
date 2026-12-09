@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/pkg/muxer/fmp4"
 )
 
 // LLHLSManager orchestrates LL-HLS segment production and playlist serving.
@@ -114,6 +115,12 @@ func NewLLHLSManager(streamKey, basePath string, partDuration, segmentDuration f
 	})
 
 	return m
+}
+
+// SetTimedEventSource wires the emsg event lookup used for fMP4 parts. It
+// must be called before the manager starts running.
+func (m *LLHLSManager) SetTimedEventSource(source func(startMS, endMS int64) []fmp4.Emsg) {
+	m.segmenter.timedEvents = source
 }
 
 func llhlsBlockingReloadHoldDuration(segmentCount int, partDuration float64) time.Duration {
