@@ -245,7 +245,7 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 	if duration < 0 {
 		duration = 0
 	}
-	if err := m.store.commitFile(req.artifact.ID, info.Size(), duration, truncated); err != nil {
+	if err := m.store.commitFile(ctx, req.artifact.ID, info.Size(), duration, truncated); err != nil {
 		return err
 	}
 	m.clipsDone.Add(1)

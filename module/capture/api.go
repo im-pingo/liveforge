@@ -159,22 +159,21 @@ func (m *Module) handleContent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": artifact.Error})
 		return
 	}
-	file, ready, ok := m.store.open(artifact.ID)
+	file, ready, ok := m.store.open(r.Context(), artifact.ID)
 	if !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "capture content is unavailable"})
 		return
 	}
 	defer file.Close()
 
-	info, err := file.Stat()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "capture content is unavailable"})
-		return
+	modTime := ready.CreatedAt
+	if ready.CompletedAt != nil {
+		modTime = *ready.CompletedAt
 	}
 	w.Header().Set("Content-Type", ready.ContentType)
 	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=%q", artifactFilename(ready)))
-	http.ServeContent(w, r, artifactFilename(ready), info.ModTime(), file)
+	http.ServeContent(w, r, artifactFilename(ready), modTime, file)
 }
 
 func (m *Module) lookupStream(w http.ResponseWriter, r *http.Request, cfg *config.CaptureConfig) (*core.Stream, bool) {

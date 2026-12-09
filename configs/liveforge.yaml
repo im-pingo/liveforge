@@ -27,6 +27,20 @@ limits:
         burst: 100 # max burst per IP
         # Forwarded client-IP headers are ignored unless the direct peer is listed.
         trusted_proxies: []
+storage:
+    # Shared object storage for modules that export artifacts. Credentials are
+    # read from the named environment variables, never from this file.
+    s3:
+        # Endpoint accepts host[:port] or a URL; empty targets AWS S3 in region.
+        endpoint: ""
+        region: "us-east-1"
+        bucket: ""
+        prefix: "liveforge"
+        access_key_env: "AWS_ACCESS_KEY_ID"
+        secret_key_env: "AWS_SECRET_ACCESS_KEY"
+        session_token_env: "AWS_SESSION_TOKEN"
+        path_style: true
+        insecure: false
 rtmp:
     enabled: true
     listen: ":1935"
@@ -279,6 +293,9 @@ capture:
     # with an external ffmpeg process; clips remux encoded frames into
     # fragmented MP4 in-process. Requires no build tag.
     enabled: false
+    # local keeps artifacts under output_dir; s3 uploads completed artifacts to
+    # storage.s3 and uses output_dir only for local staging.
+    storage: local
     stream_pattern: "*"
     # Bare names are resolved through PATH. Snapshots return 503 when ffmpeg
     # cannot be started; clips do not need it.
