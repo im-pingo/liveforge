@@ -285,6 +285,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 		}
 
 		ctx := context.WithValue(r.Context(), principalContextKey{}, p)
+		ctx = core.WithPrincipal(ctx, core.Principal{Name: p.Name, Role: p.Role})
 		if !isAuditedOperation(permission) {
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -333,7 +334,7 @@ func handleSecuredLogin(w http.ResponseWriter, r *http.Request, cfg config.Conso
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review":
 		return true
 	default:
 		return false

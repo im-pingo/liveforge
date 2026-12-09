@@ -348,6 +348,16 @@ moderation:
     #     label: nsfw
     #     min_score: 0.8
     #     action: event
+    # Per-room overrides: the first matching pattern wins; unmatched streams
+    # fall back to rules above. Policies can replace rules entirely.
+    # policies:
+    #   - stream_pattern: "live/room-*"
+    #     cooldown: 10s
+    #     rules:
+    #       - type: moderation
+    #         label: spam
+    #         min_score: 0.7
+    #         action: event
 transcript:
     # Rolling per-stream transcript built from analysis events of type
     # "transcript" and from POST /api/v1/transcripts/{stream_key}. Text only;

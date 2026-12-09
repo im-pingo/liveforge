@@ -2070,6 +2070,64 @@
               "type"
             ]
           }
+        },
+        "policies": {
+          "type": "array",
+          "description": "Per-room policies evaluated in order; the first matching stream_pattern wins. Unmatched streams fall back to rules.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stream_pattern": {
+                "type": "string",
+                "description": "Glob matched against the complete stream key."
+              },
+              "cooldown": {
+                "$ref": "#/$defs/duration",
+                "description": "Per stream and rule suppression window for this policy."
+              },
+              "rules": {
+                "type": "array",
+                "description": "Rules are evaluated in order; the first match wins.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "description": "Analysis event type to match, case-insensitive."
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Optional label that must appear in the event labels, case-insensitive."
+                    },
+                    "min_score": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "",
+                        "event",
+                        "kick"
+                      ],
+                      "description": "event records and emits only; kick also disconnects the publisher."
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "stream_pattern",
+              "rules"
+            ]
+          }
         }
       }
     },

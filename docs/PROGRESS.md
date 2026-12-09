@@ -119,6 +119,8 @@ Release artifacts remain conditional: source builds are available from the repos
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. Status and hit history are exposed under `server:read`.
+- `moderation.policies` override the default `rules` for streams matching an ordered per-room glob; the first match wins and unmatched streams fall back to the top-level rules.
+- Hits start `open` and move through a review queue: `GET /api/v1/moderation/reviews` lists by state, and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited) acknowledges, resolves, or reopens a hit with a bounded note and the authenticated reviewer. Review state is in memory.
 
 ### Rolling Transcript (Optional)
 

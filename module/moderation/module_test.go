@@ -125,7 +125,7 @@ func TestOnAnalysisResultRecordsHitAndEmitsEvent(t *testing.T) {
 		Text:       "explicit content",
 	}))
 
-	hits := m.hits.list("", 0)
+	hits := m.hits.list("", "", 0)
 	if len(hits) != 1 {
 		t.Fatalf("retained %d hits, want 1", len(hits))
 	}
@@ -162,7 +162,7 @@ func TestModerationCooldownSuppressesDuplicates(t *testing.T) {
 	runAnalysis(t, m, analysisContext(event))
 	runAnalysis(t, m, analysisContext(event))
 
-	if hits := m.hits.list("", 0); len(hits) != 1 {
+	if hits := m.hits.list("", "", 0); len(hits) != 1 {
 		t.Fatalf("retained %d hits, want 1 after cooldown suppression", len(hits))
 	}
 	if status := m.status(); status.Suppressed != 1 {
@@ -194,7 +194,7 @@ func TestModerationKickActionDisconnectsPublisher(t *testing.T) {
 	if stream.Publisher() != nil {
 		t.Fatal("publisher remained attached after a kick match")
 	}
-	hits := m.hits.list("", 0)
+	hits := m.hits.list("", "", 0)
 	if len(hits) != 1 || !hits[0].Kicked || hits[0].Action != "kick" {
 		t.Fatalf("hit = %+v", hits)
 	}
@@ -227,7 +227,7 @@ func TestModerationKickSkipsReplacementPublisher(t *testing.T) {
 	if stream.Publisher() == nil {
 		t.Fatal("replacement publisher was detached")
 	}
-	if hits := m.hits.list("", 0); len(hits) != 1 || hits[0].Kicked {
+	if hits := m.hits.list("", "", 0); len(hits) != 1 || hits[0].Kicked {
 		t.Fatalf("hit = %+v", hits)
 	}
 }
