@@ -68,6 +68,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateCaptureConfig(cfg.Capture); err != nil {
 		return err
 	}
+	if err := ValidateCaptureStorage(cfg.Capture, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
 		return err
 	}
@@ -404,6 +407,82 @@ func ValidateRecordConfig(cfg RecordConfig) error {
 		return fmt.Errorf("record.segment.max_size: %w", err)
 	}
 	return nil
+}
+
+// NormalizeS3Config applies the shared defaults for the S3 backend.
+func NormalizeS3Config(cfg S3Config) S3Config {
+	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
+	cfg.Bucket = strings.TrimSpace(cfg.Bucket)
+	cfg.Prefix = strings.Trim(strings.TrimSpace(cfg.Prefix), "/")
+	if region := strings.TrimSpace(cfg.Region); region == "" {
+		cfg.Region = "us-east-1"
+	} else {
+		cfg.Region = region
+	}
+	if access := strings.TrimSpace(cfg.AccessKeyEnv); access == "" {
+		cfg.AccessKeyEnv = "AWS_ACCESS_KEY_ID"
+	} else {
+		cfg.AccessKeyEnv = access
+	}
+	if secret := strings.TrimSpace(cfg.SecretKeyEnv); secret == "" {
+		cfg.SecretKeyEnv = "AWS_SECRET_ACCESS_KEY"
+	} else {
+		cfg.SecretKeyEnv = secret
+	}
+	if token := strings.TrimSpace(cfg.SessionTokenEnv); token == "" {
+		cfg.SessionTokenEnv = "AWS_SESSION_TOKEN"
+	} else {
+		cfg.SessionTokenEnv = token
+	}
+	return cfg
+}
+
+// ValidateS3Config checks an S3-compatible backend. Credentials are resolved
+// from the named environment variables when the backend is constructed.
+func ValidateS3Config(cfg S3Config) error {
+	cfg = NormalizeS3Config(cfg)
+	if cfg.Bucket == "" {
+		return fmt.Errorf("storage.s3.bucket is required for the s3 backend")
+	}
+	if strings.ContainsAny(cfg.Bucket, "/\\ \t") {
+		return fmt.Errorf("storage.s3.bucket must be a bucket name without separators")
+	}
+	if strings.Contains(cfg.Prefix, "..") || strings.ContainsAny(cfg.Prefix, " \t") {
+		return fmt.Errorf("storage.s3.prefix must be a clean key prefix")
+	}
+	if cfg.AccessKeyEnv == "" || cfg.SecretKeyEnv == "" {
+		return fmt.Errorf("storage.s3.access_key_env and storage.s3.secret_key_env must not be blank")
+	}
+	if cfg.Endpoint != "" {
+		value := cfg.Endpoint
+		if !strings.Contains(value, "://") {
+			value = "https://" + value
+		}
+		parsed, err := url.Parse(value)
+		if err != nil || parsed.Host == "" || (parsed.Path != "" && parsed.Path != "/") {
+			return fmt.Errorf("storage.s3.endpoint must be a host[:port] or URL without a path")
+		}
+	}
+	return nil
+}
+
+// ValidateCaptureStorage checks the selected capture artifact backend.
+// Disabled capture accepts any value so a staged configuration stays loadable.
+func ValidateCaptureStorage(cfg CaptureConfig, s3 S3Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Storage)) {
+	case "", "local":
+		return nil
+	case "s3":
+		if err := ValidateS3Config(s3); err != nil {
+			return fmt.Errorf("capture.storage: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("capture.storage must be local or s3")
+	}
 }
 
 // ValidateCaptureConfig checks the optional on-demand capture API. Disabled

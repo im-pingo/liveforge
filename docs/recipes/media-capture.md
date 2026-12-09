@@ -23,6 +23,7 @@ remuxes encoded video and audio into fMP4 without decoding (clips).
 ```yaml
 capture:
   enabled: true
+  storage: local          # local | s3
   stream_pattern: "*"
   ffmpeg_path: ffmpeg
   output_dir: ./captures
@@ -44,6 +45,10 @@ startup values. The remaining fields apply to new requests.
 `capture.max_artifact_bytes` bounds both artifact kinds. A snapshot whose JPEG
 exceeds it is rejected; a clip that reaches it stops early and is marked
 `truncated`.
+
+`capture.storage: s3` uploads completed artifacts to the bucket configured in
+`storage.s3` and serves them from there; `output_dir` stays the local staging
+directory. See [artifact storage](artifact-storage.md).
 
 ## Snapshot
 

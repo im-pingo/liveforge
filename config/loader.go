@@ -275,7 +275,17 @@ func defaults() *Config {
 			Redis:        RuntimeRedisSourceConfig{MaxBytes: DefaultRuntimeSourceMaxBytes},
 		},
 		Record: RecordConfig{Format: "fmp4"},
+		Storage: StorageConfig{
+			S3: S3Config{
+				Region:          "us-east-1",
+				AccessKeyEnv:    "AWS_ACCESS_KEY_ID",     // #nosec G101 -- environment variable name, not a credential.
+				SecretKeyEnv:    "AWS_SECRET_ACCESS_KEY", // #nosec G101 -- environment variable name, not a credential.
+				SessionTokenEnv: "AWS_SESSION_TOKEN",
+				PathStyle:       true,
+			},
+		},
 		Capture: CaptureConfig{
+			Storage:             "local",
 			StreamPattern:       "*",
 			FFmpegPath:          "ffmpeg",
 			OutputDir:           "./captures",

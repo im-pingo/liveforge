@@ -11,6 +11,7 @@ type Config struct {
 	Server     ServerConfig     `yaml:"server"`
 	TLS        TLSConfig        `yaml:"tls"`
 	Limits     LimitsConfig     `yaml:"limits"`
+	Storage    StorageConfig    `yaml:"storage"`
 	RTMP       RTMPConfig       `yaml:"rtmp"`
 	RTSP       RTSPConfig       `yaml:"rtsp"`
 	HTTP       HTTPConfig       `yaml:"http_stream"`
@@ -561,12 +562,34 @@ type FileCompleteConfig struct {
 	URL string `yaml:"url"`
 }
 
+// StorageConfig configures shared object storage backends for modules that
+// export artifacts. Local filesystem storage remains the default.
+type StorageConfig struct {
+	S3 S3Config `yaml:"s3"`
+}
+
+// S3Config describes an S3-compatible object store. Credentials are read from
+// the named environment variables so secrets never live in configuration
+// files. An empty endpoint targets AWS S3 in the configured region.
+type S3Config struct {
+	Endpoint        string `yaml:"endpoint"`
+	Region          string `yaml:"region"`
+	Bucket          string `yaml:"bucket"`
+	Prefix          string `yaml:"prefix"`
+	AccessKeyEnv    string `yaml:"access_key_env"`
+	SecretKeyEnv    string `yaml:"secret_key_env"`
+	SessionTokenEnv string `yaml:"session_token_env"`
+	PathStyle       bool   `yaml:"path_style"`
+	Insecure        bool   `yaml:"insecure"`
+}
+
 // CaptureConfig controls the optional on-demand media capture API. Snapshots
 // are decoded by an external ffmpeg process; clips are remuxed in-process from
 // the stream's encoded frames. Both artifact kinds are bounded in size, count,
 // and age.
 type CaptureConfig struct {
 	Enabled             bool          `yaml:"enabled"`
+	Storage             string        `yaml:"storage"`
 	StreamPattern       string        `yaml:"stream_pattern"`
 	FFmpegPath          string        `yaml:"ffmpeg_path"`
 	OutputDir           string        `yaml:"output_dir"`

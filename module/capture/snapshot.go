@@ -119,5 +119,5 @@ func (m *Module) captureSnapshot(ctx context.Context, stream *core.Stream, artif
 		}
 		return fmt.Errorf("ffmpeg snapshot: %s", message)
 	}
-	return m.store.writeFile(artifact, data, "image/jpeg")
+	return m.store.writeFile(ctx, artifact, data)
 }

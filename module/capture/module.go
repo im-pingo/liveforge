@@ -3,6 +3,7 @@ package capture
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/objectstore"
 )
 
 const (
@@ -97,11 +99,24 @@ func (m *Module) Init(s *core.Server) error {
 	if err != nil {
 		return err
 	}
-	store, err := NewStore(root, cfg.MaxArtifacts, cfg.Retention)
+	var objects objectstore.Store
+	if strings.EqualFold(strings.TrimSpace(cfg.Storage), "s3") {
+		s3Store, storeErr := objectstore.NewS3Store(s.Config().Storage.S3)
+		if storeErr != nil {
+			return fmt.Errorf("capture storage: %w", storeErr)
+		}
+		objects = s3Store
+	}
+	store, err := NewStore(root, cfg.MaxArtifacts, cfg.Retention, objects)
 	if err != nil {
 		return err
 	}
 	m.store = store
+	if objects != nil {
+		reapCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		store.ReapObjects(reapCtx, time.Now())
+		cancel()
+	}
 	m.clips = make(chan *clipRequest, cfg.QueueSize)
 	for range cfg.MaxConcurrent {
 		m.workers.Add(1)
@@ -109,8 +124,12 @@ func (m *Module) Init(s *core.Server) error {
 	}
 	m.workers.Add(1)
 	go m.cleanupLoop()
+	storageBackend := "local"
+	if objects != nil {
+		storageBackend = objects.Backend()
+	}
 	slog.Info("enabled", "module", "capture", "pattern", cfg.StreamPattern,
-		"output_dir", root, "ffmpeg", cfg.FFmpegPath, "workers", cfg.MaxConcurrent)
+		"output_dir", root, "storage", storageBackend, "ffmpeg", cfg.FFmpegPath, "workers", cfg.MaxConcurrent)
 	return nil
 }
 
@@ -124,6 +143,7 @@ func (m *Module) PrepareReload(s *core.Server) (func(), error) {
 	cfg := s.Config().Capture
 	if current := m.cfg.Load(); current != nil {
 		cfg.Enabled = current.Enabled
+		cfg.Storage = current.Storage
 		cfg.OutputDir = current.OutputDir
 		cfg.MaxConcurrent = current.MaxConcurrent
 		cfg.QueueSize = current.QueueSize

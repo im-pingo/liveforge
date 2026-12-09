@@ -1,15 +1,20 @@
 package capture
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/im-pingo/liveforge/internal/objectstore"
 )
 
 // ArtifactKind identifies the type of a captured artifact.
@@ -54,6 +59,7 @@ type Store struct {
 	root         string
 	maxArtifacts int
 	retention    time.Duration
+	objects      objectstore.Store
 
 	mu    sync.Mutex
 	items map[string]*Artifact
@@ -61,13 +67,16 @@ type Store struct {
 }
 
 const (
-	artifactIDPrefix = "cap_"
-	artifactIDBytes  = 8
+	artifactIDPrefix     = "cap_"
+	artifactIDBytes      = 8
+	remoteRateTimeout    = 10 * time.Second
+	captureUploadTimeout = 2 * time.Minute
 )
 
-// NewStore creates the capture root if needed and removes artifacts older than
-// the retention window.
-func NewStore(root string, maxArtifacts int, retention time.Duration) (*Store, error) {
+// NewStore creates the capture root if needed and removes local staging files
+// older than the retention window. A non-nil object store uploads completed
+// artifacts and serves them from the remote backend.
+func NewStore(root string, maxArtifacts int, retention time.Duration, objects objectstore.Store) (*Store, error) {
 	if strings.TrimSpace(root) == "" {
 		return nil, errors.New("capture output directory is empty")
 	}
@@ -84,6 +93,7 @@ func NewStore(root string, maxArtifacts int, retention time.Duration) (*Store, e
 		root:         root,
 		maxArtifacts: maxArtifacts,
 		retention:    retention,
+		objects:      objects,
 		items:        make(map[string]*Artifact),
 	}
 	s.removeStaleFiles(time.Now(), true)
@@ -109,16 +119,21 @@ func (s *Store) create(kind ArtifactKind, streamKey string) (*Artifact, error) {
 	artifact.path = s.finalPath(id, kind)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.evictLocked(); err != nil {
-		return nil, err
-	}
+	victims := s.evictLocked()
 	s.items[id] = artifact
 	s.order = append(s.order, id)
+	s.mu.Unlock()
+	s.deleteArtifacts(context.Background(), victims)
 	return cloneArtifact(artifact), nil
 }
 
 func (s *Store) finalPath(id string, kind ArtifactKind) string {
+	return filepath.Join(s.root, artifactObjectKey(id, kind))
+}
+
+// artifactObjectKey is the storage key shared by local files and remote
+// objects.
+func artifactObjectKey(id string, kind ArtifactKind) string {
 	ext := ".bin"
 	switch kind {
 	case KindSnapshot:
@@ -126,7 +141,7 @@ func (s *Store) finalPath(id string, kind ArtifactKind) string {
 	case KindClip:
 		ext = ".mp4"
 	}
-	return filepath.Join(s.root, id+ext)
+	return id + ext
 }
 
 func (s *Store) tempPath(id string) string {
@@ -160,8 +175,9 @@ func (s *Store) list(limit int) []Artifact {
 	return out
 }
 
-// writeFile atomically publishes a complete artifact body.
-func (s *Store) writeFile(artifact *Artifact, data []byte, contentType string) error {
+// writeFile atomically publishes a complete artifact body. With a remote
+// backend the body is uploaded and the local staging file is removed.
+func (s *Store) writeFile(ctx context.Context, artifact *Artifact, data []byte) error {
 	if artifact == nil {
 		return errors.New("nil artifact")
 	}
@@ -176,23 +192,40 @@ func (s *Store) writeFile(artifact *Artifact, data []byte, contentType string) e
 		_ = os.Remove(temp)
 		return fmt.Errorf("publish capture: %w", err)
 	}
-	s.complete(artifact.ID, int64(len(data)), 0, contentType, false)
+	if s.objects != nil {
+		if err := s.uploadArtifact(ctx, artifact.ID, artifact.Kind, artifact.path, int64(len(data)), "image/jpeg"); err != nil {
+			_ = os.Remove(artifact.path) // #nosec G703 -- artifact.path is built from a generated cap_ ID under the configured capture root.
+			s.fail(artifact.ID, err)
+			return err
+		}
+		_ = os.Remove(artifact.path) // #nosec G703 -- artifact.path is built from a generated cap_ ID under the configured capture root.
+	}
+	s.complete(artifact.ID, int64(len(data)), 0, "image/jpeg", false)
 	return nil
 }
 
 // commitFile publishes a temporary file written by a clip worker.
-func (s *Store) commitFile(id string, size int64, duration time.Duration, truncated bool) error {
+func (s *Store) commitFile(ctx context.Context, id string, size int64, duration time.Duration, truncated bool) error {
 	s.mu.Lock()
 	artifact, ok := s.items[id]
 	if !ok {
 		s.mu.Unlock()
 		return errors.New("capture artifact was removed")
 	}
+	kind := artifact.Kind
 	final := artifact.path
 	s.mu.Unlock()
 
 	if err := os.Rename(s.tempPath(id), final); err != nil {
 		return fmt.Errorf("publish capture: %w", err)
+	}
+	if s.objects != nil {
+		if err := s.uploadArtifact(ctx, id, kind, final, size, "video/mp4"); err != nil {
+			_ = os.Remove(final)
+			s.fail(id, err)
+			return err
+		}
+		_ = os.Remove(final)
 	}
 	s.complete(id, size, duration, "video/mp4", truncated)
 	return nil
@@ -256,6 +289,7 @@ func (s *Store) remove(id string) error {
 	delete(s.items, id)
 	s.order = removeID(s.order, id)
 	path := artifact.path
+	kind := artifact.Kind
 	partial := s.tempPath(id)
 	s.mu.Unlock()
 
@@ -263,11 +297,19 @@ func (s *Store) remove(id string) error {
 		return err
 	}
 	_ = os.Remove(partial)
+	if s.objects != nil {
+		deleteCtx, cancel := context.WithTimeout(context.Background(), remoteRateTimeout)
+		err := s.objects.Delete(deleteCtx, artifactObjectKey(id, kind))
+		cancel()
+		if err != nil && !errors.Is(err, objectstore.ErrNotFound) {
+			slog.Warn("capture object delete failed", "module", "capture", "id", id, "error", err)
+		}
+	}
 	return nil
 }
 
-// open returns the artifact file for HTTP delivery.
-func (s *Store) open(id string) (*os.File, Artifact, bool) {
+// open returns the artifact body for HTTP delivery.
+func (s *Store) open(ctx context.Context, id string) (io.ReadSeekCloser, Artifact, bool) {
 	s.mu.Lock()
 	artifact, ok := s.items[id]
 	if !ok || artifact.State != StateReady {
@@ -276,8 +318,17 @@ func (s *Store) open(id string) (*os.File, Artifact, bool) {
 	}
 	snapshot := *cloneArtifact(artifact)
 	path := artifact.path
+	kind := artifact.Kind
+	objects := s.objects
 	s.mu.Unlock()
 
+	if objects != nil {
+		reader, _, err := objects.Open(ctx, artifactObjectKey(id, kind))
+		if err != nil {
+			return nil, Artifact{}, false
+		}
+		return reader, snapshot, true
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, Artifact{}, false
@@ -289,6 +340,7 @@ func (s *Store) open(id string) (*os.File, Artifact, bool) {
 func (s *Store) cleanup(now time.Time) {
 	type expired struct {
 		id   string
+		kind ArtifactKind
 		path string
 	}
 	var remove []expired
@@ -305,7 +357,7 @@ func (s *Store) cleanup(now time.Time) {
 		if now.Sub(reference) < s.retention {
 			continue
 		}
-		remove = append(remove, expired{id: id, path: artifact.path})
+		remove = append(remove, expired{id: id, kind: artifact.Kind, path: artifact.path})
 		delete(s.items, id)
 		s.order = removeID(s.order, id)
 	}
@@ -314,6 +366,14 @@ func (s *Store) cleanup(now time.Time) {
 	for _, item := range remove {
 		_ = os.Remove(item.path)
 		_ = os.Remove(s.tempPath(item.id))
+		if s.objects != nil {
+			deleteCtx, cancel := context.WithTimeout(context.Background(), remoteRateTimeout)
+			err := s.objects.Delete(deleteCtx, artifactObjectKey(item.id, item.kind))
+			cancel()
+			if err != nil && !errors.Is(err, objectstore.ErrNotFound) {
+				slog.Warn("capture object delete failed", "module", "capture", "id", item.id, "error", err)
+			}
+		}
 	}
 	s.removeStaleFiles(now, false)
 }
@@ -349,9 +409,11 @@ func (s *Store) removeStaleFiles(now time.Time, includePartial bool) {
 	}
 }
 
-// evictLocked removes the oldest completed artifact when the record count is
-// over the configured bound. Running artifacts are never evicted.
-func (s *Store) evictLocked() error {
+// evictLocked removes the oldest completed artifact records when the count is
+// over the configured bound. Running artifacts are never evicted. The caller
+// deletes the returned artifacts' files after releasing the lock.
+func (s *Store) evictLocked() []Artifact {
+	var victims []Artifact
 	for len(s.order) >= s.maxArtifacts {
 		victim := ""
 		for _, id := range s.order {
@@ -361,17 +423,69 @@ func (s *Store) evictLocked() error {
 			}
 		}
 		if victim == "" {
-			return nil
+			return victims
 		}
 		artifact := s.items[victim]
+		victims = append(victims, *cloneArtifact(artifact))
 		delete(s.items, victim)
 		s.order = removeID(s.order, victim)
-		if err := os.Remove(artifact.path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("evict capture: %w", err)
+	}
+	return victims
+}
+
+// deleteArtifacts removes local files and remote objects after metadata
+// eviction.
+func (s *Store) deleteArtifacts(ctx context.Context, artifacts []Artifact) {
+	deleteCtx, cancel := context.WithTimeout(ctx, remoteRateTimeout)
+	defer cancel()
+	for _, artifact := range artifacts {
+		_ = os.Remove(artifact.path)
+		_ = os.Remove(s.tempPath(artifact.ID))
+		if s.objects == nil {
+			continue
 		}
-		_ = os.Remove(s.tempPath(victim))
+		key := artifactObjectKey(artifact.ID, artifact.Kind)
+		if err := s.objects.Delete(deleteCtx, key); err != nil && !errors.Is(err, objectstore.ErrNotFound) {
+			slog.Warn("capture object delete failed", "module", "capture", "id", artifact.ID, "error", err)
+		}
+	}
+}
+
+// uploadArtifact streams one completed file into the remote backend.
+func (s *Store) uploadArtifact(ctx context.Context, id string, kind ArtifactKind, path string, size int64, contentType string) error {
+	uploadCtx, cancel := context.WithTimeout(ctx, captureUploadTimeout)
+	defer cancel()
+	file, err := os.Open(path) // #nosec G703 -- path is built from a generated cap_ ID under the configured capture root.
+	if err != nil {
+		return fmt.Errorf("open capture for upload: %w", err)
+	}
+	defer file.Close()
+	if _, err := s.objects.Put(uploadCtx, artifactObjectKey(id, kind), file, size, contentType); err != nil {
+		return fmt.Errorf("upload capture: %w", err)
 	}
 	return nil
+}
+
+// ReapObjects deletes remote objects older than the retention window. Artifact
+// metadata is in memory, so objects left by a previous process are only
+// discoverable by listing the configured prefix.
+func (s *Store) ReapObjects(ctx context.Context, now time.Time) {
+	if s.objects == nil {
+		return
+	}
+	items, err := s.objects.List(ctx, "")
+	if err != nil {
+		slog.Warn("capture object list failed", "module", "capture", "backend", s.objects.Backend(), "error", err)
+		return
+	}
+	for _, item := range items {
+		if now.Sub(item.ModTime) < s.retention {
+			continue
+		}
+		if err := s.objects.Delete(ctx, item.Key); err != nil && !errors.Is(err, objectstore.ErrNotFound) {
+			slog.Warn("capture object reap failed", "module", "capture", "key", item.Key, "error", err)
+		}
+	}
 }
 
 func removeID(ids []string, target string) []string {

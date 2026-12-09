@@ -245,7 +245,7 @@ func TestHandleCreateClipProducesPlayableMP4(t *testing.T) {
 		t.Fatalf("clip duration = %d ms", ready.DurationMS)
 	}
 
-	file, _, ok := module.store.open(accepted.ID)
+	file, _, ok := module.store.open(context.Background(), accepted.ID)
 	if !ok {
 		t.Fatal("clip content is unavailable")
 	}

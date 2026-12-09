@@ -1,16 +1,23 @@
 package capture
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/im-pingo/liveforge/internal/objectstore"
 )
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := NewStore(t.TempDir(), 2, time.Hour)
+	store, err := NewStore(t.TempDir(), 2, time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +34,7 @@ func TestStorePublishesSnapshotAndServesIt(t *testing.T) {
 		t.Fatalf("state = %s, want running", artifact.State)
 	}
 	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xD9}
-	if err := store.writeFile(artifact, jpeg, "image/jpeg"); err != nil {
+	if err := store.writeFile(context.Background(), artifact, jpeg); err != nil {
 		t.Fatal(err)
 	}
 	ready, ok := store.get(artifact.ID)
@@ -37,7 +44,7 @@ func TestStorePublishesSnapshotAndServesIt(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(store.Root(), artifact.ID+".jpg")); err != nil {
 		t.Fatalf("artifact file: %v", err)
 	}
-	file, served, ok := store.open(artifact.ID)
+	file, served, ok := store.open(context.Background(), artifact.ID)
 	if !ok {
 		t.Fatal("open did not return a ready artifact")
 	}
@@ -85,7 +92,7 @@ func TestStoreNeverEvictsRunningArtifact(t *testing.T) {
 }
 
 func TestStoreCleanupRemovesExpiredArtifacts(t *testing.T) {
-	store, err := NewStore(t.TempDir(), 8, time.Millisecond)
+	store, err := NewStore(t.TempDir(), 8, time.Millisecond, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +148,7 @@ func TestStoreReapsOrphanedFiles(t *testing.T) {
 	if err := os.Chtimes(orphan, old, old); err != nil {
 		t.Fatal(err)
 	}
-	store, err := NewStore(root, 8, time.Hour)
+	store, err := NewStore(root, 8, time.Hour, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +185,125 @@ func mustCreate(t *testing.T, store *Store, kind ArtifactKind) *Artifact {
 
 func writeTestArtifact(t *testing.T, store *Store, artifact *Artifact, data []byte) {
 	t.Helper()
-	if err := store.writeFile(artifact, data, "image/jpeg"); err != nil {
+	if err := store.writeFile(context.Background(), artifact, data); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type memoryObjectStore struct {
+	mu      sync.Mutex
+	objects map[string][]byte
+}
+
+func newMemoryObjectStore() *memoryObjectStore {
+	return &memoryObjectStore{objects: make(map[string][]byte)}
+}
+
+func (m *memoryObjectStore) Put(_ context.Context, key string, reader io.ReadSeeker, size int64, _ string) (objectstore.Info, error) {
+	data, err := io.ReadAll(io.LimitReader(reader, size+1))
+	if err != nil {
+		return objectstore.Info{}, err
+	}
+	if int64(len(data)) != size {
+		return objectstore.Info{}, errors.New("object size mismatch")
+	}
+	m.mu.Lock()
+	m.objects[key] = data
+	m.mu.Unlock()
+	return objectstore.Info{Key: key, Size: size}, nil
+}
+
+func (m *memoryObjectStore) Open(_ context.Context, key string) (objectstore.ReadSeekCloser, objectstore.Info, error) {
+	m.mu.Lock()
+	data, ok := m.objects[key]
+	m.mu.Unlock()
+	if !ok {
+		return nil, objectstore.Info{}, objectstore.ErrNotFound
+	}
+	return &memoryReadCloser{Reader: bytes.NewReader(data)}, objectstore.Info{Key: key, Size: int64(len(data))}, nil
+}
+
+func (m *memoryObjectStore) Stat(_ context.Context, key string) (objectstore.Info, error) {
+	m.mu.Lock()
+	data, ok := m.objects[key]
+	m.mu.Unlock()
+	if !ok {
+		return objectstore.Info{}, objectstore.ErrNotFound
+	}
+	return objectstore.Info{Key: key, Size: int64(len(data))}, nil
+}
+
+func (m *memoryObjectStore) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	delete(m.objects, key)
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *memoryObjectStore) List(_ context.Context, prefix string) ([]objectstore.Info, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	items := make([]objectstore.Info, 0, len(m.objects))
+	for key, data := range m.objects {
+		if strings.HasPrefix(key, prefix) {
+			items = append(items, objectstore.Info{Key: key, Size: int64(len(data))})
+		}
+	}
+	return items, nil
+}
+
+func (m *memoryObjectStore) Backend() string { return "memory" }
+func (m *memoryObjectStore) Close() error    { return nil }
+
+type memoryReadCloser struct{ *bytes.Reader }
+
+func (memoryReadCloser) Close() error { return nil }
+
+func TestStoreUploadsToObjectBackend(t *testing.T) {
+	objects := newMemoryObjectStore()
+	store, err := NewStore(t.TempDir(), 4, time.Hour, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artifact, err := store.create(KindSnapshot, "live/test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("jpeg-bytes")
+	if writeErr := store.writeFile(context.Background(), artifact, data); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if _, statErr := os.Stat(artifact.path); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("local staging file still exists: %v", statErr)
+	}
+	key := artifactObjectKey(artifact.ID, artifact.Kind)
+	objects.mu.Lock()
+	_, stored := objects.objects[key]
+	objects.mu.Unlock()
+	if !stored {
+		t.Fatalf("object %q was not uploaded", key)
+	}
+
+	reader, ready, ok := store.open(context.Background(), artifact.ID)
+	if !ok {
+		t.Fatal("remote object was not served")
+	}
+	defer reader.Close()
+	served, err := io.ReadAll(reader)
+	if err != nil || !bytes.Equal(served, data) {
+		t.Fatalf("served = %q, err = %v", served, err)
+	}
+	if ready.SizeBytes != int64(len(data)) || ready.State != StateReady {
+		t.Fatalf("artifact = %+v", ready)
+	}
+
+	if err := store.remove(artifact.ID); err != nil {
+		t.Fatal(err)
+	}
+	objects.mu.Lock()
+	_, remains := objects.objects[key]
+	objects.mu.Unlock()
+	if remains {
+		t.Fatal("object remained after remove")
 	}
 }

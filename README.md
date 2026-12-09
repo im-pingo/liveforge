@@ -69,7 +69,7 @@ The optional `analyze` module taps encoded frames from streams matching `analyze
 
 ### On-Demand Capture
 
-The optional `capture` module turns a live stream into a JPEG snapshot or a bounded fragmented-MP4 clip. Snapshots decode the next video keyframe in an external `ffmpeg` process; clips remux encoded frames in-process, so portable builds need no FFmpeg. Artifacts are bounded by count, size, and age and are served by the management API under `streams:read`: `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, and `GET /api/v1/captures/{capture_id}/content`. See [on-demand snapshots and clips](docs/recipes/media-capture.md); status is available at `GET /api/v1/captures/status`.
+The optional `capture` module turns a live stream into a JPEG snapshot or a bounded fragmented-MP4 clip. Snapshots decode the next video keyframe in an external `ffmpeg` process; clips remux encoded frames in-process, so portable builds need no FFmpeg. Artifacts are bounded by count, size, and age and are served by the management API under `streams:read`: `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, and `GET /api/v1/captures/{capture_id}/content`. See [on-demand snapshots and clips](docs/recipes/media-capture.md); status is available at `GET /api/v1/captures/status`. `capture.storage: s3` uploads completed artifacts to the S3-compatible bucket configured under `storage.s3` (credentials come from named environment variables) and streams them back through ranged reads; see [artifact storage](docs/recipes/artifact-storage.md).
 
 ### Alarms And Moderation
 
