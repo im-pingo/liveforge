@@ -118,6 +118,14 @@ func (m *Module) SendDTMF(ctx context.Context, callID, digit string, duration ti
 	return m.gw.SendDTMF(ctx, callID, digit, duration)
 }
 
+// Transfer sends an in-dialog REFER for a call.
+func (m *Module) Transfer(ctx context.Context, callID, target string) error {
+	if m.gw == nil {
+		return ErrGatewayDisabled
+	}
+	return m.gw.Transfer(ctx, callID, target)
+}
+
 // Hangup terminates an active SIP call.
 func (m *Module) Hangup(callID string) error {
 	if m.gw == nil {

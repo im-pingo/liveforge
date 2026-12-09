@@ -33,3 +33,10 @@ type TranscriptResult struct {
 type TranscriptReader interface {
 	Transcript(streamKey string, sinceMS, untilMS int64, query string, limit int) (TranscriptResult, error)
 }
+
+// TranscriptWriter appends externally produced segments, for example the
+// result of transcribing a recorded call. It reports how many segments were
+// accepted.
+type TranscriptWriter interface {
+	AppendTranscript(streamKey string, segments []TranscriptSegment) (int, error)
+}

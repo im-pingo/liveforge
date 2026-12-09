@@ -416,6 +416,24 @@ voiceai:
         min_speech_ms: 200
         hangover_ms: 300
         barge_in: true
+    # Caller-side call recording. The WAV is written under dir; with
+    # storage: s3 it is archived to storage.s3 and the local copy removed.
+    # Retention prunes expired local files when a new recording starts.
+    recording:
+        enabled: false
+        dir: "./voiceai-recordings"
+        storage: local
+        retention: 24h
+        max_duration: 1h
+    # Optional transcription of completed recordings. The endpoint receives
+    # the WAV body and returns {"segments":[...]} or {"text":"..."}; results
+    # are written into the transcript module under the call's stream key.
+    transcribe:
+        enabled: false
+        endpoint: "http://127.0.0.1:9101/transcribe"
+        timeout: 60s
+        language: ""
+        headers: {}
 dvr:
     enabled: false
     listen: ":8070"

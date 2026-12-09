@@ -136,6 +136,51 @@ func (m *Module) Transcript(streamKey string, sinceMS, untilMS int64, query stri
 	return m.store.query(streamKey, sinceMS, untilMS, query, limit, cfg.Retention), nil
 }
 
+// AppendTranscript stores externally produced segments, for example the
+// result of transcribing a recorded call. Segments are normalized and
+// validated with the same bounds as analysis events.
+func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSegment) (int, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		return 0, errDisabled
+	}
+	streamKey = strings.TrimSpace(streamKey)
+	if streamKey == "" {
+		return 0, errors.New("stream key must not be empty")
+	}
+	now := time.Now().UTC()
+	accepted := make([]core.TranscriptSegment, 0, len(segments))
+	for _, segment := range segments {
+		text := truncateUTF8(normalizeText(segment.Text), cfg.MaxTextBytes)
+		if text == "" {
+			continue
+		}
+		if segment.StartMS < 0 || segment.EndMS <= segment.StartMS ||
+			segment.EndMS-segment.StartMS > maxSegmentDuration.Milliseconds() {
+			continue
+		}
+		cleaned := core.TranscriptSegment{
+			ID:         truncateUTF8(strings.TrimSpace(segment.ID), maxIDBytes),
+			StreamKey:  streamKey,
+			StartMS:    segment.StartMS,
+			EndMS:      segment.EndMS,
+			Text:       text,
+			Language:   truncateUTF8(strings.TrimSpace(segment.Language), maxLanguageBytes),
+			Speaker:    truncateUTF8(strings.TrimSpace(segment.Speaker), maxSpeakerBytes),
+			Confidence: clampConfidence(segment.Confidence),
+			Source:     "voiceai",
+			ReceivedAt: now,
+		}
+		accepted = append(accepted, cleaned)
+	}
+	if len(accepted) == 0 {
+		return 0, nil
+	}
+	m.store.add(streamKey, accepted, *cfg)
+	m.accepted.Add(uint64(len(accepted)))
+	return len(accepted), nil
+}
+
 func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 	cfg := m.cfg.Load()
 	if cfg == nil || !cfg.Enabled || !cfg.FromAnalysis || !matchStreamPattern(cfg.StreamPattern, ctx.StreamKey) {
@@ -271,3 +316,5 @@ var (
 	_ core.ReloadPreparer   = (*Module)(nil)
 	_ core.TranscriptReader = (*Module)(nil)
 )
+
+var _ core.TranscriptWriter = (*Module)(nil)

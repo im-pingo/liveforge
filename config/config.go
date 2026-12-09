@@ -690,17 +690,38 @@ type AlarmEnrichConfig struct {
 // calls. Encoded call audio is forwarded to an external WebSocket backend as
 // PCM16, and returned PCM is encoded and played back into the call.
 type VoiceAIConfig struct {
-	Enabled         bool                  `yaml:"enabled"`
-	Endpoint        string                `yaml:"endpoint"`
-	StreamPattern   string                `yaml:"stream_pattern"`
-	Headers         map[string]string     `yaml:"headers"`
-	QueueSize       int                   `yaml:"queue_size"`
-	MaxMessageBytes int64                 `yaml:"max_message_bytes"`
-	Timeout         time.Duration         `yaml:"timeout"`
-	Reconnect       bool                  `yaml:"reconnect"`
-	ReconnectMax    time.Duration         `yaml:"reconnect_max_delay"`
-	Outbound        VoiceAIOutboundConfig `yaml:"outbound"`
-	VAD             VoiceAIVADConfig      `yaml:"vad"`
+	Enabled         bool                    `yaml:"enabled"`
+	Endpoint        string                  `yaml:"endpoint"`
+	StreamPattern   string                  `yaml:"stream_pattern"`
+	Headers         map[string]string       `yaml:"headers"`
+	QueueSize       int                     `yaml:"queue_size"`
+	MaxMessageBytes int64                   `yaml:"max_message_bytes"`
+	Timeout         time.Duration           `yaml:"timeout"`
+	Reconnect       bool                    `yaml:"reconnect"`
+	ReconnectMax    time.Duration           `yaml:"reconnect_max_delay"`
+	Outbound        VoiceAIOutboundConfig   `yaml:"outbound"`
+	VAD             VoiceAIVADConfig        `yaml:"vad"`
+	Recording       VoiceAIRecordingConfig  `yaml:"recording"`
+	Transcribe      VoiceAITranscribeConfig `yaml:"transcribe"`
+}
+
+// VoiceAIRecordingConfig controls caller-side call recording.
+type VoiceAIRecordingConfig struct {
+	Enabled     bool          `yaml:"enabled"`
+	Dir         string        `yaml:"dir"`
+	Storage     string        `yaml:"storage"`
+	Retention   time.Duration `yaml:"retention"`
+	MaxDuration time.Duration `yaml:"max_duration"`
+}
+
+// VoiceAITranscribeConfig posts completed recordings to an HTTP
+// transcription backend and writes the result back to the transcript module.
+type VoiceAITranscribeConfig struct {
+	Enabled  bool              `yaml:"enabled"`
+	Endpoint string            `yaml:"endpoint"`
+	Headers  map[string]string `yaml:"headers"`
+	Timeout  time.Duration     `yaml:"timeout"`
+	Language string            `yaml:"language"`
 }
 
 // VoiceAIVADConfig controls energy-based speech detection on call audio.

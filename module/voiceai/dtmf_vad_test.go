@@ -273,3 +273,51 @@ func TestModuleForwardsInboundDTMF(t *testing.T) {
 		t.Fatal("backend did not receive the DTMF control message")
 	}
 }
+
+func TestBridgeForwardsBackendTransfer(t *testing.T) {
+	started := make(chan startMessage, 1)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close(websocket.StatusNormalClosure, "")
+		ctx := r.Context()
+		if _, data, err := conn.Read(ctx); err == nil {
+			var message startMessage
+			if json.Unmarshal(data, &message) == nil {
+				started <- message
+			}
+		}
+		_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"transfer","target":"sip:1002@example.com"}`))
+		<-ctx.Done()
+	}))
+
+	dialer := &fakeDialer{callID: "call-transfer"}
+	m := newOutboundModule(t, dialer, outboundTestConfig("ws"+strings.TrimPrefix(backend.URL, "http")))
+	defer backend.Close()
+
+	if _, _, err := m.dialOutbound(t.Context(), "sip:1001@example.com", "sip/voiceai/transfer"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("backend did not receive start")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		dialer.mu.Lock()
+		transfers := append([]string(nil), dialer.transfers...)
+		dialer.mu.Unlock()
+		if len(transfers) > 0 {
+			if transfers[0] != "call-transfer:sip:1002@example.com" {
+				t.Fatalf("transfer = %q", transfers[0])
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("backend transfer was not forwarded to the gateway")
+}
