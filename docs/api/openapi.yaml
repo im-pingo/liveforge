@@ -580,6 +580,117 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/captures/snapshot/{streamKey}:
+    post:
+      tags: [capture]
+      operationId: createCaptureSnapshot
+      summary: Capture a JPEG snapshot from the next video keyframe
+      description: Waits at most capture.snapshot_timeout for a video keyframe and decodes it with the configured external ffmpeg. H.264 and H.265 only. Requires capture.enabled.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Ready snapshot artifact., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: No video track, unsupported codec, oversized artifact, or capture failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '504': {description: No keyframe arrived within capture.snapshot_timeout., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+  /api/v1/captures/clips/{streamKey}:
+    post:
+      tags: [capture]
+      operationId: createCaptureClip
+      summary: Start a bounded fragmented-MP4 clip
+      description: Remuxes encoded video and audio into fragmented MP4 without decoding. Starts at the next video keyframe and returns 202 with a running artifact. Requires capture.enabled.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                duration_seconds:
+                  type: number
+                  minimum: 1
+                  description: Clip duration; defaults to capture.default_clip_duration and must not exceed capture.max_clip_duration.
+      responses:
+        '202': {description: Clip job accepted., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: No capturable media or clip failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/captures:
+    get:
+      tags: [capture]
+      operationId: listCaptures
+      summary: List retained capture artifacts
+      description: Returns artifacts newest first. Metadata is in memory and does not survive a process restart.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Newest-first artifacts., content: {application/json: {schema: {type: object, properties: {captures: {type: array, items: {$ref: '#/components/schemas/CaptureArtifact'}}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/captures/status:
+    get:
+      tags: [capture]
+      operationId: getCaptureStatus
+      summary: Read capture module counters
+      description: Returns bounded counters, the active policy shape, and a bounded last error. Capture is disabled unless capture.enabled is true.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Capture counters., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/captures/{captureId}:
+    get:
+      tags: [capture]
+      operationId: getCapture
+      summary: Read one capture artifact
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: captureId, in: path, required: true, schema: {type: string, pattern: '^cap_[0-9a-f]{16}$'}}
+      responses:
+        '200': {description: Artifact metadata., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/captures/{captureId}/content:
+    get:
+      tags: [capture]
+      operationId: getCaptureContent
+      summary: Download a snapshot or clip
+      description: Returns image/jpeg for snapshots and video/mp4 for clips. Running artifacts return 409; failed artifacts return 422.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: captureId, in: path, required: true, schema: {type: string, pattern: '^cap_[0-9a-f]{16}$'}}
+      responses:
+        '200': {description: Artifact bytes., content: {image/jpeg: {schema: {type: string, format: binary}}, video/mp4: {schema: {type: string, format: binary}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: Capture failed., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/cluster/status:
     get:
       tags: [cluster]
@@ -1479,6 +1590,34 @@ components:
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
     ModerationHit: {type: object, properties: {id: {type: string}, time: {type: string, format: date-time}, stream_key: {type: string}, publisher_id: {type: string}, rule: {type: string}, label: {type: string}, event_type: {type: string}, confidence: {type: number}, text: {type: string, description: Bounded matched event text.}, action: {type: string, enum: [event, kick]}, kicked: {type: boolean}}}
+    CaptureArtifact:
+      type: object
+      required: [id, kind, stream_key, state, size_bytes, created_at]
+      properties:
+        id: {type: string, pattern: '^cap_[0-9a-f]{16}$'}
+        kind: {type: string, enum: [snapshot, clip]}
+        stream_key: {type: string}
+        state: {type: string, enum: [running, ready, failed]}
+        content_type: {type: string, enum: [image/jpeg, video/mp4]}
+        size_bytes: {type: integer, format: int64}
+        duration_ms: {type: integer, format: int64, description: Actual clip duration in media milliseconds.}
+        truncated: {type: boolean, description: True when the clip ended before a clean GOP boundary because the publisher stopped, the job timed out, or the artifact size cap was reached.}
+        audio_omitted: {type: string, description: Reason a clip carries no audio track; bounded.}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        error: {type: string, description: Bounded failure reason.}
+    CaptureStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        output_dir: {type: string}
+        stream_pattern: {type: string}
+        active_jobs: {type: integer, format: int64}
+        snapshots: {type: integer, format: int64}
+        clips: {type: integer, format: int64}
+        failed: {type: integer, format: int64}
+        rejected: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded failure diagnostic.}
     GBLabRequest: {type: object, additionalProperties: false, required: [mode, device_id, channel_id, stream_key], properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, mode: {type: string, enum: [publish, receive]}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string, maxLength: 256, pattern: '^(?!/)(?!.*\/$)(?!.*//)(?!\.{1,2}(?:/|$))(?!.*\/\.{1,2}(?:/|$))[\x21-\x7E]+$', description: 'Authoritative publish key for the loopback Lab simulator; printable ASCII without whitespace, with non-empty slash-separated segments that cannot be dot or dot-dot. Ordinary GB28181 devices publish to {stream_prefix}/{channel_id}.'}}}
     GBLabSession: {type: object, properties: {source_stream_key: {$ref: '#/components/schemas/ProtocolLabSourceStreamKey'}, id: {type: string}, identity: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, mode: {type: string, enum: [publish, receive]}, state: {type: string, enum: [starting, active, stopped, failed]}, direction: {type: string, enum: [inbound, outbound]}, last_error: {type: string, description: Bounded redacted setup or terminal error}, rtp_packets_sent: {type: integer, format: int64}, rtp_packets_received: {type: integer, format: int64}, rtp_bytes_sent: {type: integer, format: int64}, rtp_bytes_received: {type: integer, format: int64}, rtcp_packets_sent: {type: integer, format: int64}, rtcp_packets_received: {type: integer, format: int64}, ps_frames_sent: {type: integer, format: int64}, ps_frames_received: {type: integer, format: int64}, audio_frames_sent: {type: integer, format: int64}, audio_frames_received: {type: integer, format: int64}, video_frames_sent: {type: integer, format: int64}, video_frames_received: {type: integer, format: int64}, started_at: {type: string, format: date-time}, updated_at: {type: string, format: date-time}, last_media_at: {type: string, format: date-time}, stopped_at: {type: string, format: date-time}}}
     GBLabSessionView: {type: object, required: [session, playback], properties: {session: {$ref: '#/components/schemas/GBLabSession'}, playback: {$ref: '#/components/schemas/ProtocolLabPlayback'}}}
