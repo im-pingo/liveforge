@@ -67,6 +67,10 @@ Long GOPs that exceed the persistent cache limit recover their complete startup 
 
 The optional `analyze` module taps encoded frames from streams matching `analyze.stream_pattern` and posts bounded JSON jobs to an external HTTP backend. LiveForge does not decode media or run a model in-process: the backend receives H.264/H.265 Annex-B, AAC/Opus/G.711 frames with timestamps and sequence headers, and returns bounded events. Results are emitted as `on_analysis` notifications. Enable it with `analyze.enabled` and configure `analyze.endpoint`; see [out-of-process media analysis](docs/recipes/analysis-backend.md). Status is available at `GET /api/v1/analyze/status`.
 
+### On-Demand Capture
+
+The optional `capture` module turns a live stream into a JPEG snapshot or a bounded fragmented-MP4 clip. Snapshots decode the next video keyframe in an external `ffmpeg` process; clips remux encoded frames in-process, so portable builds need no FFmpeg. Artifacts are bounded by count, size, and age and are served by the management API under `streams:read`: `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, and `GET /api/v1/captures/{capture_id}/content`. See [on-demand snapshots and clips](docs/recipes/media-capture.md); status is available at `GET /api/v1/captures/status`.
+
 ### Alarms And Moderation
 
 GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a bounded history, and exposed at `GET /api/v1/gb28181/alarms`; each one is also emitted as an `on_alarm` notification. See [GB28181 alarms](docs/recipes/gb28181-alarms.md).

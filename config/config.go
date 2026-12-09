@@ -24,6 +24,7 @@ type Config struct {
 	Notify     NotifyConfig     `yaml:"notify"`
 	Cluster    ClusterConfig    `yaml:"cluster"`
 	Record     RecordConfig     `yaml:"record"`
+	Capture    CaptureConfig    `yaml:"capture"`
 	Analyze    AnalyzeConfig    `yaml:"analyze"`
 	Moderation ModerationConfig `yaml:"moderation"`
 	VoiceAI    VoiceAIConfig    `yaml:"voiceai"`
@@ -511,6 +512,26 @@ type SegmentConfig struct {
 // FileCompleteConfig holds file completion callback settings.
 type FileCompleteConfig struct {
 	URL string `yaml:"url"`
+}
+
+// CaptureConfig controls the optional on-demand media capture API. Snapshots
+// are decoded by an external ffmpeg process; clips are remuxed in-process from
+// the stream's encoded frames. Both artifact kinds are bounded in size, count,
+// and age.
+type CaptureConfig struct {
+	Enabled             bool          `yaml:"enabled"`
+	StreamPattern       string        `yaml:"stream_pattern"`
+	FFmpegPath          string        `yaml:"ffmpeg_path"`
+	OutputDir           string        `yaml:"output_dir"`
+	SnapshotTimeout     time.Duration `yaml:"snapshot_timeout"`
+	ClipTimeout         time.Duration `yaml:"clip_timeout"`
+	DefaultClipDuration time.Duration `yaml:"default_clip_duration"`
+	MaxClipDuration     time.Duration `yaml:"max_clip_duration"`
+	MaxConcurrent       int           `yaml:"max_concurrent"`
+	QueueSize           int           `yaml:"queue_size"`
+	MaxArtifacts        int           `yaml:"max_artifacts"`
+	Retention           time.Duration `yaml:"retention"`
+	MaxArtifactBytes    int64         `yaml:"max_artifact_bytes"`
 }
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.

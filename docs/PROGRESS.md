@@ -81,6 +81,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - Inputs and outputs are bounded: job bytes and frame counts, a small worker pool and queue, a 1 MiB response limit, 256 events, bounded text/labels/data, and per-job timeouts. A full queue drops the newest job without blocking ingress.
 - Results emit `EventAnalysisResult`, mapped by notify to `on_analysis`. `GET /api/v1/analyze/status` reports bounded counters and a credential-redacted endpoint under `server:read`.
 
+### Media Capture (Optional)
+
+- The optional `capture` module provides on-demand JPEG snapshots of the next video keyframe through an external ffmpeg process, plus bounded fragmented-MP4 clips remuxed in-process from encoded frames. Portable builds need no ffmpeg for clips.
+- Snapshots accept H.264/H.265 streams with a sequence header and are bounded by `snapshot_timeout` and `max_artifact_bytes`; unsupported codecs, missing keyframes, and an unavailable ffmpeg return typed 422/504/503 responses.
+- Clips start at the next video keyframe (first audio frame for audio-only), end at the next GOP boundary at or after the requested duration with a two-second grace hard stop, and set `truncated` when the publisher stops, the job times out, or the size cap is reached. Audio is copied for AAC/MP3/Opus and omitted otherwise with an `audio_omitted` reason.
+- Artifacts use generated `cap_` IDs under `capture.output_dir`, are evicted oldest-first at `max_artifacts`, and are reaped after `retention`. Metadata is in memory and storage is local-only in this release. Capture and artifact reads require `streams:read`; status requires `server:read` and JSON responses use `Cache-Control: no-store`.
+
 ### Alarms And Moderation (Optional)
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.

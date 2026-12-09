@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Validate checks configuration invariants shared by bootstrap and runtime
@@ -56,6 +57,9 @@ func Validate(cfg *Config) error {
 		return fmt.Errorf("stream.gop_cache_max_frames or stream.gop_cache_max_bytes must be positive when GOP cache is enabled")
 	}
 	if err := ValidateRecordConfig(cfg.Record); err != nil {
+		return err
+	}
+	if err := ValidateCaptureConfig(cfg.Capture); err != nil {
 		return err
 	}
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
@@ -260,6 +264,63 @@ func ValidateRecordConfig(cfg RecordConfig) error {
 	}
 	if _, err := ParseByteSize(cfg.Segment.MaxSize); err != nil {
 		return fmt.Errorf("record.segment.max_size: %w", err)
+	}
+	return nil
+}
+
+// ValidateCaptureConfig checks the optional on-demand capture API. Disabled
+// capture accepts any values so a staged configuration remains loadable;
+// enabling it requires a usable output directory and bounded jobs.
+func ValidateCaptureConfig(cfg CaptureConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("capture.stream_pattern must not be blank")
+	}
+	if strings.TrimSpace(cfg.FFmpegPath) == "" {
+		return fmt.Errorf("capture.ffmpeg_path must not be blank")
+	}
+	outputDir := strings.TrimSpace(cfg.OutputDir)
+	if outputDir == "" {
+		return fmt.Errorf("capture.output_dir must not be blank")
+	}
+	resolved, err := ResolveUserPath(outputDir)
+	if err != nil {
+		return fmt.Errorf("capture.output_dir: %w", err)
+	}
+	if resolved == "" || filepath.Clean(resolved) == "." {
+		return fmt.Errorf("capture.output_dir must name a directory")
+	}
+	if cfg.SnapshotTimeout <= 0 || cfg.SnapshotTimeout > 5*time.Minute {
+		return fmt.Errorf("capture.snapshot_timeout must be greater than zero and at most 5m")
+	}
+	if cfg.ClipTimeout <= 0 || cfg.ClipTimeout > 30*time.Minute {
+		return fmt.Errorf("capture.clip_timeout must be greater than zero and at most 30m")
+	}
+	if cfg.DefaultClipDuration <= 0 || cfg.MaxClipDuration <= 0 {
+		return fmt.Errorf("capture.default_clip_duration and capture.max_clip_duration must be greater than zero")
+	}
+	if cfg.DefaultClipDuration > cfg.MaxClipDuration {
+		return fmt.Errorf("capture.default_clip_duration must not exceed capture.max_clip_duration")
+	}
+	if cfg.MaxClipDuration > 10*time.Minute {
+		return fmt.Errorf("capture.max_clip_duration must be at most 10m")
+	}
+	if cfg.MaxConcurrent < 1 || cfg.MaxConcurrent > 32 {
+		return fmt.Errorf("capture.max_concurrent must be between 1 and 32")
+	}
+	if cfg.QueueSize < 0 || cfg.QueueSize > 1024 {
+		return fmt.Errorf("capture.queue_size must be between 0 and 1024")
+	}
+	if cfg.MaxArtifacts < 1 || cfg.MaxArtifacts > 100000 {
+		return fmt.Errorf("capture.max_artifacts must be between 1 and 100000")
+	}
+	if cfg.Retention <= 0 {
+		return fmt.Errorf("capture.retention must be greater than zero")
+	}
+	if cfg.MaxArtifactBytes < 1<<10 || cfg.MaxArtifactBytes > 1<<30 {
+		return fmt.Errorf("capture.max_artifact_bytes must be between 1024 and 1073741824")
 	}
 	return nil
 }

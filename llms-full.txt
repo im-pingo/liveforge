@@ -165,6 +165,8 @@ The local Docker Compose workflow builds the image from source by default. A rel
 - Security and audit: `GET /api/v1/security/status`, `GET /api/v1/audit`
 - MCP control plane: `POST /mcp` (stateless MCP Streamable HTTP on the API listener; management bearer token or console session; viewer read tools, operator/admin publisher control; see [MCP control plane](docs/recipes/mcp-control-plane.md))
 - Analysis status: `GET /api/v1/analyze/status` when `analyze` is enabled (`server:read`)
+- Capture: `POST /api/v1/captures/snapshot/{stream_key}` and `POST /api/v1/captures/clips/{stream_key}` when `capture` is enabled (`streams:read`; JPEG snapshot through external ffmpeg, fragmented-MP4 clip remuxed in-process)
+- Capture artifacts: `GET /api/v1/captures`, `GET /api/v1/captures/status` (`server:read`), `GET /api/v1/captures/{capture_id}`, and `GET /api/v1/captures/{capture_id}/content` (`streams:read`)
 - GB28181 alarms: `GET /api/v1/gb28181/alarms` when GB28181 is enabled (`gb28181:read`; filters `device_id`, `method`, `type`, `limit` up to 512)
 - Moderation: `GET /api/v1/moderation/status` and `GET /api/v1/moderation/events` when `moderation` is enabled (`server:read`; `Cache-Control: no-store`)
 - Voice AI: `GET /api/v1/voiceai/status` when `voiceai` is enabled (`server:read`; `Cache-Control: no-store`)
@@ -326,6 +328,14 @@ Each job is one JSON document with `schema_version: 1`, `stream_key`, `publisher
 The backend returns `{"events": [...]}`. LiveForge caps the response at 1 MiB and bounds events to 256 entries, 8192-rune text, 32 labels of 256 runes, and 8192-byte data. Non-2xx, invalid JSON, and timeouts increment `jobs_failed`; a full queue increments `jobs_dropped`. Each non-empty result emits `EventAnalysisResult`, which `notify` maps to `on_analysis` with `job_id`, `window`, and `events`.
 
 `GET /api/v1/analyze/status` is available while the module is registered and requires `server:read`. It reports `enabled`, a credential-redacted `endpoint`, `active_streams`, `jobs_sent`, `jobs_failed`, `jobs_dropped`, `events_emitted`, `reader_overwrites`, and a bounded `last_error`; responses use `Cache-Control: no-store`. See [docs/recipes/analysis-backend.md](docs/recipes/analysis-backend.md).
+
+## Media capture
+
+The optional `capture` module produces on-demand JPEG snapshots and bounded fragmented-MP4 clips from a live stream. Snapshots wait for the next video keyframe and decode it in an external `ffmpeg` process; LiveForge only repackages encoded frames into Annex-B. Clips remux encoded video and audio into fMP4 in-process and never decode media. Configure `capture.output_dir`, `stream_pattern`, `ffmpeg_path`, `snapshot_timeout` (10s), `clip_timeout` (2m), `default_clip_duration` (10s), `max_clip_duration` (60s), `max_concurrent` (2), `queue_size` (4), `max_artifacts` (256), `retention` (24h), and `max_artifact_bytes` (256 MiB). `enabled`, `output_dir`, `max_concurrent`, `queue_size`, `max_artifacts`, and `retention` are process lifecycle settings; the remaining fields apply to new requests.
+
+`POST /api/v1/captures/snapshot/{stream_key}` returns `200` with a ready artifact when a keyframe arrives within `snapshot_timeout`, `504` otherwise, and `422` when the stream has no H.264/H.265 video or the JPEG exceeds the artifact bound. `POST /api/v1/captures/clips/{stream_key}` accepts `{"duration_seconds": N}` (1 second to `max_clip_duration`; default `default_clip_duration`), returns `202` with a running artifact, and the worker ends at the next keyframe at or after the requested duration. Clips are marked `truncated` when the publisher stops, the job times out, the size cap is reached, or no keyframe arrives within two seconds after the target duration. Audio is copied for AAC/MP3/Opus; other codecs are omitted with an `audio_omitted` reason.
+
+Artifacts are listed newest first at `GET /api/v1/captures` (`limit` 1–200, default 50) and served from `GET /api/v1/captures/{capture_id}/content`; metadata is available at `GET /api/v1/captures/{capture_id}` and counters at `GET /api/v1/captures/status` under `server:read`. Snapshots and clips require `streams:read`. Artifacts are stored under `capture.output_dir` with generated `cap_` IDs, evicted oldest-first at `max_artifacts`, and reaped after `retention`. The store is local-only in this release. See [docs/recipes/media-capture.md](docs/recipes/media-capture.md).
 
 ## GB28181 alarms
 
