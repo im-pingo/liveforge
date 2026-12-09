@@ -56,6 +56,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - `capture` is disabled by default and exposes on-demand JPEG snapshots and bounded fragmented-MP4 clips. Snapshots decode one keyframe with an external ffmpeg process; clips remux encoded frames in-process and never decode media.
 - `http_stream.subtitles` is disabled by default and advertises a WebVTT rendition at `GET /{app}/{key}/master.m3u8`. An external backend posts timed cues to `POST /api/v1/subtitles/{stream_key}`; the server only stores and segments them.
 - `http_stream.metadata` is disabled by default and delivers events as `emsg` boxes in fMP4 output (LL-HLS fMP4 parts and `/{app}/{key}.mp4`). An external backend posts events to `POST /api/v1/metadata/{stream_key}`; H.264 SEI is preserved in remuxed samples, and MPEG-TS HLS carries no `emsg`.
+- `webrtc.metadata_channel` is disabled by default and forwards `http_stream.metadata` events to a client-created `liveforge.metadata` WHEP DataChannel as JSON; delivery is best-effort, bounded per channel, and live-only.
 - Treat release binaries as the portable default profile; use a source or Docker `audiocodec` build for audio transcoding.
 - Do not expose the sample configuration publicly: it disables auth and TLS and uses `admin/admin`.
 - Do not use `latest` when a versioned image or commit SHA is available.

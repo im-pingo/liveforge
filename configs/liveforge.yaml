@@ -103,6 +103,10 @@ webrtc:
         initial_bitrate: 100000000
         min_bitrate: 100000
         max_bitrate: 100000000
+    metadata_channel:
+        # WHEP clients may create a "liveforge.metadata" DataChannel before
+        # their offer to receive events accepted by POST /api/v1/metadata.
+        enabled: false
 srt:
     enabled: true
     listen: ":6000"

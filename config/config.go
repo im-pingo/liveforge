@@ -208,14 +208,22 @@ type WSConfig struct {
 
 // WebRTCConfig holds WebRTC WHIP/WHEP settings.
 type WebRTCConfig struct {
-	Enabled      bool        `yaml:"enabled"`
-	Listen       string      `yaml:"listen"`
-	ICELite      bool        `yaml:"ice_lite"`
-	ICEServers   []ICEServer `yaml:"ice_servers"`
-	UDPPortRange []int       `yaml:"udp_port_range"`
-	Candidates   []string    `yaml:"candidates"`
-	TLS          *bool       `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
-	GCC          GCCConfig   `yaml:"gcc"`
+	Enabled         bool                  `yaml:"enabled"`
+	Listen          string                `yaml:"listen"`
+	ICELite         bool                  `yaml:"ice_lite"`
+	ICEServers      []ICEServer           `yaml:"ice_servers"`
+	UDPPortRange    []int                 `yaml:"udp_port_range"`
+	Candidates      []string              `yaml:"candidates"`
+	TLS             *bool                 `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
+	GCC             GCCConfig             `yaml:"gcc"`
+	MetadataChannel MetadataChannelConfig `yaml:"metadata_channel"`
+}
+
+// MetadataChannelConfig controls timed metadata delivery over a WHEP
+// DataChannel. The client creates the channel before its offer, so enablement
+// is hot and only affects new sessions and sends.
+type MetadataChannelConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // GCCConfig holds Google Congestion Control settings for WebRTC.

@@ -102,6 +102,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - Remuxed fMP4 keeps H.264 SEI NAL units and H.265 prefix/suffix SEI; only parameter sets and AUD are stripped. `data` is arbitrary JSON written byte-for-byte into `message_data`; `scheme_id_uri` defaults to `urn:liveforge:metadata`.
 - Bounds: `max_events` per stream, `max_event_bytes` per event, `max_events_per_request`, a ten-minute event duration, a five-minute retention window, and 1024 tracks. Events reset on a new publisher generation and are removed on stream destroy.
 
+### WebRTC DataChannel Metadata (Optional)
+
+- `webrtc.metadata_channel` forwards accepted `http_stream.metadata` events over a client-created `liveforge.metadata` DataChannel on the WHEP PeerConnection. The client must create the channel before its offer; WHEP does not renegotiate.
+- One JSON text message per event carries `type`, `stream_key`, and the event fields (`time_ms`, `duration_ms`, `scheme_id_uri`, `value`, `id`, `data`). Times use media DTS milliseconds.
+- Fan-out is synchronous from the ingest request, so events in one request stay ordered. Each channel has a 64-message queue and a 256 KiB buffered cap; slow subscribers drop their own events instead of blocking media.
+- Delivery is live-only; later viewers can read retained events through `GET /api/v1/metadata/{stream_key}`. The feature flag is checked when a channel is accepted and on every fan-out.
+
 ### Alarms And Moderation (Optional)
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.

@@ -163,6 +163,10 @@ The optional `http_stream.subtitles` rendition is advertised by `GET /{app}/{key
 
 The optional `http_stream.metadata` feature delivers events to fMP4 players as ISO BMFF `emsg` boxes. An external analysis backend posts events to `POST /api/v1/metadata/{stream_key}` (`metadata:write`) using the same media DTS milliseconds as `analyze` and subtitle cues; the server prefixes the LL-HLS fMP4 part or `/{app}/{key}.mp4` fragment that covers each event, and H.264 SEI NAL units survive the remux. Events reset on a new publisher generation, are bounded by `max_events`, `max_event_bytes`, and `max_events_per_request`, and expire after five minutes. Plain HLS is MPEG-TS and carries no `emsg`; use the WebVTT rendition for text. See [fMP4 timed metadata](docs/recipes/timed-metadata.md).
 
+### WebRTC DataChannel Metadata
+
+The optional `webrtc.metadata_channel` forwards the same events over a client-created `liveforge.metadata` DataChannel on the WHEP PeerConnection. The client creates the channel before its offer; the server sends one JSON message per event (`type`, `stream_key`, `event` with `time_ms`, `duration_ms`, `scheme_id_uri`, `value`, `id`, and `data`). Delivery is synchronous from the ingest request, bounded per channel (64 messages, 256 KiB buffered), drops under backpressure, and is live-only. See [WebRTC DataChannel timed metadata](docs/recipes/webrtc-datachannel-metadata.md).
+
 ### Management & Operations
 
 - **Web console** — Seven permission-aware tabs with multi-protocol preview and a dedicated `/console/publish` broadcaster workspace. All management views share the dark teal, mint/cyan/amber/coral visual system used by the console direction demo. Streams keeps fixed column tracks, restores a Preview action, and expands the selected row with four compact 60-second trends (bitrate, video FPS, audio FPS, and GOP duration) sampled once per second. The publish workspace captures the selected camera and microphone for WHIP/WebRTC, SIP, and GB28181, with a shared local preview and outbound statistics. Recent Audit is a surface inside Security, not a separate tab.

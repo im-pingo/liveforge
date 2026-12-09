@@ -663,6 +663,14 @@
       "permissions": "metadata:write for POST/DELETE (operator/admin), streams:read for GET",
       "docs": "docs/recipes/timed-metadata.md"
     },
+    "webrtc_metadata_channel": {
+      "status": "client-created WHEP DataChannel labeled liveforge.metadata",
+      "config": "webrtc.metadata_channel (and http_stream.metadata for ingest)",
+      "protocol": "one JSON text message per event: {\"type\":\"metadata\",\"stream_key\":...,\"event\":{time_ms,duration_ms,scheme_id_uri,value,id,data}}",
+      "delivery": "synchronous fan-out from POST /api/v1/metadata/{stream_key}; per-request ordering, a 64-message queue per channel, a 256 KiB buffered cap, drops under backpressure, and live-only delivery",
+      "limits": "only channels labeled liveforge.metadata are accepted; a channel created after the WHEP answer never reaches the server because WHEP does not renegotiate",
+      "docs": "docs/recipes/webrtc-datachannel-metadata.md"
+    },
     "gb28181_alarms": {
       "status": "GET /api/v1/gb28181/alarms (gb28181:read; filters device_id, method, type; limit 1-512, default 100)",
       "storage": "fixed 512-entry in-memory ring per process, newest first; alarms from unknown devices are dropped",
@@ -977,6 +985,7 @@
     "docs/recipes/voice-ai-bridge.md",
     "docs/recipes/media-capture.md",
     "docs/recipes/hls-subtitles.md",
-    "docs/recipes/timed-metadata.md"
+    "docs/recipes/timed-metadata.md",
+    "docs/recipes/webrtc-datachannel-metadata.md"
   ]
 }
