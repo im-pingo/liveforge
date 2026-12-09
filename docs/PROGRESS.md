@@ -80,6 +80,9 @@ Release artifacts remain conditional: source builds are available from the repos
 - Video windows start at a keyframe and close at the next keyframe after `analyze.interval`; audio-only windows start on the first audio frame; ring overwrites abandon the window; generation end flushes the final valid window.
 - Inputs and outputs are bounded: job bytes and frame counts, a small worker pool and queue, a 1 MiB response limit, 256 events, bounded text/labels/data, and per-job timeouts. A full queue drops the newest job without blocking ingress.
 - Results emit `EventAnalysisResult`, mapped by notify to `on_analysis`. `GET /api/v1/analyze/status` reports bounded counters and a credential-redacted endpoint under `server:read`.
+- `analyze.mode` selects `jobs` (one HTTP POST per window) or `stream` (one WebSocket session per analysis session). Stream mode sends a `start` document, one `type: window` message per window, and reads bounded `type: events` responses; reconnects resend `start` with the same session id and back off from 1s to 30s.
+- Session control: `POST /api/v1/analyze/sessions` (`analyze:write`, audited) starts a session for a publishing stream with optional interval/video/audio overrides; `GET /api/v1/analyze/sessions` lists sessions (`server:read`); `DELETE /api/v1/analyze/sessions/{session_id}` stops one. One session exists per stream, and duplicate starts return 409.
+- Sessions starting mid-GOP backfill the cached GOP before the live cursor, so the first window begins on a keyframe with decoder context. Session views report state, counters, and a bounded last error; status adds `mode` and stream counters.
 
 ### Media Capture (Optional)
 

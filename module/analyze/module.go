@@ -3,9 +3,12 @@ package analyze
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,21 +42,33 @@ type Module struct {
 	jobsDropped atomic.Uint64
 	eventsSent  atomic.Uint64
 	overwrites  atomic.Uint64
-	lastError   atomic.Value
+
+	streamWindowsSent    atomic.Uint64
+	streamWindowsDropped atomic.Uint64
+	streamReconnects     atomic.Uint64
+	streamEvents         atomic.Uint64
+
+	lastError atomic.Value
 }
 
 // Status is the bounded operator view of the analysis pipeline.
 type Status struct {
-	Enabled          bool   `json:"enabled"`
-	Endpoint         string `json:"endpoint,omitempty"`
-	StreamPattern    string `json:"stream_pattern"`
-	ActiveStreams    int    `json:"active_streams"`
-	JobsSent         uint64 `json:"jobs_sent"`
-	JobsFailed       uint64 `json:"jobs_failed"`
-	JobsDropped      uint64 `json:"jobs_dropped"`
-	EventsEmitted    uint64 `json:"events_emitted"`
-	ReaderOverwrites uint64 `json:"reader_overwrites"`
-	LastError        string `json:"last_error,omitempty"`
+	Enabled              bool   `json:"enabled"`
+	Mode                 string `json:"mode"`
+	Endpoint             string `json:"endpoint,omitempty"`
+	StreamPattern        string `json:"stream_pattern"`
+	ActiveStreams        int    `json:"active_streams"`
+	StreamSessions       int    `json:"stream_sessions"`
+	JobsSent             uint64 `json:"jobs_sent"`
+	JobsFailed           uint64 `json:"jobs_failed"`
+	JobsDropped          uint64 `json:"jobs_dropped"`
+	EventsEmitted        uint64 `json:"events_emitted"`
+	ReaderOverwrites     uint64 `json:"reader_overwrites"`
+	StreamWindowsSent    uint64 `json:"stream_windows_sent"`
+	StreamWindowsDropped uint64 `json:"stream_windows_dropped"`
+	StreamReconnects     uint64 `json:"stream_reconnects"`
+	StreamEvents         uint64 `json:"stream_events"`
+	LastError            string `json:"last_error,omitempty"`
 }
 
 // NewModule creates a new analysis module.
@@ -89,6 +104,12 @@ func (m *Module) Init(s *core.Server) error {
 		go m.worker()
 	}
 	s.RegisterAPIHandler("GET /api/v1/analyze/status", http.HandlerFunc(m.handleStatus))
+	s.RegisterAPIHandler("POST /api/v1/analyze/sessions",
+		core.WithAPIPermission("analyze:write", http.HandlerFunc(m.handleStartSession)))
+	s.RegisterAPIHandler("DELETE /api/v1/analyze/sessions/{session_id}",
+		core.WithAPIPermission("analyze:write", http.HandlerFunc(m.handleStopSession)))
+	s.RegisterAPIHandler("GET /api/v1/analyze/sessions",
+		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleListSessions)))
 	slog.Info("enabled", "module", "analyze", "endpoint", redactEndpoint(cfg.Endpoint),
 		"pattern", cfg.StreamPattern, "interval", cfg.Interval, "workers", cfg.Workers)
 	return nil
@@ -238,15 +259,17 @@ func (m *Module) onPublishStop(ctx *core.EventContext) error {
 	return nil
 }
 
-func (m *Module) enqueue(j *job) {
+func (m *Module) enqueue(j *job) bool {
 	if j == nil || !j.hasMedia() || m.ctx.Err() != nil {
-		return
+		return false
 	}
 	select {
 	case m.jobs <- j:
+		return true
 	default:
 		m.jobsDropped.Add(1)
 		slog.Warn("analysis queue full; dropping job", "module", "analyze", "stream", j.StreamKey)
+		return false
 	}
 }
 
@@ -324,17 +347,27 @@ func (m *Module) status() Status {
 	st := Status{}
 	if cfg != nil {
 		st.Enabled = cfg.Enabled
+		st.Mode = sessionMode(*cfg)
 		st.Endpoint = redactEndpoint(cfg.Endpoint)
 		st.StreamPattern = cfg.StreamPattern
 	}
 	m.mu.Lock()
 	st.ActiveStreams = len(m.sessions)
+	for _, sess := range m.sessions {
+		if sessionMode(sess.cfg) == "stream" {
+			st.StreamSessions++
+		}
+	}
 	m.mu.Unlock()
 	st.JobsSent = m.jobsSent.Load()
 	st.JobsFailed = m.jobsFailed.Load()
 	st.JobsDropped = m.jobsDropped.Load()
 	st.EventsEmitted = m.eventsSent.Load()
 	st.ReaderOverwrites = m.overwrites.Load()
+	st.StreamWindowsSent = m.streamWindowsSent.Load()
+	st.StreamWindowsDropped = m.streamWindowsDropped.Load()
+	st.StreamReconnects = m.streamReconnects.Load()
+	st.StreamEvents = m.streamEvents.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}
@@ -342,9 +375,161 @@ func (m *Module) status() Status {
 }
 
 func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	writeAnalyzeJSON(w, http.StatusOK, m.status())
+}
+
+type sessionRequest struct {
+	StreamKey  string `json:"stream_key"`
+	IntervalMS int64  `json:"interval_ms,omitempty"`
+	Video      *bool  `json:"video,omitempty"`
+	Audio      *bool  `json:"audio,omitempty"`
+}
+
+var (
+	errModuleClosing = errors.New("module is shutting down")
+	errSessionExists = errors.New("analysis session already exists for the stream")
+)
+
+func (m *Module) handleStartSession(w http.ResponseWriter, r *http.Request) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		writeAnalyzeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "analyze is disabled"})
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	decoder.DisallowUnknownFields()
+	var request sessionRequest
+	if err := decoder.Decode(&request); err != nil {
+		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid analysis session request"})
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid analysis session request"})
+		return
+	}
+	streamKey := strings.TrimSpace(request.StreamKey)
+	if streamKey == "" || len(streamKey) > 256 {
+		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "stream_key must be 1-256 bytes"})
+		return
+	}
+	stream, ok := m.server.StreamHub().Find(streamKey)
+	if !ok {
+		writeAnalyzeJSON(w, http.StatusNotFound, map[string]string{"error": "stream not found"})
+		return
+	}
+	if stream.State() != core.StreamStatePublishing {
+		writeAnalyzeJSON(w, http.StatusConflict, map[string]string{"error": "stream is not publishing"})
+		return
+	}
+	startCfg := *cfg
+	if request.IntervalMS != 0 {
+		if request.IntervalMS < 100 || request.IntervalMS > 600000 {
+			writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "interval_ms must be between 100 and 600000"})
+			return
+		}
+		startCfg.Interval = time.Duration(request.IntervalMS) * time.Millisecond
+	}
+	if request.Video != nil {
+		startCfg.Video = *request.Video
+	}
+	if request.Audio != nil {
+		startCfg.Audio = *request.Audio
+	}
+	if !startCfg.Video && !startCfg.Audio {
+		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "video or audio must be enabled"})
+		return
+	}
+	snapshot := stream.StartupSnapshot()
+	publisherID := snapshot.PublisherID
+	if publisherID == "" {
+		if pub := stream.Publisher(); pub != nil {
+			publisherID = pub.ID()
+		}
+	}
+	if publisherID == "" {
+		writeAnalyzeJSON(w, http.StatusConflict, map[string]string{"error": "stream has no publisher"})
+		return
+	}
+	sess, err := m.startManualSession(stream, streamKey, publisherID, snapshot.Generation, startCfg)
+	if err != nil {
+		status := http.StatusConflict
+		if errors.Is(err, errModuleClosing) {
+			status = http.StatusServiceUnavailable
+		}
+		writeAnalyzeJSON(w, status, map[string]string{"error": err.Error()})
+		return
+	}
+	writeAnalyzeJSON(w, http.StatusCreated, map[string]any{"session": sess.snapshotInfo()})
+}
+
+func (m *Module) startManualSession(stream *core.Stream, key, publisherID string, generation uint64, cfg config.AnalyzeConfig) (*session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closing {
+		return nil, errModuleClosing
+	}
+	if existing := m.sessions[key]; existing != nil {
+		return nil, errSessionExists
+	}
+	sess := newSession(m, stream, key, publisherID, generation, cfg)
+	sess.manual = true
+	sess.onDone = func() {
+		m.mu.Lock()
+		if m.sessions[key] == sess {
+			delete(m.sessions, key)
+		}
+		m.mu.Unlock()
+	}
+	m.sessions[key] = sess
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		sess.run()
+	}()
+	return sess, nil
+}
+
+func (m *Module) handleStopSession(w http.ResponseWriter, r *http.Request) {
+	sessionID := strings.TrimSpace(r.PathValue("session_id"))
+	if sessionID == "" {
+		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing session id"})
+		return
+	}
+	m.mu.Lock()
+	var found *session
+	for _, sess := range m.sessions {
+		if sess.id == sessionID {
+			found = sess
+			break
+		}
+	}
+	if found != nil {
+		found.stop()
+	}
+	m.mu.Unlock()
+	if found == nil {
+		writeAnalyzeJSON(w, http.StatusNotFound, map[string]string{"error": "analysis session not found"})
+		return
+	}
+	writeAnalyzeJSON(w, http.StatusOK, map[string]any{"stopped": true, "session_id": sessionID})
+}
+
+func (m *Module) handleListSessions(w http.ResponseWriter, _ *http.Request) {
+	m.mu.Lock()
+	sessions := make([]SessionInfo, 0, len(m.sessions))
+	for _, sess := range m.sessions {
+		sessions = append(sessions, sess.snapshotInfo())
+	}
+	m.mu.Unlock()
+	sort.Slice(sessions, func(i, j int) bool { return sessions[i].StreamKey < sessions[j].StreamKey })
+	writeAnalyzeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+}
+
+func writeAnalyzeJSON(w http.ResponseWriter, code int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(m.status())
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(value)
 }
 
 // redactEndpoint keeps scheme, host, and path for operators while removing

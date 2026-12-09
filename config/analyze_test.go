@@ -21,6 +21,22 @@ func TestValidateAnalyzeConfigAcceptsEnabledDefaults(t *testing.T) {
 	}
 }
 
+func TestValidateAnalyzeConfigAcceptsStreamMode(t *testing.T) {
+	cfg := Defaults().Analyze
+	cfg.Enabled = true
+	cfg.Mode = "stream"
+	cfg.Endpoint = ""
+	cfg.StreamEndpoint = "ws://127.0.0.1:9000/analyze"
+	if err := ValidateAnalyzeConfig(cfg); err != nil {
+		t.Fatalf("stream mode should accept a ws endpoint: %v", err)
+	}
+	cfg.StreamEndpoint = ""
+	cfg.Endpoint = "https://example.com/analyze"
+	if err := ValidateAnalyzeConfig(cfg); err != nil {
+		t.Fatalf("stream mode should fall back to an http endpoint: %v", err)
+	}
+}
+
 func TestValidateAnalyzeConfigRejectsInvalidValues(t *testing.T) {
 	valid := AnalyzeConfig{
 		Enabled:       true,
@@ -43,6 +59,9 @@ func TestValidateAnalyzeConfigRejectsInvalidValues(t *testing.T) {
 		{"missing endpoint", func(c *AnalyzeConfig) { c.Endpoint = "" }, "analyze.endpoint"},
 		{"bad scheme", func(c *AnalyzeConfig) { c.Endpoint = "ftp://example.com/x" }, "http or https"},
 		{"missing host", func(c *AnalyzeConfig) { c.Endpoint = "http:///x" }, "http or https"},
+		{"bad mode", func(c *AnalyzeConfig) { c.Mode = "batch" }, "analyze.mode"},
+		{"stream missing endpoint", func(c *AnalyzeConfig) { c.Mode = "stream"; c.Endpoint = ""; c.StreamEndpoint = "" }, "analyze.stream_endpoint"},
+		{"stream bad scheme", func(c *AnalyzeConfig) { c.Mode = "stream"; c.StreamEndpoint = "ftp://example.com/x" }, "ws, wss"},
 		{"blank pattern", func(c *AnalyzeConfig) { c.StreamPattern = "  " }, "analyze.stream_pattern"},
 		{"zero interval", func(c *AnalyzeConfig) { c.Interval = 0 }, "analyze.interval"},
 		{"zero timeout", func(c *AnalyzeConfig) { c.Timeout = 0 }, "analyze.timeout"},
@@ -74,6 +93,9 @@ func TestAnalyzeConfigDefaults(t *testing.T) {
 	}
 	if cfg.QueueSize != 8 || cfg.Workers != 2 || cfg.MaxJobBytes != 4<<20 || cfg.MaxFrames != 600 {
 		t.Fatalf("unexpected analyze bounds: %+v", cfg)
+	}
+	if cfg.Mode != "jobs" {
+		t.Fatalf("analyze.mode default = %q, want jobs", cfg.Mode)
 	}
 	if !cfg.Video || !cfg.Audio || cfg.Enabled {
 		t.Fatalf("unexpected analyze track defaults: %+v", cfg)

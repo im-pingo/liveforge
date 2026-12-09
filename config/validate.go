@@ -134,13 +134,37 @@ func ValidateAnalyzeConfig(cfg AnalyzeConfig) error {
 	if !cfg.Enabled {
 		return nil
 	}
-	rawEndpoint := strings.TrimSpace(cfg.Endpoint)
-	if rawEndpoint == "" {
-		return fmt.Errorf("analyze.endpoint must be configured when analyze is enabled")
+	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
+	if mode == "" {
+		mode = "jobs"
 	}
-	parsed, err := url.Parse(rawEndpoint)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return fmt.Errorf("analyze.endpoint must be an absolute http or https URL")
+	switch mode {
+	case "jobs":
+		rawEndpoint := strings.TrimSpace(cfg.Endpoint)
+		if rawEndpoint == "" {
+			return fmt.Errorf("analyze.endpoint must be configured when analyze is enabled")
+		}
+		parsed, err := url.Parse(rawEndpoint)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("analyze.endpoint must be an absolute http or https URL")
+		}
+	case "stream":
+		rawEndpoint := strings.TrimSpace(cfg.StreamEndpoint)
+		field := "analyze.stream_endpoint"
+		if rawEndpoint == "" {
+			rawEndpoint = strings.TrimSpace(cfg.Endpoint)
+			field = "analyze.endpoint"
+		}
+		if rawEndpoint == "" {
+			return fmt.Errorf("analyze.stream_endpoint must be configured when analyze.mode is stream")
+		}
+		parsed, err := url.Parse(rawEndpoint)
+		if err != nil || parsed.Host == "" ||
+			(parsed.Scheme != "ws" && parsed.Scheme != "wss" && parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return fmt.Errorf("%s must be an absolute ws, wss, http, or https URL", field)
+		}
+	default:
+		return fmt.Errorf("analyze.mode must be jobs or stream")
 	}
 	if strings.TrimSpace(cfg.StreamPattern) == "" {
 		return fmt.Errorf("analyze.stream_pattern must not be blank")

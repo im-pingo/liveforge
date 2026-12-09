@@ -491,7 +491,8 @@
   "api": {
     "openapi": "docs/api/openapi.yaml",
     "base_path": "/api/v1",
-    "analyze_status": "GET /api/v1/analyze/status returns enabled, credential-redacted endpoint, stream pattern, active sessions, jobs sent/failed/dropped, events emitted, reader overwrites, and a bounded last error; server:read; Cache-Control: no-store",
+    "analyze_status": "GET /api/v1/analyze/status returns enabled, mode, credential-redacted endpoint, stream pattern, active sessions, stream sessions, jobs sent/failed/dropped, events emitted, reader overwrites, stream windows sent/dropped, stream reconnects, stream events, and a bounded last error; server:read; Cache-Control: no-store",
+    "analyze_sessions": "POST /api/v1/analyze/sessions starts a bounded session for a publishing stream (stream_key required, interval_ms 100-600000, optional video/audio overrides), GET lists active sessions, and DELETE /api/v1/analyze/sessions/{session_id} stops one; analyze:write (operator/admin, audited) for mutations and server:read for listing; one session per stream, duplicate starts return 409; each session view reports id, mode, manual, state, publisher identity, counters, and a bounded last error; JSON responses use Cache-Control: no-store",
     "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON",
     "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues, DELETE clears them, and GET lists retained cues; subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds. GET /{app}/{key}/master.m3u8 advertises the rendition through EXT-X-MEDIA when http_stream.subtitles.enabled is true; JSON responses use Cache-Control: no-store",
     "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg, and events expire after five minutes; JSON responses use Cache-Control: no-store",
@@ -621,11 +622,15 @@
   },
   "operations": {
     "media_analysis": {
-      "status": "GET /api/v1/analyze/status (server:read, Cache-Control: no-store, credential-redacted endpoint)",
+      "status": "GET /api/v1/analyze/status (server:read, Cache-Control: no-store, credential-redacted endpoint) and POST|GET /api/v1/analyze/sessions plus DELETE /api/v1/analyze/sessions/{session_id} (analyze:write for mutations, server:read for listing, audited)",
       "config": "analyze",
-      "backend": "absolute http/https endpoint; LiveForge POSTs one bounded JSON job per window and the backend returns {\"events\": [...]}",
+      "modes": "jobs posts one bounded JSON job per window to analyze.endpoint; stream keeps one WebSocket session per analysis session using analyze.stream_endpoint or endpoint with http(s) converted to ws(s)",
+      "backend": "absolute http(s) or ws(s) endpoint; jobs mode returns {\"events\": [...]}, stream mode receives start/window messages and returns {\"type\":\"events\",...}",
       "job_schema_version": 1,
+      "stream_schema_version": 2,
       "transport": "encoded frames only (base64 payloads plus codec sequence headers); LiveForge never decodes media or loads a model",
+      "streaming": "the first message is a start document; each window is a type=window message; reconnects resend start with the same session_id and back off 1s-30s; queue_size bounds the per-connection window queue and drops the newest window under backpressure",
+      "sessions": "POST starts a session for a publishing stream (interval_ms 100-600000, optional video/audio overrides), GET lists, DELETE stops; one session per stream, duplicate starts return 409; sessions starting mid-GOP backfill the cached GOP before the live cursor",
       "windowing": "video windows start at a keyframe and close at the next keyframe after analyze.interval; audio-only windows start on the first audio frame; ring overwrites abandon the current window; generation end flushes the final valid window",
       "events": "each non-empty result emits EventAnalysisResult, mapped by notify to on_analysis with job_id, window, and bounded events",
       "bounds": "queue_size, workers, max_job_bytes, max_frames, timeout, 1 MiB backend response, 256 events, 8192-rune text, 32 labels, 8192-byte data",
@@ -986,6 +991,7 @@
     "docs/recipes/media-capture.md",
     "docs/recipes/hls-subtitles.md",
     "docs/recipes/timed-metadata.md",
-    "docs/recipes/webrtc-datachannel-metadata.md"
+    "docs/recipes/webrtc-datachannel-metadata.md",
+    "docs/recipes/analyze-streaming.md"
   ]
 }

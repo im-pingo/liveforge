@@ -281,9 +281,15 @@ analyze:
     # bounded jobs to the configured HTTP backend; it never decodes media or
     # runs a model in-process.
     enabled: false
+    # jobs: one POST per window (endpoint). stream: a WebSocket session that
+    # streams windows and receives events on the same connection.
+    mode: "jobs"
     # Absolute HTTP(S) endpoint that accepts the job JSON and returns
     # {"events": [...]}. Keep credentials in headers, not in the URL.
     endpoint: "http://127.0.0.1:9000/analyze"
+    # Optional WebSocket endpoint for mode: stream. When empty, endpoint is
+    # used with http(s) converted to ws(s).
+    stream_endpoint: ""
     stream_pattern: "*"
     interval: 2s
     timeout: 10s
