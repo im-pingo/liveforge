@@ -28,6 +28,12 @@ func TestParseSubtitlePath(t *testing.T) {
 		{"/live/a/b/subtitles.m3u8", "live", "a/b", "playlist", 0, true},
 		{"/live/stream/subtitles/12.vtt", "live", "stream", "segment", 12, true},
 		{"/live/a/b/subtitles/0.vtt", "live", "a/b", "segment", 0, true},
+		{"/live/stream/burned.m3u8", "live", "stream", "burned_playlist", 0, true},
+		{"/live/a/b/burned.m3u8", "live", "a/b", "burned_playlist", 0, true},
+		{"/live/stream/burned/7.ts", "live", "stream", "burned_segment", 7, true},
+		{"/live/a/b/burned/0.ts", "live", "a/b", "burned_segment", 0, true},
+		{"/live/stream/burned/x.ts", "", "", "", 0, false},
+		{"/live/stream/burned/7.tsx", "", "", "", 0, false},
 		{"/live/stream/subtitles/abc.vtt", "", "", "", 0, false},
 		{"/live/stream/subtitles/12.txt", "", "", "", 0, false},
 		{"/live/stream/master.m3u8x", "", "", "", 0, false},
@@ -44,7 +50,7 @@ func TestParseSubtitlePath(t *testing.T) {
 }
 
 func TestBuildHLSMasterPlaylist(t *testing.T) {
-	withSubs := buildHLSMasterPlaylist("live/stream", 2500, true)
+	withSubs := buildHLSMasterPlaylist("live/stream", 2500, true, false)
 	for _, want := range []string{
 		"#EXTM3U",
 		`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"`,
@@ -56,7 +62,7 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 			t.Fatalf("master playlist missing %q:\n%s", want, withSubs)
 		}
 	}
-	withoutSubs := buildHLSMasterPlaylist("live/a/b", 0, false)
+	withoutSubs := buildHLSMasterPlaylist("live/a/b", 0, false, false)
 	if strings.Contains(withoutSubs, "EXT-X-MEDIA") || strings.Contains(withoutSubs, "SUBTITLES") {
 		t.Fatalf("master without subtitles still advertises a rendition:\n%s", withoutSubs)
 	}
@@ -65,6 +71,18 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 	}
 	if !strings.Contains(withoutSubs, "BANDWIDTH=1") {
 		t.Fatalf("zero bandwidth was not normalized:\n%s", withoutSubs)
+	}
+	if strings.Contains(withoutSubs, "burned.m3u8") {
+		t.Fatalf("master without burn-in advertises the burned variant:\n%s", withoutSubs)
+	}
+	withBurn := buildHLSMasterPlaylist("live/stream", 2500, true, true)
+	for _, want := range []string{
+		"#EXT-X-STREAM-INF:BANDWIDTH=2500000\nburned.m3u8",
+		"#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES=\"subs\"",
+	} {
+		if !strings.Contains(withBurn, want) {
+			t.Fatalf("master with burn-in missing %q:\n%s", want, withBurn)
+		}
 	}
 }
 

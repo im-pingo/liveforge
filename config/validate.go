@@ -294,6 +294,76 @@ func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	if cfg.MaxCuesPerRequest < 1 || cfg.MaxCuesPerRequest > cfg.MaxCues {
 		return fmt.Errorf("http_stream.subtitles.max_cues_per_request must be between 1 and http_stream.subtitles.max_cues")
 	}
+	return validateHLSBurnInConfig(cfg.BurnIn)
+}
+
+// validateHLSBurnInConfig checks the optional burned-in subtitle rendition.
+// Disabled burn-in accepts zero values so a staged configuration stays
+// loadable.
+func validateHLSBurnInConfig(cfg HLSBurnInConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.Workers < 1 || cfg.Workers > 16 {
+		return fmt.Errorf("http_stream.subtitles.burn_in.workers must be between 1 and 16")
+	}
+	if !validX264Preset(cfg.Preset) {
+		return fmt.Errorf("http_stream.subtitles.burn_in.preset must be one of ultrafast, superfast, veryfast, faster, fast, medium, slow, slower, veryslow, placebo")
+	}
+	if cfg.CRF < 1 || cfg.CRF > 51 {
+		return fmt.Errorf("http_stream.subtitles.burn_in.crf must be between 1 and 51")
+	}
+	if err := validateBurnInAudioBitrate(cfg.AudioBitrate); err != nil {
+		return fmt.Errorf("http_stream.subtitles.burn_in.audio_bitrate %w", err)
+	}
+	if cfg.ForceStyle != "" {
+		if len(cfg.ForceStyle) > 512 {
+			return fmt.Errorf("http_stream.subtitles.burn_in.force_style must not exceed 512 bytes")
+		}
+		if strings.ContainsAny(cfg.ForceStyle, "\r\n") {
+			return fmt.Errorf("http_stream.subtitles.burn_in.force_style must be a single line")
+		}
+	}
+	if cfg.Timeout < time.Second || cfg.Timeout > 5*time.Minute {
+		return fmt.Errorf("http_stream.subtitles.burn_in.timeout must be between 1s and 5m")
+	}
+	if cfg.CacheSegments < 1 || cfg.CacheSegments > 256 {
+		return fmt.Errorf("http_stream.subtitles.burn_in.cache_segments must be between 1 and 256")
+	}
+	if cfg.CacheBytes < 1<<20 || cfg.CacheBytes > 1<<30 {
+		return fmt.Errorf("http_stream.subtitles.burn_in.cache_bytes must be between 1048576 and 1073741824")
+	}
+	if cfg.MaxSegmentBytes < 1<<20 || cfg.MaxSegmentBytes > 1<<30 {
+		return fmt.Errorf("http_stream.subtitles.burn_in.max_segment_bytes must be between 1048576 and 1073741824")
+	}
+	return nil
+}
+
+func validX264Preset(preset string) bool {
+	switch preset {
+	case "ultrafast", "superfast", "veryfast", "faster", "fast",
+		"medium", "slow", "slower", "veryslow", "placebo":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateBurnInAudioBitrate(value string) error {
+	trimmed := strings.TrimSpace(value)
+	multiplier := 1
+	if strings.HasSuffix(trimmed, "k") || strings.HasSuffix(trimmed, "K") {
+		multiplier = 1000
+		trimmed = trimmed[:len(trimmed)-1]
+	}
+	bits, err := strconv.Atoi(trimmed)
+	if err != nil || bits <= 0 {
+		return fmt.Errorf("must be a bitrate such as 128k")
+	}
+	total := bits * multiplier
+	if total < 32000 || total > 512000 {
+		return fmt.Errorf("must be between 32k and 512k")
+	}
 	return nil
 }
 

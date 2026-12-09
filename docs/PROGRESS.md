@@ -97,6 +97,7 @@ Release artifacts remain conditional: source builds are available from the repos
 - Cues are appended through `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`), cleared with `DELETE`, and inspected with `GET` (`streams:read`). Times use the stream's media DTS milliseconds, matching analyze `dts_ms`; cues are clipped to each media segment and rebased to segment start.
 - The subtitle playlist mirrors the active HLS or LL-HLS full-segment window with matching sequence numbers; LL-HLS partial segments are not subtitled.
 - Bounds: `max_cues` per stream, `max_text_bytes` per cue, `max_cues_per_request`, a ten-minute cue span, and 1024 tracks. Cues reset on a new publisher generation and are removed on stream destroy.
+- `http_stream.subtitles.burn_in` serves a second HLS variant at `/{app}/{key}/burned.m3u8` with `/{app}/{key}/burned/{seq}.ts` segments. Rendering is on demand: the server writes overlapping cues to a temporary SRT, runs an external ffmpeg (`subtitles` filter, libx264, `-copyts`) over the segment, validates the MPEG-TS output, and caches it by segment and cue fingerprint. Cue-less segments pass through when the source is H.264/AAC in MPEG-TS and are re-encoded otherwise; fMP4 sources always convert to MPEG-TS. `workers`, `timeout`, `cache_segments`, `cache_bytes`, and `max_segment_bytes` bound the work; renders are coalesced per segment, and the master playlist advertises the variant.
 
 ### fMP4 Timed Metadata (Optional)
 

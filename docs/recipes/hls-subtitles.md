@@ -109,8 +109,9 @@ The ingest body is capped at the larger of 64 KiB and
 ## Notes
 
 - This endpoint produces a separate `TYPE=SUBTITLES` rendition. Client-side
-  overlay reads that rendition; burned-in subtitles require the optional
-  ffmpeg pipeline and are not generated here.
+  overlay reads that rendition; burned-in frames are produced separately by
+  `http_stream.subtitles.burn_in` (see
+  [burned-in subtitles](burned-subtitles.md)).
 - The master playlist is available whenever `http_stream` is enabled; the
   subtitle rendition is advertised only while `http_stream.subtitles.enabled`
   is true.

@@ -185,6 +185,17 @@ func defaults() *Config {
 				MaxCues:           512,
 				MaxTextBytes:      2048,
 				MaxCuesPerRequest: 32,
+				BurnIn: HLSBurnInConfig{
+					FFmpegPath:      "ffmpeg",
+					Workers:         2,
+					Preset:          "veryfast",
+					CRF:             23,
+					AudioBitrate:    "128k",
+					Timeout:         30 * time.Second,
+					CacheSegments:   16,
+					CacheBytes:      64 << 20,
+					MaxSegmentBytes: 64 << 20,
+				},
 			},
 			Metadata: HLSMetadataConfig{
 				MaxEvents:           256,

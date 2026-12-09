@@ -363,6 +363,63 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        },
+        "burn_in": {
+          "$ref": "#/$defs/hls_burn_in",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "hls_burn_in": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional burned-in subtitle rendition. HLS segments are re-encoded on demand by an external ffmpeg process and the posted cues are drawn into the video.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "ffmpeg_path": {
+          "type": "string"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "preset": {
+          "type": "string",
+          "enum": ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow", "placebo"]
+        },
+        "crf": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 51
+        },
+        "audio_bitrate": {
+          "type": "string"
+        },
+        "force_style": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "timeout": {
+          "$ref": "#/$defs/nonnegative_duration"
+        },
+        "cache_segments": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "cache_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 1073741824
+        },
+        "max_segment_bytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 1073741824
         }
       }
     },

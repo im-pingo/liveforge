@@ -57,6 +57,13 @@ type Module struct {
 	// Timed metadata events delivered as emsg boxes in fMP4 segments.
 	metadata *metadataRegistry
 
+	// Burned-in subtitle renditions, rendered on demand by an external ffmpeg.
+	burnIn      *burnInManager
+	burnExec    burnInCommand
+	burnSemMu   sync.Mutex
+	burnSem     chan struct{}
+	burnSemSize int
+
 	// Retain only the latest retired identity per live stream key. Replacement
 	// admission and stream destruction remove entries, bounding churn ownership.
 	generationMu       sync.Mutex
@@ -123,6 +130,7 @@ func NewModule() *Module {
 		runningManagers:    make(map[segmentManager]struct{}),
 		subtitles:          newSubtitleRegistry(),
 		metadata:           newMetadataRegistry(),
+		burnIn:             newBurnInManager(),
 	}
 }
 
@@ -313,6 +321,9 @@ func (m *Module) onPublishSubtitles(ctx *core.EventContext) error {
 	if m.metadata != nil {
 		m.metadata.clear(ctx.StreamKey)
 	}
+	if m.burnIn != nil {
+		m.burnIn.drop(ctx.StreamKey)
+	}
 	return nil
 }
 
@@ -328,6 +339,9 @@ func (m *Module) onStreamDestroy(ctx *core.EventContext) error {
 		}
 		if m.metadata != nil {
 			m.metadata.clear(ctx.StreamKey)
+		}
+		if m.burnIn != nil {
+			m.burnIn.drop(ctx.StreamKey)
 		}
 	}
 	m.retireManagersForLifecycle(ctx.StreamKey, ctx, false)
