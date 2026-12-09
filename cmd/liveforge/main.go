@@ -30,6 +30,7 @@ import (
 	sipmod "github.com/im-pingo/liveforge/module/sip"
 	sipgwmod "github.com/im-pingo/liveforge/module/sipgateway"
 	srtmod "github.com/im-pingo/liveforge/module/srt"
+	transcriptmod "github.com/im-pingo/liveforge/module/transcript"
 	voiceaimod "github.com/im-pingo/liveforge/module/voiceai"
 	webrtcmod "github.com/im-pingo/liveforge/module/webrtc"
 	"github.com/im-pingo/liveforge/pkg/logger"
@@ -177,6 +178,10 @@ func main() {
 
 	if cfg.Moderation.Enabled {
 		s.RegisterModule(moderationmod.NewModule())
+	}
+
+	if cfg.Transcript.Enabled {
+		s.RegisterModule(transcriptmod.NewModule())
 	}
 
 	// Voice AI bridges inbound SIP calls, so it requires the gateway module

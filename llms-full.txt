@@ -357,6 +357,10 @@ A match records a hit with text capped at 512 bytes, emits `EventModeration` (no
 
 `GET /api/v1/moderation/status` reports `enabled`, `stream_pattern`, rule count, hits, kicks, suppressed hits, retained hits, and a bounded `last_error`. `GET /api/v1/moderation/events` returns retained hits newest first with optional `stream_key` and `limit`. Both require `server:read` and use `Cache-Control: no-store`. See [docs/recipes/moderation.md](docs/recipes/moderation.md).
 
+## Rolling Transcript
+
+The optional `transcript` module keeps a bounded in-memory rolling transcript per stream from analysis events of type `transcript` and from `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`). Segments use media DTS milliseconds; `final: false` updates are ignored, `data.segment_id` lets a later post replace the same segment, and `data.language`/`data.speaker` are bounded. `GET /api/v1/transcripts/{stream_key}` requires `streams:read`, accepts `since_ms`, `until_ms`, `q`, and `limit` (latest matches, chronological), and renders WebVTT with `format=vtt`, rebased to the earliest returned segment. `DELETE` clears one stream; `GET /api/v1/transcripts/status` requires `server:read`. `max_segments`, `max_bytes`, `max_text_bytes`, `max_segments_per_request`, `retention`, and `max_streams` bound memory; transcripts survive publisher replacement but not restarts. The `liveforge_get_transcript` MCP tool exposes the same query. See [docs/recipes/transcript.md](docs/recipes/transcript.md).
+
 ## Voice AI bridge
 
 The optional `voiceai` module connects inbound G.711 SIP calls to an external duplex voice backend over WebSocket; it requires `sip.enabled` and `sip.gateway.enabled` and never runs ASR, an LLM, or TTS in-process. Configure `voiceai.endpoint` (absolute `ws` or `wss`), `stream_pattern`, `queue_size` (32), `max_message_bytes` (64 KiB), `timeout` (10s), and optional handshake `headers`. `enabled` and `queue_size` require a restart; the remaining fields are hot for new calls.

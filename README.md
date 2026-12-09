@@ -77,6 +77,10 @@ GB28181 alarm `MESSAGE` notifications are validated against the device registry,
 
 The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
 
+### Rolling Transcript
+
+The optional `transcript` module keeps a bounded in-memory rolling transcript per stream. It stores finalized segments from `analyze` events of type `transcript` (`text`, `start_ms`, `end_ms`, optional confidence, and `data.language`/`data.speaker`/`data.segment_id`) and from `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`). `GET /api/v1/transcripts/{stream_key}` returns chronological JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt` (`streams:read`); `DELETE` clears one stream and `GET /api/v1/transcripts/status` reports counters (`server:read`). The `liveforge_get_transcript` MCP tool exposes the same view to agents. See [rolling transcripts](docs/recipes/transcript.md).
+
 ### Voice AI For SIP Calls
 
 The optional `voiceai` module bridges inbound G.711 SIP calls to an external duplex voice backend over WebSocket. LiveForge decodes call audio to PCM16, streams it to the backend, and encodes returned PCM back into the call with paced RTP playback and barge-in clearing. ASR, the LLM, and TTS stay outside the server. See [voice AI bridge](docs/recipes/voice-ai-bridge.md); status is available at `GET /api/v1/voiceai/status`.

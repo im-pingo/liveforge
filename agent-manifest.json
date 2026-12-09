@@ -498,6 +498,7 @@
     "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg, and events expire after five minutes; JSON responses use Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits; server:read; Cache-Control: no-store; hits are bounded and newest first",
+    "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
     "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, active calls, frames/bytes sent, playback frames, clears, drops, and a bounded last error; server:read; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
@@ -988,6 +989,7 @@
     "docs/recipes/analysis-backend.md",
     "docs/recipes/gb28181-alarms.md",
     "docs/recipes/moderation.md",
+    "docs/recipes/transcript.md",
     "docs/recipes/voice-ai-bridge.md",
     "docs/recipes/media-capture.md",
     "docs/recipes/artifact-storage.md",

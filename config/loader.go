@@ -316,6 +316,16 @@ func defaults() *Config {
 			Cooldown:      30 * time.Second,
 			HistorySize:   256,
 		},
+		Transcript: TranscriptConfig{
+			StreamPattern:         "*",
+			FromAnalysis:          true,
+			MaxSegments:           2000,
+			MaxBytes:              1 << 20,
+			MaxTextBytes:          4096,
+			MaxSegmentsPerRequest: 32,
+			Retention:             time.Hour,
+			MaxStreams:            512,
+		},
 		VoiceAI: VoiceAIConfig{
 			StreamPattern:   "*",
 			QueueSize:       32,

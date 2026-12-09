@@ -23,7 +23,7 @@ const mcpInstructions = `LiveForge is a single-binary multi-protocol live stream
 
 These tools expose the management control plane. Read tools are available to every authenticated role. Stream publisher control requires the operator or admin role and is audited.
 
-Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. Tool calls never carry media; they return management metadata only.`
+Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. When transcript storage is enabled, liveforge_get_transcript returns the rolling per-stream transcript with optional text and time filters. Tool calls never carry media; they return management metadata only.`
 
 // isMCPPath reports whether path belongs to the MCP control-plane endpoint.
 func isMCPPath(path string) bool {
@@ -56,6 +56,7 @@ func buildMCPServer(s *core.Server, p principal, remoteAddr string, audit *Audit
 	addMCPListStreamsTool(srv, s)
 	addMCPGetStreamTool(srv, s)
 	addMCPServerInfoTool(srv, s)
+	addMCPGetTranscriptTool(srv, s)
 	if roleAllows(p.Role, mcpPermissionStreamsKick) {
 		addMCPKickPublisherTool(srv, s, p, remoteAddr, audit)
 	}
@@ -117,6 +118,32 @@ func addMCPGetStreamTool(srv *mcp.Server, s *core.Server) {
 			return nil, StreamInfo{}, fmt.Errorf("stream %q not found", in.Key)
 		}
 		return nil, buildStreamInfo(stream, true), nil
+	})
+}
+
+type mcpGetTranscriptInput struct {
+	StreamKey string `json:"stream_key" jsonschema:"Stream key, for example live/stream1."`
+	Query     string `json:"query,omitempty" jsonschema:"Optional case-insensitive text filter."`
+	SinceMS   int64  `json:"since_ms,omitempty" jsonschema:"Only return segments ending after this media time in milliseconds."`
+	UntilMS   int64  `json:"until_ms,omitempty" jsonschema:"Only return segments starting before this media time in milliseconds."`
+	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum segments to return. Defaults to 200 and is capped at 1000."`
+}
+
+func addMCPGetTranscriptTool(srv *mcp.Server, s *core.Server) {
+	reader, ok := s.ModuleByName("transcript").(core.TranscriptReader)
+	if !ok {
+		return
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "liveforge_get_transcript",
+		Description: "Return the rolling transcript retained for one stream key, optionally filtered by text and media time. Requires transcript storage to be enabled.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: mcpBoolPtr(false)},
+	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpGetTranscriptInput) (*mcp.CallToolResult, core.TranscriptResult, error) {
+		result, err := reader.Transcript(in.StreamKey, in.SinceMS, in.UntilMS, in.Query, in.Limit)
+		if err != nil {
+			return nil, core.TranscriptResult{}, err
+		}
+		return nil, result, nil
 	})
 }
 
