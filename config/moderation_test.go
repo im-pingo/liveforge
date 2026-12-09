@@ -57,6 +57,52 @@ func TestValidateModerationConfigRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+func TestValidateModerationPolicies(t *testing.T) {
+	valid := Defaults().Moderation
+	valid.Enabled = true
+
+	policiesOnly := valid
+	policiesOnly.Rules = nil
+	policiesOnly.Policies = []ModerationPolicy{{
+		StreamPattern: "live/room-*",
+		Cooldown:      time.Minute,
+		Rules:         []ModerationRule{{Type: "moderation", Label: "nsfw", Action: "event"}},
+	}}
+	if err := ValidateModerationConfig(policiesOnly); err != nil {
+		t.Fatalf("policies without default rules rejected: %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*ModerationConfig)
+		want   string
+	}{
+		{"blank policy pattern", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: " ", Rules: []ModerationRule{{Type: "x"}}}}
+		}, "stream_pattern"},
+		{"negative policy cooldown", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: "*", Cooldown: -time.Second, Rules: []ModerationRule{{Type: "x"}}}}
+		}, "cooldown"},
+		{"policy without rules", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: "*"}}
+		}, "rules must contain"},
+		{"policy rule invalid", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: "*", Rules: []ModerationRule{{Type: "x", Action: "drop"}}}}
+		}, "action"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := valid
+			cfg.Rules = []ModerationRule{{Type: "moderation"}}
+			tc.mutate(&cfg)
+			err := ValidateModerationConfig(cfg)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateModerationConfig() error = %v, want containing %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestModerationConfigDefaults(t *testing.T) {
 	cfg := Defaults().Moderation
 	if cfg.Enabled {
@@ -67,6 +113,9 @@ func TestModerationConfigDefaults(t *testing.T) {
 	}
 	if len(cfg.Rules) != 0 {
 		t.Fatalf("moderation must start without rules: %+v", cfg.Rules)
+	}
+	if len(cfg.Policies) != 0 {
+		t.Fatalf("moderation must start without policies: %+v", cfg.Policies)
 	}
 }
 

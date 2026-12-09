@@ -355,7 +355,11 @@ The optional `moderation` module applies ordered rules to the bounded events in 
 
 A match records a hit with text capped at 512 bytes, emits `EventModeration` (notify `on_moderation`), and applies the rule action. `event` records and emits only; `kick` also disconnects the publisher whose ID and generation produced the analyzed window, so a replacement publisher is never disconnected. `moderation.cooldown` suppresses repeated hits per stream and rule. `enabled` and `history_size` require a restart; the remaining fields are hot.
 
-`GET /api/v1/moderation/status` reports `enabled`, `stream_pattern`, rule count, hits, kicks, suppressed hits, retained hits, and a bounded `last_error`. `GET /api/v1/moderation/events` returns retained hits newest first with optional `stream_key` and `limit`. Both require `server:read` and use `Cache-Control: no-store`. See [docs/recipes/moderation.md](docs/recipes/moderation.md).
+`moderation.policies` override the default `rules` for matching rooms: policies are ordered, the first matching `stream_pattern` wins with its own `rules` and `cooldown`, and unmatched streams fall back to the top-level rules. When policies are present, the default rules may be empty; unmatched streams are then ignored. `enabled` and `history_size` require a restart; policies, rules, and cooldowns are hot.
+
+Every hit starts in `open`. `GET /api/v1/moderation/reviews` (`server:read`) returns the queue, defaulting to open hits, with `status`, `stream_key`, and `limit` filters. `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, operator/admin, audited) accepts `{"status":"acknowledged"|"resolved"|"open","note":"..."}`; reopening clears the reviewer, note, and timestamp, while resolving without a note keeps the previous note. The authenticated token name is recorded as `reviewer`; notes are capped at 512 bytes. Review state is in memory and does not survive a restart.
+
+`GET /api/v1/moderation/status` reports `enabled`, `stream_pattern`, rule and policy counts, hits, kicks, suppressed hits, retained hits, open and reviewed counts, and a bounded `last_error`. `GET /api/v1/moderation/events` returns retained hits newest first with optional `stream_key`, `status`, and `limit`. All require `server:read` and use `Cache-Control: no-store`. See [docs/recipes/moderation.md](docs/recipes/moderation.md).
 
 ## Rolling Transcript
 

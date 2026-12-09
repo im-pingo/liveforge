@@ -628,10 +628,20 @@ type AnalyzeConfig struct {
 // ModerationConfig applies policy to analysis results. It never decodes media
 // itself: rules match the bounded events produced by the analysis backend.
 type ModerationConfig struct {
-	Enabled       bool             `yaml:"enabled"`
+	Enabled       bool               `yaml:"enabled"`
+	StreamPattern string             `yaml:"stream_pattern"`
+	Cooldown      time.Duration      `yaml:"cooldown"`
+	HistorySize   int                `yaml:"history_size"`
+	Rules         []ModerationRule   `yaml:"rules"`
+	Policies      []ModerationPolicy `yaml:"policies"`
+}
+
+// ModerationPolicy overrides the default moderation rules for streams that
+// match its glob. Policies are evaluated in order; the first match wins, and
+// streams that match no policy fall back to the top-level rules.
+type ModerationPolicy struct {
 	StreamPattern string           `yaml:"stream_pattern"`
 	Cooldown      time.Duration    `yaml:"cooldown"`
-	HistorySize   int              `yaml:"history_size"`
 	Rules         []ModerationRule `yaml:"rules"`
 }
 

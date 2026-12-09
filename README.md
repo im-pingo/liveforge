@@ -75,7 +75,7 @@ The optional `capture` module turns a live stream into a JPEG snapshot or a boun
 
 GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a bounded history, and exposed at `GET /api/v1/gb28181/alarms`; each one is also emitted as an `on_alarm` notification. See [GB28181 alarms](docs/recipes/gb28181-alarms.md).
 
-The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
+The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. `moderation.policies` override the default rules for matching rooms: the first matching pattern wins, and unmatched streams fall back to `rules`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. Each hit starts `open`; operators acknowledge or resolve it through `GET /api/v1/moderation/reviews` and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited). A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
 
 ### Rolling Transcript
 

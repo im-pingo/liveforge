@@ -223,20 +223,41 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 	if cfg.HistorySize < 1 || cfg.HistorySize > 4096 {
 		return fmt.Errorf("moderation.history_size must be between 1 and 4096")
 	}
-	if len(cfg.Rules) == 0 {
-		return fmt.Errorf("moderation.rules must contain at least one rule when moderation is enabled")
+	if len(cfg.Rules) == 0 && len(cfg.Policies) == 0 {
+		return fmt.Errorf("moderation.rules or moderation.policies must contain at least one rule when moderation is enabled")
 	}
-	for i, rule := range cfg.Rules {
+	if err := validateModerationRules("moderation.rules", cfg.Rules); err != nil {
+		return err
+	}
+	for i, policy := range cfg.Policies {
+		if strings.TrimSpace(policy.StreamPattern) == "" {
+			return fmt.Errorf("moderation.policies[%d].stream_pattern must not be blank", i)
+		}
+		if policy.Cooldown < 0 {
+			return fmt.Errorf("moderation.policies[%d].cooldown must not be negative", i)
+		}
+		if len(policy.Rules) == 0 {
+			return fmt.Errorf("moderation.policies[%d].rules must contain at least one rule", i)
+		}
+		if err := validateModerationRules(fmt.Sprintf("moderation.policies[%d].rules", i), policy.Rules); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateModerationRules(prefix string, rules []ModerationRule) error {
+	for i, rule := range rules {
 		if strings.TrimSpace(rule.Type) == "" {
-			return fmt.Errorf("moderation.rules[%d].type must not be blank", i)
+			return fmt.Errorf("%s[%d].type must not be blank", prefix, i)
 		}
 		if rule.MinScore < 0 || rule.MinScore > 1 {
-			return fmt.Errorf("moderation.rules[%d].min_score must be between 0 and 1", i)
+			return fmt.Errorf("%s[%d].min_score must be between 0 and 1", prefix, i)
 		}
 		switch rule.Action {
 		case "", "event", "kick":
 		default:
-			return fmt.Errorf("moderation.rules[%d].action must be event or kick", i)
+			return fmt.Errorf("%s[%d].action must be event or kick", prefix, i)
 		}
 	}
 	return nil

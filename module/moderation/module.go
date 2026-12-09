@@ -2,6 +2,8 @@ package moderation
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"path"
@@ -16,12 +18,15 @@ import (
 )
 
 const (
-	apiPrefix           = "/api/v1/moderation"
-	hookConsumer        = "moderation"
-	maxHitText          = 512
-	maxCooldownEntries  = 1024
-	defaultEventsLimit  = 100
-	analysisEventsExtra = "events"
+	apiPrefix             = "/api/v1/moderation"
+	hookConsumer          = "moderation"
+	maxHitText            = 512
+	maxCooldownEntries    = 1024
+	defaultEventsLimit    = 100
+	defaultReviewLimit    = 100
+	maxReviewRequestBytes = 4 << 10
+	maxReviewNoteBytes    = 512
+	analysisEventsExtra   = "events"
 )
 
 // Module turns bounded analysis results into moderation hits. Rules are
@@ -47,10 +52,13 @@ type Status struct {
 	Enabled       bool   `json:"enabled"`
 	StreamPattern string `json:"stream_pattern"`
 	Rules         int    `json:"rules"`
+	Policies      int    `json:"policies"`
 	Hits          uint64 `json:"hits"`
 	Kicks         uint64 `json:"kicks"`
 	Suppressed    uint64 `json:"suppressed"`
 	Retained      int    `json:"retained"`
+	Open          int    `json:"open"`
+	Reviewed      int    `json:"reviewed"`
 	LastError     string `json:"last_error,omitempty"`
 }
 
@@ -71,6 +79,8 @@ func (m *Module) Init(s *core.Server) error {
 	m.cfg.Store(&cfg)
 	m.hits = newHitStore(cfg.HistorySize)
 	s.RegisterAPIHandler("GET "+apiPrefix+"/events", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleEvents)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/reviews", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleReviews)))
+	s.RegisterAPIHandler("POST "+apiPrefix+"/reviews/{hit_id}", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleReviewUpdate)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/status", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
 	slog.Info("enabled", "module", "moderation", "pattern", cfg.StreamPattern,
 		"rules", len(cfg.Rules), "cooldown", cfg.Cooldown)
@@ -124,19 +134,41 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 	if !ok || len(events) == 0 {
 		return nil
 	}
+	policy, ok := policyFor(cfg, ctx.StreamKey)
+	if !ok {
+		return nil
+	}
 	for _, event := range events {
-		rule, ok := matchRule(cfg.Rules, event)
+		rule, ok := matchRule(policy.Rules, event)
 		if !ok {
 			continue
 		}
-		m.handleHit(cfg, ctx, event, rule)
+		m.handleHit(policy, ctx, event, rule)
 	}
 	return nil
 }
 
+// policyFor returns the first per-room policy whose glob matches the stream,
+// falling back to the top-level rules. ok is false when no policy applies.
+func policyFor(cfg *config.ModerationConfig, streamKey string) (config.ModerationPolicy, bool) {
+	for _, policy := range cfg.Policies {
+		if matchStreamPattern(policy.StreamPattern, streamKey) {
+			return policy, true
+		}
+	}
+	if len(cfg.Rules) == 0 {
+		return config.ModerationPolicy{}, false
+	}
+	return config.ModerationPolicy{
+		StreamPattern: cfg.StreamPattern,
+		Cooldown:      cfg.Cooldown,
+		Rules:         cfg.Rules,
+	}, true
+}
+
 // handleHit records one rule match, optionally disconnecting the publisher
 // that produced the matching window, and emits the moderation event.
-func (m *Module) handleHit(cfg *config.ModerationConfig, ctx *core.EventContext, event core.AnalysisEvent, rule config.ModerationRule) {
+func (m *Module) handleHit(policy config.ModerationPolicy, ctx *core.EventContext, event core.AnalysisEvent, rule config.ModerationRule) {
 	now := time.Now().UTC()
 	cooldownKey := strings.ToLower(ctx.StreamKey) + "\x00" + strings.ToLower(rule.Type) + "\x00" + strings.ToLower(rule.Label)
 
@@ -145,8 +177,8 @@ func (m *Module) handleHit(cfg *config.ModerationConfig, ctx *core.EventContext,
 		m.mu.Unlock()
 		return
 	}
-	if cfg.Cooldown > 0 {
-		if last, ok := m.cooldowns[cooldownKey]; ok && now.Sub(last) < cfg.Cooldown {
+	if policy.Cooldown > 0 {
+		if last, ok := m.cooldowns[cooldownKey]; ok && now.Sub(last) < policy.Cooldown {
 			m.mu.Unlock()
 			m.suppressed.Add(1)
 			return
@@ -155,7 +187,7 @@ func (m *Module) handleHit(cfg *config.ModerationConfig, ctx *core.EventContext,
 	m.cooldowns[cooldownKey] = now
 	if len(m.cooldowns) > maxCooldownEntries {
 		for key, at := range m.cooldowns {
-			if now.Sub(at) >= cfg.Cooldown {
+			if now.Sub(at) >= policy.Cooldown {
 				delete(m.cooldowns, key)
 			}
 		}
@@ -182,6 +214,7 @@ func (m *Module) handleHit(cfg *config.ModerationConfig, ctx *core.EventContext,
 		Text:        truncateText(event.Text, maxHitText),
 		Action:      action,
 		Kicked:      kicked,
+		Policy:      policy.StreamPattern,
 	})
 	m.hitsTotal.Add(1)
 	if kicked {
@@ -254,12 +287,14 @@ func (m *Module) status() Status {
 		st.Enabled = cfg.Enabled
 		st.StreamPattern = cfg.StreamPattern
 		st.Rules = len(cfg.Rules)
+		st.Policies = len(cfg.Policies)
 	}
 	st.Hits = m.hitsTotal.Load()
 	st.Kicks = m.kicks.Load()
 	st.Suppressed = m.suppressed.Load()
 	if m.hits != nil {
 		st.Retained = m.hits.len()
+		st.Open, st.Reviewed = m.hits.stats()
 	}
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
@@ -274,22 +309,119 @@ func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (m *Module) handleEvents(w http.ResponseWriter, r *http.Request) {
-	limit := defaultEventsLimit
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed <= 0 {
-			http.Error(w, "limit must be a positive integer", http.StatusBadRequest)
-			return
-		}
-		limit = parsed
-	}
-	hits := []Hit{}
-	if m.hits != nil {
-		hits = m.hits.list(strings.TrimSpace(r.URL.Query().Get("stream_key")), limit)
+	hits, ok := m.listHits(w, r, "")
+	if !ok {
+		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(hits)
+}
+
+// handleReviews returns the review queue, defaulting to open hits.
+func (m *Module) handleReviews(w http.ResponseWriter, r *http.Request) {
+	hits, ok := m.listHits(w, r, statusOpen)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(hits)
+}
+
+func (m *Module) listHits(w http.ResponseWriter, r *http.Request, defaultStatus string) ([]Hit, bool) {
+	query := r.URL.Query()
+	status := strings.ToLower(strings.TrimSpace(query.Get("status")))
+	if status == "" {
+		status = defaultStatus
+	}
+	switch status {
+	case "", "all", statusOpen, statusAcknowledged, statusResolved:
+	default:
+		http.Error(w, "status must be open, acknowledged, resolved, or all", http.StatusBadRequest)
+		return nil, false
+	}
+	limit := defaultEventsLimit
+	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed <= 0 {
+			http.Error(w, "limit must be a positive integer", http.StatusBadRequest)
+			return nil, false
+		}
+		limit = parsed
+	}
+	if m.hits == nil {
+		return []Hit{}, true
+	}
+	return m.hits.list(strings.TrimSpace(query.Get("stream_key")), status, limit), true
+}
+
+// handleReviewUpdate moves one hit through the review queue. The reviewer is
+// the authenticated management principal; the management middleware also
+// writes an audit entry for the mutation.
+func (m *Module) handleReviewUpdate(w http.ResponseWriter, r *http.Request) {
+	hitID := strings.TrimSpace(r.PathValue("hit_id"))
+	if hitID == "" {
+		http.Error(w, "hit id must not be empty", http.StatusBadRequest)
+		return
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxReviewRequestBytes))
+	decoder.DisallowUnknownFields()
+	var request struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	if err := decoder.Decode(&request); err != nil {
+		http.Error(w, "invalid review request body", http.StatusBadRequest)
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		http.Error(w, "invalid review request body", http.StatusBadRequest)
+		return
+	}
+	status := strings.ToLower(strings.TrimSpace(request.Status))
+	switch status {
+	case statusOpen, statusAcknowledged, statusResolved:
+	default:
+		http.Error(w, "status must be open, acknowledged, or resolved", http.StatusBadRequest)
+		return
+	}
+	note := strings.TrimSpace(request.Note)
+	if len(note) > maxReviewNoteBytes {
+		http.Error(w, "note must not exceed 512 bytes", http.StatusBadRequest)
+		return
+	}
+	reviewer := "api"
+	if principal, ok := core.PrincipalFrom(r.Context()); ok && principal.Name != "" {
+		reviewer = principal.Name
+	}
+	now := time.Now().UTC()
+	hit, err := m.hits.update(hitID, func(hit *Hit) error {
+		hit.Status = status
+		if status == statusOpen {
+			hit.Reviewer = ""
+			hit.Note = ""
+			hit.ReviewedAt = nil
+			return nil
+		}
+		hit.Reviewer = reviewer
+		hit.ReviewedAt = &now
+		if note != "" {
+			hit.Note = note
+		}
+		return nil
+	})
+	if errors.Is(err, errHitNotFound) {
+		http.Error(w, "moderation hit not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(hit)
 }
 
 func (m *Module) setLastError(message string) {

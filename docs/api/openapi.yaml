@@ -581,10 +581,13 @@ paths:
                   enabled: {type: boolean}
                   stream_pattern: {type: string}
                   rules: {type: integer}
+                  policies: {type: integer}
                   hits: {type: integer}
                   kicks: {type: integer}
                   suppressed: {type: integer}
                   retained: {type: integer}
+                  open: {type: integer}
+                  reviewed: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -598,12 +601,57 @@ paths:
       x-liveforge-permission: server:read
       parameters:
         - {name: stream_key, in: query, schema: {type: string}, description: Filter by stream key.}
+        - {name: status, in: query, schema: {type: string, enum: [open, acknowledged, resolved, all]}, description: Filter by review state.}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, default: 100}, description: Maximum number of hits to return.}
       responses:
         '200': {description: Moderation hits, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ModerationHit'}}}}}
-        '400': {description: Invalid limit.}
+        '400': {description: Invalid limit or status.}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/moderation/reviews:
+    get:
+      tags: [moderation]
+      operationId: listModerationReviews
+      summary: List the moderation review queue
+      description: Returns retained hits filtered by review state, newest first. Defaults to open hits.
+      x-liveforge-permission: server:read
+      parameters:
+        - {name: status, in: query, schema: {type: string, enum: [open, acknowledged, resolved, all], default: open}, description: Review state filter.}
+        - {name: stream_key, in: query, schema: {type: string}, description: Filter by stream key.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, default: 100}, description: Maximum number of hits to return.}
+      responses:
+        '200': {description: Review queue, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/ModerationHit'}}}}}
+        '400': {description: Invalid limit or status.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/moderation/reviews/{hitId}:
+    post:
+      tags: [moderation]
+      operationId: updateModerationReview
+      summary: Acknowledge, resolve, or reopen a moderation hit
+      description: Requires operator or admin. The reviewer is the authenticated token name; mutations are audited. Reopening clears the reviewer, note, and review timestamp; resolving without a note keeps the previous note.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: hitId, in: path, required: true, schema: {type: string}, description: Retained hit ID.}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              additionalProperties: false
+              properties:
+                status: {type: string, enum: [open, acknowledged, resolved]}
+                note: {type: string, maxLength: 512}
+      responses:
+        '200': {description: Updated hit., content: {application/json: {schema: {$ref: '#/components/schemas/ModerationHit'}}}}
+        '400': {description: Invalid body or status.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Hit not retained.}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/voiceai/status:
     get:
@@ -1826,7 +1874,25 @@ components:
     GBSessionStart: {type: object, required: [stream_key, session_id], properties: {stream_key: {type: string}, session_id: {type: string}}}
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
-    ModerationHit: {type: object, properties: {id: {type: string}, time: {type: string, format: date-time}, stream_key: {type: string}, publisher_id: {type: string}, rule: {type: string}, label: {type: string}, event_type: {type: string}, confidence: {type: number}, text: {type: string, description: Bounded matched event text.}, action: {type: string, enum: [event, kick]}, kicked: {type: boolean}}}
+    ModerationHit:
+      type: object
+      properties:
+        id: {type: string}
+        time: {type: string, format: date-time}
+        stream_key: {type: string}
+        publisher_id: {type: string}
+        rule: {type: string}
+        label: {type: string}
+        event_type: {type: string}
+        confidence: {type: number}
+        text: {type: string, description: Bounded matched event text.}
+        action: {type: string, enum: [event, kick]}
+        kicked: {type: boolean}
+        policy: {type: string, description: Stream pattern of the matched per-room policy.}
+        status: {type: string, enum: [open, acknowledged, resolved]}
+        reviewer: {type: string}
+        note: {type: string}
+        reviewed_at: {type: string, format: date-time}
     CaptureArtifact:
       type: object
       required: [id, kind, stream_key, state, size_bytes, created_at]
