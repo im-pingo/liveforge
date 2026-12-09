@@ -39,6 +39,11 @@ type dtmfSender interface {
 	SendDTMF(ctx context.Context, callID, digit string, duration time.Duration) error
 }
 
+// transferer is implemented by the SIP gateway module.
+type transferer interface {
+	Transfer(ctx context.Context, callID, target string) error
+}
+
 const (
 	voiceSampleRate = 8000
 	minReconnect    = time.Second
@@ -65,6 +70,7 @@ type bridge struct {
 	startedAt time.Time
 	codec     avframe.CodecType
 	vad       *vadState
+	recorder  *callRecorder
 	audio     chan []byte
 	control   chan []byte
 	writeMu   sync.Mutex
@@ -90,6 +96,7 @@ type controlMessage struct {
 	Type       string `json:"type"`
 	Digit      string `json:"digit,omitempty"`
 	DurationMS int    `json:"duration_ms,omitempty"`
+	Target     string `json:"target,omitempty"`
 }
 
 func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg config.VoiceAIConfig) *bridge {
@@ -138,6 +145,15 @@ func (b *bridge) run() {
 	if b.cfg.VAD.Enabled {
 		b.vad = newVADState(b.cfg.VAD)
 	}
+	if b.cfg.Recording.Enabled {
+		recorder, err := newCallRecorder(b.cfg.Recording.Dir, b.cfg.Recording.MaxDuration, b.cfg.Recording.Retention)
+		if err != nil {
+			b.module.setLastError("voiceai recording: " + err.Error())
+		} else {
+			b.recorder = recorder
+		}
+	}
+	defer b.finishRecording()
 
 	reader := b.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
@@ -191,6 +207,7 @@ func (b *bridge) pump(reader *util.RingReader[*avframe.AVFrame], codec avframe.C
 		if !ok {
 			continue
 		}
+		b.recorder.write(pcm)
 		b.detectSpeech(pcm)
 		select {
 		case b.audio <- pcm:
@@ -394,12 +411,32 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 				b.module.clears.Add(1)
 			case "dtmf":
 				b.sendDTMF(message)
+			case "transfer":
+				b.transferCall(message)
 			case "stop":
 				b.cancel()
 				return
 			}
 		}
 	}
+}
+
+// transferCall asks the SIP peer to transfer the call to a new target.
+func (b *bridge) transferCall(message controlMessage) {
+	sender, ok := b.module.gateway.(transferer)
+	if !ok || sender == nil || b.callID == "" || strings.TrimSpace(message.Target) == "" {
+		b.module.dropped.Add(1)
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
+	err := sender.Transfer(ctx, b.callID, message.Target)
+	cancel()
+	if err != nil {
+		b.module.setLastError("voiceai transfer: " + err.Error())
+		b.module.dropped.Add(1)
+		return
+	}
+	b.module.transfers.Add(1)
 }
 
 // sendDTMF forwards one backend key press to the SIP dialog.

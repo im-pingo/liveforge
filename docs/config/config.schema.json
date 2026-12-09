@@ -2236,6 +2236,75 @@
               "x-liveforge-reload": "hot_reload"
             }
           }
+        },
+        "recording": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Caller-side call recording. Completed WAV files are transcribed or archived; audio never leaves the configured backends.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "dir": {
+              "type": "string",
+              "description": "Local staging and recording directory.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "storage": {
+              "type": "string",
+              "enum": [
+                "local",
+                "s3"
+              ],
+              "x-liveforge-reload": "hot_reload"
+            },
+            "retention": {
+              "$ref": "#/$defs/duration",
+              "description": "Local recording retention, 1m-168h.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "max_duration": {
+              "$ref": "#/$defs/duration",
+              "description": "Recording duration cap, 1m-6h.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "transcribe": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Posts each completed recording to an HTTP transcription backend and writes the result into the transcript module.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "endpoint": {
+              "type": "string",
+              "description": "Absolute http or https endpoint receiving audio/wav.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "headers": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Extra request headers. Newline characters are rejected.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "timeout": {
+              "$ref": "#/$defs/duration",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "language": {
+              "type": "string",
+              "description": "Optional language tag stored on written segments.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },

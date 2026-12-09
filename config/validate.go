@@ -86,6 +86,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
 		return err
 	}
+	if err := ValidateVoiceAIRecordingStorage(cfg.VoiceAI, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
@@ -383,6 +386,43 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 			return fmt.Errorf("voiceai.vad.hangover_ms must be between 0 and 5000")
 		}
 	}
+	if cfg.Recording.Enabled {
+		if strings.TrimSpace(cfg.Recording.Dir) == "" {
+			return fmt.Errorf("voiceai.recording.dir must not be blank")
+		}
+		switch strings.ToLower(strings.TrimSpace(cfg.Recording.Storage)) {
+		case "", "local", "s3":
+		default:
+			return fmt.Errorf("voiceai.recording.storage must be local or s3")
+		}
+		if cfg.Recording.MaxDuration < time.Minute || cfg.Recording.MaxDuration > 6*time.Hour {
+			return fmt.Errorf("voiceai.recording.max_duration must be between 1m and 6h")
+		}
+		if cfg.Recording.Retention < time.Minute || cfg.Recording.Retention > 168*time.Hour {
+			return fmt.Errorf("voiceai.recording.retention must be between 1m and 168h")
+		}
+	}
+	if cfg.Transcribe.Enabled {
+		if !cfg.Recording.Enabled {
+			return fmt.Errorf("voiceai.transcribe requires voiceai.recording")
+		}
+		transcribeURL := strings.TrimSpace(cfg.Transcribe.Endpoint)
+		transcribeParsed, err := url.Parse(transcribeURL)
+		if err != nil || (transcribeParsed.Scheme != "http" && transcribeParsed.Scheme != "https") || transcribeParsed.Host == "" {
+			return fmt.Errorf("voiceai.transcribe.endpoint must be an absolute http or https URL")
+		}
+		if cfg.Transcribe.Timeout <= 0 || cfg.Transcribe.Timeout > 5*time.Minute {
+			return fmt.Errorf("voiceai.transcribe.timeout must be between 1s and 5m")
+		}
+		for name, value := range cfg.Transcribe.Headers {
+			if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
+				return fmt.Errorf("voiceai.transcribe.headers contains an invalid header name")
+			}
+			if strings.ContainsAny(value, "\r\n") {
+				return fmt.Errorf("voiceai.transcribe.headers[%s] contains a newline", name)
+			}
+		}
+	}
 	for name, value := range cfg.Headers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
 			return fmt.Errorf("voiceai.headers contains an invalid header name")
@@ -390,6 +430,20 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 		if strings.ContainsAny(value, "\r\n") {
 			return fmt.Errorf("voiceai.headers[%s] contains a newline", name)
 		}
+	}
+	return nil
+}
+
+// ValidateVoiceAIRecordingStorage checks the selected call-recording backend.
+func ValidateVoiceAIRecordingStorage(cfg VoiceAIConfig, s3 S3Config) error {
+	if !cfg.Enabled || !cfg.Recording.Enabled {
+		return nil
+	}
+	if strings.ToLower(strings.TrimSpace(cfg.Recording.Storage)) != "s3" {
+		return nil
+	}
+	if err := ValidateS3Config(s3); err != nil {
+		return fmt.Errorf("voiceai.recording.storage: %w", err)
 	}
 	return nil
 }

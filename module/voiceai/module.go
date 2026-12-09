@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/objectstore"
 )
 
 const (
@@ -45,23 +48,33 @@ type Module struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu      sync.Mutex
-	bridges map[string]*bridge
-	closing bool
-	wg      sync.WaitGroup
+	mu         sync.Mutex
+	bridges    map[string]*bridge
+	closing    bool
+	wg         sync.WaitGroup
+	transcript core.TranscriptWriter
 
-	active       atomic.Int64
-	framesSent   atomic.Uint64
-	bytesSent    atomic.Uint64
-	playback     atomic.Uint64
-	clears       atomic.Uint64
-	reconnects   atomic.Uint64
-	speechStarts atomic.Uint64
-	bargeIns     atomic.Uint64
-	dtmfSent     atomic.Uint64
-	dtmfReceived atomic.Uint64
-	dropped      atomic.Uint64
-	lastError    atomic.Value
+	storeMu sync.Mutex
+	store   objectstore.Store
+
+	active           atomic.Int64
+	framesSent       atomic.Uint64
+	bytesSent        atomic.Uint64
+	playback         atomic.Uint64
+	clears           atomic.Uint64
+	reconnects       atomic.Uint64
+	speechStarts     atomic.Uint64
+	bargeIns         atomic.Uint64
+	dtmfSent         atomic.Uint64
+	dtmfReceived     atomic.Uint64
+	transfers        atomic.Uint64
+	recordings       atomic.Uint64
+	recordingMS      atomic.Uint64
+	transcriptions   atomic.Uint64
+	transcribeFailed atomic.Uint64
+	archiveFailed    atomic.Uint64
+	dropped          atomic.Uint64
+	lastError        atomic.Value
 }
 
 // Status is the bounded operator view of the voice bridge.
@@ -81,6 +94,12 @@ type Status struct {
 	BargeIns             uint64 `json:"barge_ins"`
 	DTMFReceived         uint64 `json:"dtmf_received"`
 	DTMFSent             uint64 `json:"dtmf_sent"`
+	Transfers            uint64 `json:"transfers"`
+	Recordings           uint64 `json:"recordings"`
+	RecordingMS          uint64 `json:"recording_ms"`
+	Transcriptions       uint64 `json:"transcriptions"`
+	TranscribeFailures   uint64 `json:"transcribe_failures"`
+	ArchiveFailures      uint64 `json:"archive_failures"`
 	Dropped              uint64 `json:"dropped"`
 	LastError            string `json:"last_error,omitempty"`
 }
@@ -192,6 +211,12 @@ func (m *Module) Close() error {
 	}
 	m.wg.Wait()
 	m.cancel()
+	m.storeMu.Lock()
+	if m.store != nil {
+		_ = m.store.Close()
+		m.store = nil
+	}
+	m.storeMu.Unlock()
 	return nil
 }
 
@@ -218,6 +243,79 @@ func (m *Module) onPublishStop(ctx *core.EventContext) error {
 		b.wait()
 	}
 	return nil
+}
+
+// processRecording transcribes and archives one completed recording. It runs
+// after the call ends; failures are counted and never affect call teardown.
+func (m *Module) processRecording(streamKey, callID, path string, duration time.Duration) {
+	cfg := m.cfg.Load()
+	if cfg == nil {
+		_ = os.Remove(path)
+		return
+	}
+	m.recordings.Add(1)
+	m.recordingMS.Add(uint64(duration.Milliseconds())) //nolint:gosec // recordings always report a positive duration
+	if cfg.Transcribe.Enabled {
+		ctx, cancel := context.WithTimeout(m.ctx, cfg.Transcribe.Timeout)
+		err := m.transcribeRecording(ctx, *cfg, streamKey, callID, path, duration)
+		cancel()
+		if err != nil {
+			m.transcribeFailed.Add(1)
+			m.setLastError("voiceai transcribe: " + err.Error())
+		} else {
+			m.transcriptions.Add(1)
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Recording.Storage), "s3") {
+		ctx, cancel := context.WithTimeout(m.ctx, time.Minute)
+		err := m.archiveRecording(ctx, path)
+		cancel()
+		if err != nil {
+			m.archiveFailed.Add(1)
+			m.setLastError("voiceai archive: " + err.Error())
+			return
+		}
+	}
+}
+
+// archiveRecording uploads a completed local recording and removes the local
+// copy on success.
+func (m *Module) archiveRecording(ctx context.Context, path string) error {
+	store, err := m.objectStore()
+	if err != nil {
+		return err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	key := "voiceai/" + filepath.Base(path)
+	if _, err := store.Put(ctx, key, file, info.Size(), "audio/wav"); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+func (m *Module) objectStore() (objectstore.Store, error) {
+	m.storeMu.Lock()
+	defer m.storeMu.Unlock()
+	if m.store != nil {
+		return m.store, nil
+	}
+	if m.server == nil {
+		return nil, errors.New("object storage is unavailable")
+	}
+	store, err := objectstore.NewS3Store(m.server.Config().Storage.S3)
+	if err != nil {
+		return nil, err
+	}
+	m.store = store
+	return store, nil
 }
 
 // onDTMF forwards a SIP key press to the matching backend session.
@@ -412,6 +510,12 @@ func (m *Module) status() Status {
 	st.BargeIns = m.bargeIns.Load()
 	st.DTMFReceived = m.dtmfReceived.Load()
 	st.DTMFSent = m.dtmfSent.Load()
+	st.Transfers = m.transfers.Load()
+	st.Recordings = m.recordings.Load()
+	st.RecordingMS = m.recordingMS.Load()
+	st.Transcriptions = m.transcriptions.Load()
+	st.TranscribeFailures = m.transcribeFailed.Load()
+	st.ArchiveFailures = m.archiveFailed.Load()
 	st.Dropped = m.dropped.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value

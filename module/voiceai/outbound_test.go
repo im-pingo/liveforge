@@ -26,11 +26,12 @@ type fakeDialer struct {
 	callID string
 	err    error
 
-	mu      sync.Mutex
-	targets []string
-	keys    []string
-	hangups []string
-	dtmfs   []string
+	mu        sync.Mutex
+	targets   []string
+	keys      []string
+	hangups   []string
+	dtmfs     []string
+	transfers []string
 }
 
 func (f *fakeDialer) PlayAudio(string, []byte) bool { return true }
@@ -60,6 +61,13 @@ func (f *fakeDialer) DialInteractive(_ context.Context, target, streamKey string
 func (f *fakeDialer) SendDTMF(_ context.Context, callID, digit string, duration time.Duration) error {
 	f.mu.Lock()
 	f.dtmfs = append(f.dtmfs, fmt.Sprintf("%s:%s:%d", callID, digit, duration.Milliseconds()))
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeDialer) Transfer(_ context.Context, callID, target string) error {
+	f.mu.Lock()
+	f.transfers = append(f.transfers, callID+":"+target)
 	f.mu.Unlock()
 	return nil
 }

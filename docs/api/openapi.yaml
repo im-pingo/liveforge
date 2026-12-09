@@ -683,6 +683,12 @@ paths:
                   barge_ins: {type: integer}
                   dtmf_received: {type: integer}
                   dtmf_sent: {type: integer}
+                  transfers: {type: integer}
+                  recordings: {type: integer}
+                  recording_ms: {type: integer}
+                  transcriptions: {type: integer}
+                  transcribe_failures: {type: integer}
+                  archive_failures: {type: integer}
                   dropped: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}

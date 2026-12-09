@@ -702,7 +702,10 @@
       "uplink": "caller G.711 audio is decoded to PCM16 and streamed to the backend; ring overwrites skip the gap",
       "downlink": "backend PCM is encoded with the negotiated G.711 codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
       "failure": "a backend disconnect or write failure ends only the bridge; the SIP call stays up and no audio is played",
-      "docs": "docs/recipes/voice-ai-bridge.md"
+      "docs": "docs/recipes/voice-ai-bridge.md",
+      "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
+      "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
+      "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs"
     },
     "playback_startup_continuity": {
       "gop_overflow": "Startup snapshots repair incomplete cached GOP spans from the earliest still-retained keyframe through the captured live cursor; temporary replay holds at most one ring of frame references and does not enlarge persistent GOP caches",

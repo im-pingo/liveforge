@@ -27,6 +27,17 @@ voiceai:
     min_speech_ms: 200
     hangover_ms: 300
     barge_in: true
+  recording:
+    enabled: true
+    dir: "./voiceai-recordings"
+    storage: local
+    retention: 24h
+    max_duration: 1h
+  transcribe:
+    enabled: true
+    endpoint: "http://127.0.0.1:9101/transcribe"
+    timeout: 60s
+    language: en
 ```
 
 | Field | Default | Reload | Meaning |
@@ -46,6 +57,16 @@ voiceai:
 | `vad.min_speech_ms` | `200` | hot | Speech required before `speech_start`, 20–2000 ms. |
 | `vad.hangover_ms` | `300` | hot | Silence required before `speech_end`, 0–5000 ms. |
 | `vad.barge_in` | `true` | hot | Clear queued playback when the caller starts speaking. |
+| `recording.enabled` | `false` | hot | Record the caller side of each bridged call as 16-bit mono 8 kHz WAV. |
+| `recording.dir` | `./voiceai-recordings` | hot | Local recording and staging directory. |
+| `recording.storage` | `local` | hot | `local` keeps WAVs; `s3` uploads to `storage.s3` and removes the local copy. |
+| `recording.retention` | `24h` | hot | Expired local recordings are pruned when a new one starts, 1m–168h. |
+| `recording.max_duration` | `1h` | hot | Recording duration cap, 1m–6h. |
+| `transcribe.enabled` | `false` | hot | Post each completed recording to the ASR endpoint. Requires `recording.enabled`. |
+| `transcribe.endpoint` | empty | hot | Absolute `http` or `https` URL receiving the WAV body. |
+| `transcribe.headers` | empty | hot | Extra request headers. Newlines are rejected. |
+| `transcribe.timeout` | `60s` | hot | ASR request timeout, 1s–5m. |
+| `transcribe.language` | empty | hot | Optional language tag stored on written segments. |
 
 Per-call `headers` credentials should come from the environment; the status endpoint always redacts userinfo, query strings, and fragments.
 
@@ -65,7 +86,7 @@ After that:
 
 - **LiveForge → backend**: binary PCM of the remote party's audio, as it is published into the call's stream.
 - **Backend → LiveForge**: binary PCM to play to the remote party. LiveForge encodes it with the call's negotiated codec and sends one 20 ms RTP frame per tick from a bounded playback queue (about two seconds).
-- **Backend → LiveForge (text)**: `{"type":"clear"}` discards queued playback audio for barge-in; `{"type":"dtmf","digit":"5","duration_ms":160}` sends an in-dialog SIP INFO DTMF relay; `{"type":"stop"}` ends the bridge for this call.
+- **Backend → LiveForge (text)**: `{"type":"clear"}` discards queued playback audio for barge-in; `{"type":"dtmf","digit":"5","duration_ms":160}` sends an in-dialog SIP INFO DTMF relay; `{"type":"transfer","target":"sip:1002@example.com"}` asks the SIP peer to transfer the call; `{"type":"stop"}` ends the bridge for this call.
 - **LiveForge → backend (text)**: `{"type":"dtmf","digit":"5","duration_ms":160}` forwards a DTMF digit received in an in-dialog SIP INFO; with `vad.enabled`, `{"type":"speech_start","barge_in":true}` and `{"type":"speech_end"}` report speech edges.
 
 When the bridge ends (call hangup or `stop`), LiveForge sends `{"type":"stop"}` and closes with a normal status. A transient disconnect closes the socket without `stop` so the backend can resume.
@@ -90,6 +111,22 @@ Inbound DTMF is accepted from in-dialog SIP INFO with `application/dtmf-relay` b
 
 Outbound DTMF uses the backend `dtmf` control message; LiveForge sends a SIP INFO to the dialog's remote target with the call's negotiated dialog headers. Both directions use `SIP INFO`; RFC 4733 RTP telephone-events are not depacketized.
 
+## Transfer
+
+Backend text `{"type":"transfer","target":"sip:1002@example.com"}` sends an in-dialog SIP `REFER` with `Refer-To: <sip:1002@example.com>` to the call's remote party. The peer (usually a PBX) performs the transfer; LiveForge keeps bridging until the dialog ends. The target uses the same rules as outbound dialing: a bare user resolves against `sip.domain`, and only plain ASCII `sip:` URIs are accepted.
+
+## Recording and transcription
+
+With `recording.enabled`, each bridged call records the remote party's audio (the stream that feeds the backend) as 16-bit mono 8 kHz WAV. Backend playback is not mixed in: the recording is the caller side, which is what ASR needs. Writes stop at `max_duration`; local files older than `retention` are pruned when a new recording starts. With `recording.storage: s3`, the completed file is uploaded as `voiceai/<name>.wav` under `storage.s3.prefix` and the local copy is removed.
+
+With `transcribe.enabled`, the completed WAV is posted to `transcribe.endpoint` with `Content-Type: audio/wav` and any configured headers. The response is bounded to 1 MiB and must be JSON:
+
+```json
+{"segments":[{"start_ms":0,"end_ms":1200,"text":"hello","speaker":"caller","confidence":0.9}]}
+```
+
+A single `{"text":"..."}` response is also accepted and becomes one segment covering the recording. Segments are written into the `transcript` module under the call's stream key with source `voiceai`, stable IDs (`call-<call_id>-<n>`), so a retried upload replaces rather than duplicates them. Reading them uses the normal transcript API or the `liveforge_get_transcript` MCP tool. The transcript module must be enabled; otherwise transcription fails and is counted in `transcribe_failures`.
+
 ## Behavior
 
 - An inbound bridge is started from the stream's publish event and stops with the publish-stop event. A replacement publisher never inherits the old bridge.
@@ -99,13 +136,14 @@ Outbound DTMF uses the backend `dtmf` control message; LiveForge sends a SIP INF
 
 ## Endpoint
 
-`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `speech_starts`, `barge_ins`, `dtmf_received`, `dtmf_sent`, `dropped`, and a bounded `last_error`.
+`GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `speech_starts`, `barge_ins`, `dtmf_received`, `dtmf_sent`, `transfers`, `recordings`, `recording_ms`, `transcriptions`, `transcribe_failures`, `archive_failures`, `dropped`, and a bounded `last_error`.
 
 ## Limits
 
 - G.711 only: PCMU and PCMA at 8 kHz. Other call codecs are ignored with an `unsupported call codec` status error.
 - Outbound interactive calls are offered only when PCMA or PCMU is configured in `sip.gateway.codecs`.
 - The playback queue holds about two seconds; excess backend audio is dropped.
-- The bridge never records calls and never opens media files.
+- Recording is caller-side only; backend playback is not mixed in.
+- Transcription needs the `transcript` module; without it, recordings are still written or archived.
 - DTMF is SIP INFO only; RTP telephone-event (RFC 4733) packets are ignored.
 - VAD uses a fixed 20 ms frame clock; the call rate is 8 kHz.

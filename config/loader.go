@@ -351,6 +351,15 @@ func defaults() *Config {
 				HangoverMS:  300,
 				BargeIn:     true,
 			},
+			Recording: VoiceAIRecordingConfig{
+				Dir:         "./voiceai-recordings",
+				Storage:     "local",
+				Retention:   24 * time.Hour,
+				MaxDuration: time.Hour,
+			},
+			Transcribe: VoiceAITranscribeConfig{
+				Timeout: 60 * time.Second,
+			},
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
