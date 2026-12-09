@@ -9,10 +9,13 @@ import (
 )
 
 const jobSchemaVersion = 1
+const streamSchemaVersion = 2
 
 // job is the bounded encoded-frame payload posted to an external analysis
-// backend. LiveForge never decodes media in-process.
+// backend. LiveForge never decodes media in-process. In stream mode the same
+// shape is sent as one WebSocket message with Type "window".
 type job struct {
+	Type                string    `json:"type,omitempty"`
 	SchemaVersion       int       `json:"schema_version"`
 	JobID               string    `json:"job_id"`
 	StreamKey           string    `json:"stream_key"`
@@ -22,6 +25,37 @@ type job struct {
 	Window              jobWindow `json:"window"`
 	Video               *jobTrack `json:"video,omitempty"`
 	Audio               *jobTrack `json:"audio,omitempty"`
+	MediaBytes          int64     `json:"-"`
+}
+
+// streamStart is the first message of a streaming analysis session. A backend
+// that reconnects may receive a repeated start for the same session_id and
+// should treat it as a resume.
+type streamStart struct {
+	Type                   string `json:"type"`
+	SchemaVersion          int    `json:"schema_version"`
+	SessionID              string `json:"session_id"`
+	StreamKey              string `json:"stream_key"`
+	PublisherID            string `json:"publisher_id,omitempty"`
+	StreamInstanceID       uint64 `json:"stream_instance_id"`
+	PublisherGeneration    uint64 `json:"publisher_generation"`
+	IntervalMS             int64  `json:"interval_ms"`
+	Video                  bool   `json:"video"`
+	Audio                  bool   `json:"audio"`
+	VideoCodec             string `json:"video_codec,omitempty"`
+	AudioCodec             string `json:"audio_codec,omitempty"`
+	VideoSequenceHeaderB64 string `json:"video_sequence_header_b64,omitempty"`
+	AudioSequenceHeaderB64 string `json:"audio_sequence_header_b64,omitempty"`
+	SampleRate             int    `json:"sample_rate,omitempty"`
+	Channels               int    `json:"channels,omitempty"`
+}
+
+// streamEventMessage is a backend response on the streaming connection.
+type streamEventMessage struct {
+	Type   string          `json:"type"`
+	JobID  string          `json:"job_id,omitempty"`
+	Window *jobWindow      `json:"window,omitempty"`
+	Events []analysisEvent `json:"events"`
 }
 
 type jobWindow struct {
@@ -50,6 +84,8 @@ type trackInfo struct {
 	AudioSequenceHeader []byte
 	SampleRate          int
 	Channels            int
+	VideoCodec          avframe.CodecType
+	AudioCodec          avframe.CodecType
 }
 
 // builder accumulates one bounded window. Video windows start at a keyframe;
@@ -124,6 +160,7 @@ func (b *builder) build(id, key, publisherID string, instanceID, generation uint
 		StreamInstanceID:    instanceID,
 		PublisherGeneration: generation,
 		Window:              jobWindow{StartMS: b.startDTS, EndMS: b.endDTS},
+		MediaBytes:          b.rawBytes,
 	}
 	if b.video != nil && len(b.video.Frames) > 0 {
 		j.Video = b.video

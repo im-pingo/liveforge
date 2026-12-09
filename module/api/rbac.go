@@ -67,6 +67,7 @@ var rolePermissions = map[string]map[string]bool{
 		"streams:kick": true, "sip:calls": true, "config:reload": true, "gb28181:control": true,
 		"subtitles:write": true,
 		"metadata:write":  true,
+		"analyze:write":   true,
 	},
 	"admin": {"*": true},
 }
@@ -331,7 +332,7 @@ func handleSecuredLogin(w http.ResponseWriter, r *http.Request, cfg config.Conso
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write":
 		return true
 	default:
 		return false

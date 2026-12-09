@@ -567,18 +567,20 @@ type CaptureConfig struct {
 // LiveForge taps encoded frames and posts bounded jobs to an external HTTP
 // backend; it does not decode media or run a model in-process.
 type AnalyzeConfig struct {
-	Enabled       bool              `yaml:"enabled"`
-	Endpoint      string            `yaml:"endpoint"`
-	StreamPattern string            `yaml:"stream_pattern"`
-	Interval      time.Duration     `yaml:"interval"`
-	Timeout       time.Duration     `yaml:"timeout"`
-	QueueSize     int               `yaml:"queue_size"`
-	Workers       int               `yaml:"workers"`
-	MaxJobBytes   int64             `yaml:"max_job_bytes"`
-	MaxFrames     int               `yaml:"max_frames"`
-	Video         bool              `yaml:"video"`
-	Audio         bool              `yaml:"audio"`
-	Headers       map[string]string `yaml:"headers"`
+	Enabled        bool              `yaml:"enabled"`
+	Mode           string            `yaml:"mode"` // "jobs" (default) or "stream"
+	Endpoint       string            `yaml:"endpoint"`
+	StreamEndpoint string            `yaml:"stream_endpoint"`
+	StreamPattern  string            `yaml:"stream_pattern"`
+	Interval       time.Duration     `yaml:"interval"`
+	Timeout        time.Duration     `yaml:"timeout"`
+	QueueSize      int               `yaml:"queue_size"`
+	Workers        int               `yaml:"workers"`
+	MaxJobBytes    int64             `yaml:"max_job_bytes"`
+	MaxFrames      int               `yaml:"max_frames"`
+	Video          bool              `yaml:"video"`
+	Audio          bool              `yaml:"audio"`
+	Headers        map[string]string `yaml:"headers"`
 }
 
 // ModerationConfig applies policy to analysis results. It never decodes media

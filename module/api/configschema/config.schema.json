@@ -1514,6 +1514,17 @@
           "description": "Absolute HTTP(S) endpoint that accepts bounded encoded-frame jobs and returns {\"events\": [...]}. LiveForge never decodes media in-process. Keep credentials in headers, not in the URL.",
           "x-liveforge-reload": "hot_reload"
         },
+        "mode": {
+          "type": "string",
+          "enum": ["jobs", "stream"],
+          "description": "jobs posts one bounded request per window to endpoint; stream keeps a WebSocket session open and exchanges windows and events on it.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "stream_endpoint": {
+          "type": "string",
+          "description": "Optional absolute ws(s) URL for mode: stream. When empty, endpoint is used with http(s) converted to ws(s).",
+          "x-liveforge-reload": "hot_reload"
+        },
         "stream_pattern": {
           "type": "string",
           "description": "Glob matched against the complete stream key. New publish events use the current pattern; active sessions retain their creation policy.",

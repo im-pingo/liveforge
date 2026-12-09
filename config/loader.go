@@ -279,6 +279,7 @@ func defaults() *Config {
 			MaxArtifactBytes:    256 << 20,
 		},
 		Analyze: AnalyzeConfig{
+			Mode:          "jobs",
 			StreamPattern: "*",
 			Interval:      2 * time.Second,
 			Timeout:       10 * time.Second,
