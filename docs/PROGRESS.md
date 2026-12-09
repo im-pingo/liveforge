@@ -88,6 +88,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - Clips start at the next video keyframe (first audio frame for audio-only), end at the next GOP boundary at or after the requested duration with a two-second grace hard stop, and set `truncated` when the publisher stops, the job times out, or the size cap is reached. Audio is copied for AAC/MP3/Opus and omitted otherwise with an `audio_omitted` reason.
 - Artifacts use generated `cap_` IDs under `capture.output_dir`, are evicted oldest-first at `max_artifacts`, and are reaped after `retention`. Metadata is in memory and storage is local-only in this release. Capture and artifact reads require `streams:read`; status requires `server:read` and JSON responses use `Cache-Control: no-store`.
 
+### HLS WebVTT Subtitles (Optional)
+
+- `http_stream.subtitles` advertises a `TYPE=SUBTITLES` rendition in `GET /{app}/{key}/master.m3u8` and serves `/subtitles.m3u8` plus `/subtitles/{seq}.vtt`. The existing media playlist remains at `/{app}/{key}.m3u8`.
+- Cues are appended through `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`), cleared with `DELETE`, and inspected with `GET` (`streams:read`). Times use the stream's media DTS milliseconds, matching analyze `dts_ms`; cues are clipped to each media segment and rebased to segment start.
+- The subtitle playlist mirrors the active HLS or LL-HLS full-segment window with matching sequence numbers; LL-HLS partial segments are not subtitled.
+- Bounds: `max_cues` per stream, `max_text_bytes` per cue, `max_cues_per_request`, a ten-minute cue span, and 1024 tracks. Cues reset on a new publisher generation and are removed on stream destroy.
+
 ### Alarms And Moderation (Optional)
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.
