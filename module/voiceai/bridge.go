@@ -155,11 +155,15 @@ func (b *bridge) run() {
 		b.vad = newVADState(b.cfg.VAD)
 	}
 	if b.cfg.Recording.Enabled {
-		recorder, err := newCallRecorder(b.cfg.Recording.Dir, b.cfg.Recording.MaxDuration, b.cfg.Recording.Retention)
-		if err != nil {
-			b.module.setLastError("voiceai recording: " + err.Error())
+		if b.module.recordingAllowed(b.key) {
+			recorder, err := newCallRecorder(b.cfg.Recording.Dir, b.cfg.Recording.MaxDuration, b.cfg.Recording.Retention)
+			if err != nil {
+				b.module.setLastError("voiceai recording: " + err.Error())
+			} else {
+				b.recorder = recorder
+			}
 		} else {
-			b.recorder = recorder
+			b.module.consentSkips.Add(1)
 		}
 	}
 	defer b.finishRecording()

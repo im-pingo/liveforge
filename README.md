@@ -91,6 +91,10 @@ The optional `voiceai` module bridges SIP calls to an external duplex voice back
 
 The optional `quota` module applies ordered per-tenant limits to stream keys: concurrent publishers and subscribers are rejected at the protocol layer, manual analysis sessions and outbound voice calls return HTTP 429, and capture artifacts are bounded by recorded bytes over a rolling window. Automatic analysis sessions are skipped and counted instead of failing a request. Cost metrics report analysis media bytes, capture artifact bytes, and connected voice call seconds per tenant at `GET /api/v1/quota/status` (`server:read`); window buckets are fixed-size and reset on restart, so no persistent counter is required. Quota checks never block the media path: they are constant-time admissions, while the existing analyze, capture, and voice queues keep absorbing short bursts. See [tenant quotas](docs/recipes/tenant-quotas.md).
 
+### Privacy Controls
+
+The optional `privacy` module adds PII redaction and per-stream AI consent. Redaction applies configured RE2 patterns to bounded text before storage: transcript segments and moderation hit text are rewritten with typed markers such as `[redacted:email]`, using built-in `email`, `credit_card`, `ipv4`, and `phone` patterns plus operator-supplied expressions. Consent is recorded per stream with purpose-level grants for `analyze`, `transcript`, and `recording`; without a grant, automatic analysis sessions are skipped and counted, manual analysis starts and transcript ingest return HTTP 403, analysis transcript segments are dropped, and call recording is skipped, while streams without a record follow `privacy.consent.default`. Management uses `GET /api/v1/privacy/status` and `GET|PUT|DELETE /api/v1/privacy/consent/{stream_key}` (`server:read`/`streams:read` for reads, audited `privacy:manage` for mutations). Redaction runs before data is stored; it is pattern-based best effort, not entity recognition. See [privacy controls](docs/recipes/privacy-controls.md).
+
 ### GB28181 Video Surveillance
 
 Full GB/T 28181 national standard support for connecting IP cameras and NVRs:

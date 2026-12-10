@@ -30,6 +30,8 @@ func analyzeHTTPStatus(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.Is(err, core.ErrQuotaExceeded):
 		return http.StatusTooManyRequests
+	case errors.Is(err, core.ErrConsentDenied):
+		return http.StatusForbidden
 	case errors.Is(err, errStreamNotFound), errors.Is(err, errSessionNotFound):
 		return http.StatusNotFound
 	case errors.Is(err, errStreamNotPublishing), errors.Is(err, errSessionExists), errors.Is(err, errNoPublisher):
@@ -95,6 +97,9 @@ func (m *Module) StartAnalyzeSession(_ context.Context, req core.AnalyzeSessionR
 	}
 	if publisherID == "" {
 		return core.AnalyzeSession{}, errNoPublisher
+	}
+	if !m.consentAllowed(streamKey, core.ConsentAnalyze) {
+		return core.AnalyzeSession{}, core.ErrConsentDenied
 	}
 	sess, err := m.startManualSession(stream, streamKey, publisherID, snapshot.Generation, startCfg)
 	if err != nil {

@@ -32,6 +32,7 @@ type Config struct {
 	AlarmEnrich AlarmEnrichConfig `yaml:"alarm_enrich"`
 	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
 	Quota       QuotaConfig       `yaml:"quota"`
+	Privacy     PrivacyConfig     `yaml:"privacy"`
 	DVR         DVRConfig         `yaml:"dvr"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`

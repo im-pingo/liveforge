@@ -457,6 +457,16 @@ quota:
     #   max_analyze_sessions: 2
     #   max_voice_calls: 4
     #   max_capture_bytes: 1073741824
+privacy:
+    enabled: false
+    redaction:
+        enabled: true
+        patterns: [email, credit_card, phone]
+        custom: []
+        # - name: ssn
+        #   pattern: '\b\d{3}-\d{2}-\d{4}\b'
+    consent:
+        default: allow
 dvr:
     enabled: false
     listen: ":8070"

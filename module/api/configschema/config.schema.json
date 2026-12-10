@@ -104,9 +104,85 @@
     },
     "quota": {
       "$ref": "#/$defs/quota"
+    },
+    "privacy": {
+      "$ref": "#/$defs/privacy"
     }
   },
   "$defs": {
+    "privacy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "PII redaction and per-stream AI consent. Redaction applies to bounded text before it is stored or returned; consent gates analysis, transcript storage, and call recording.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the privacy module. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "redaction": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Text redaction patterns applied to transcripts and moderation hits.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Apply redaction. Defaults to true when the module is enabled.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "patterns": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "description": "Built-in patterns in application order. Applied after custom patterns.",
+              "x-liveforge-reload": "hot_reload",
+              "items": {
+                "type": "string",
+                "enum": ["email", "credit_card", "ipv4", "phone"]
+              }
+            },
+            "custom": {
+              "type": "array",
+              "maxItems": 16,
+              "description": "Custom RE2 patterns applied before the built-ins. The name appears in [redacted:name] markers.",
+              "x-liveforge-reload": "hot_reload",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "pattern"],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                    "description": "Lowercase identifier used in the replacement marker."
+                  },
+                  "pattern": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512,
+                    "description": "RE2 regular expression."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "consent": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Per-stream AI consent fallback. Explicit records are managed through /api/v1/privacy/consent.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "default": {
+              "type": "string",
+              "enum": ["allow", "deny"],
+              "description": "Decision for streams without an explicit record. Defaults to allow."
+            }
+          }
+        }
+      }
+    },
     "duration": {
       "type": "string",
       "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
