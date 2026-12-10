@@ -2,7 +2,6 @@ package moderation
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -309,7 +308,7 @@ func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (m *Module) handleEvents(w http.ResponseWriter, r *http.Request) {
-	hits, ok := m.listHits(w, r, "")
+	hits, ok := m.listHits(w, r, "all")
 	if !ok {
 		return
 	}
@@ -329,17 +328,11 @@ func (m *Module) handleReviews(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(hits)
 }
 
-func (m *Module) listHits(w http.ResponseWriter, r *http.Request, defaultStatus string) ([]Hit, bool) {
+func (m *Module) listHits(w http.ResponseWriter, r *http.Request, defaultStatus string) ([]core.ModerationHit, bool) {
 	query := r.URL.Query()
 	status := strings.ToLower(strings.TrimSpace(query.Get("status")))
 	if status == "" {
 		status = defaultStatus
-	}
-	switch status {
-	case "", "all", statusOpen, statusAcknowledged, statusResolved:
-	default:
-		http.Error(w, "status must be open, acknowledged, resolved, or all", http.StatusBadRequest)
-		return nil, false
 	}
 	limit := defaultEventsLimit
 	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
@@ -350,10 +343,16 @@ func (m *Module) listHits(w http.ResponseWriter, r *http.Request, defaultStatus 
 		}
 		limit = parsed
 	}
-	if m.hits == nil {
-		return []Hit{}, true
+	hits, err := m.ModerationReviews(core.ModerationReviewFilter{
+		Status:    status,
+		StreamKey: strings.TrimSpace(query.Get("stream_key")),
+		Limit:     limit,
+	})
+	if err != nil {
+		http.Error(w, err.Error(), moderationHTTPStatus(err))
+		return nil, false
 	}
-	return m.hits.list(strings.TrimSpace(query.Get("stream_key")), status, limit), true
+	return hits, true
 }
 
 // handleReviewUpdate moves one hit through the review queue. The reviewer is
@@ -362,7 +361,7 @@ func (m *Module) listHits(w http.ResponseWriter, r *http.Request, defaultStatus 
 func (m *Module) handleReviewUpdate(w http.ResponseWriter, r *http.Request) {
 	hitID := strings.TrimSpace(r.PathValue("hit_id"))
 	if hitID == "" {
-		http.Error(w, "hit id must not be empty", http.StatusBadRequest)
+		http.Error(w, errHitIDRequired.Error(), http.StatusBadRequest)
 		return
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxReviewRequestBytes))
@@ -379,44 +378,13 @@ func (m *Module) handleReviewUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid review request body", http.StatusBadRequest)
 		return
 	}
-	status := strings.ToLower(strings.TrimSpace(request.Status))
-	switch status {
-	case statusOpen, statusAcknowledged, statusResolved:
-	default:
-		http.Error(w, "status must be open, acknowledged, or resolved", http.StatusBadRequest)
-		return
-	}
-	note := strings.TrimSpace(request.Note)
-	if len(note) > maxReviewNoteBytes {
-		http.Error(w, "note must not exceed 512 bytes", http.StatusBadRequest)
-		return
-	}
 	reviewer := "api"
 	if principal, ok := core.PrincipalFrom(r.Context()); ok && principal.Name != "" {
 		reviewer = principal.Name
 	}
-	now := time.Now().UTC()
-	hit, err := m.hits.update(hitID, func(hit *Hit) error {
-		hit.Status = status
-		if status == statusOpen {
-			hit.Reviewer = ""
-			hit.Note = ""
-			hit.ReviewedAt = nil
-			return nil
-		}
-		hit.Reviewer = reviewer
-		hit.ReviewedAt = &now
-		if note != "" {
-			hit.Note = note
-		}
-		return nil
-	})
-	if errors.Is(err, errHitNotFound) {
-		http.Error(w, "moderation hit not found", http.StatusNotFound)
-		return
-	}
+	hit, err := m.ReviewModerationHit(hitID, request.Status, request.Note, reviewer)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, err.Error(), moderationHTTPStatus(err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

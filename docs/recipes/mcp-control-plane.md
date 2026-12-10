@@ -1,6 +1,6 @@
 # MCP Control Plane
 
-LiveForge serves the Model Context Protocol (MCP) at `POST /mcp` on the management API listener. MCP-capable agents can inspect streams and, with an operator or admin credential, disconnect a publisher.
+LiveForge serves the Model Context Protocol (MCP) at `POST /mcp` on the management API listener. MCP-capable agents can inspect streams and—when the corresponding modules are enabled—analysis sessions, moderation reviews, capture artifacts, voice calls, and tenant quotas. With an operator or admin credential they can also disconnect publishers and drive the audited control actions those modules expose.
 
 MCP is a management control plane, not a media transport. Tool calls return management metadata only; they never carry audio or video.
 
@@ -30,8 +30,29 @@ The server does not issue or require `Mcp-Session-Id`. Each request is independe
 | `liveforge_get_stream` | `streams:read` | viewer, operator, admin | Return one stream's detailed state. A missing key is a tool error. |
 | `liveforge_server_info` | `server:read` | viewer, operator, admin | Return version, uptime, modules, endpoints, and capability flags. |
 | `liveforge_kick_publisher` | `streams:kick` | operator, admin | Disconnect the current publisher. The stream key remains available for a replacement. Writes an audit entry with action `streams:kick`. |
+| `liveforge_get_transcript` | `streams:read` | viewer, operator, admin | Return the rolling per-stream transcript with optional text and media-time filters. Registered only when the transcript module is enabled. |
 
-The tool list is built from the authenticated principal. A viewer never sees `liveforge_kick_publisher`.
+Optional modules add bounded read tools. Each tool is registered only when its module is loaded:
+
+| Tool | Module | Behavior |
+| --- | --- | --- |
+| `liveforge_list_analyze_sessions` | `analyze` | List active analysis sessions with stream key, mode, state, publisher generation, window counters, dropped windows, received events, and media bytes. |
+| `liveforge_list_moderation_reviews` | `moderation` | List retained moderation hits and review state newest-first. `status` is `open`, `acknowledged`, `resolved`, or `all` (default `open`); optional `stream_key` and `limit` (default 100, maximum 200). |
+| `liveforge_list_captures` | `capture` | List retained snapshot and clip artifacts newest-first with stream key, state, content type, size, duration, and content path. Optional `limit`. |
+| `liveforge_list_voice_calls` | `voiceai` | List active voice AI bridges with stream key, call ID, direction, publisher, connection state, start time, reconnect count, and frames sent. |
+| `liveforge_quota_status` | `quota` | Return tenant quota limits, live admissions, rolling-window cost metrics, and lifetime admission/rejection counters. |
+
+Controlled actions are advertised only when the module exists and the authenticated role holds the matching permission. Every call is audited:
+
+| Tool | Required permission | Roles | Behavior |
+| --- | --- | --- | --- |
+| `liveforge_start_analysis_session` | `analyze:write` | operator, admin | Start a manual analysis session for a publishing stream. Fails when the stream is missing, not publishing, already analyzed, or the tenant quota is exhausted. |
+| `liveforge_stop_analysis_session` | `analyze:write` | operator, admin | Stop one analysis session by session ID. |
+| `liveforge_review_moderation_hit` | `moderation:review` | operator, admin | Move a hit through the review queue. The authenticated principal is recorded as the reviewer; reopening clears review fields, and resolving without a note keeps an earlier note. |
+| `liveforge_dial_voice_call` | `voiceai:call` | operator, admin | Start an outbound SIP call and attach a voice bridge. Omit `stream_key` to generate one from the outbound prefix. |
+| `liveforge_hangup_voice_call` | `voiceai:call` | operator, admin | Hang up an active voice call by call ID. |
+
+The tool list is built from the authenticated principal. A viewer never sees mutating tools, and a disabled module contributes no tools at all.
 
 ## Raw HTTP Example
 
@@ -67,7 +88,8 @@ Point the client at `http://HOST:8090/mcp` with an `Authorization: Bearer <token
 
 - `/mcp` uses the same authentication as `/api/v1/*`. Unauthenticated requests return `401` and are audited.
 - Tool authorization uses the existing viewer/operator/admin roles and permissions.
-- `liveforge_kick_publisher` records `streams:kick` in the bounded audit store with the principal, role, resource, and result.
+- Mutating tools record their permission (`streams:kick`, `analyze:write`, `moderation:review`, or `voiceai:call`) in the bounded audit store with the principal, role, resource, result, and remote address.
+- The submitter identity for `liveforge_review_moderation_hit` is the authenticated token name, matching `POST /api/v1/moderation/reviews/{hit_id}`.
 - The endpoint obeys the API listener's rate limiting and TLS settings.
 
 ## Verification
@@ -79,5 +101,6 @@ CGO_ENABLED=0 go test ./module/api -run 'TestMCP' -count=1
 ## Limitations
 
 - Stateless Streamable HTTP only. Server-initiated notifications and GET streams are not used.
-- Tools return management metadata. There is no frame, snapshot, recording, or media-analysis tool yet.
+- Tools return management metadata. Media bytes never travel over MCP; use the capture content endpoint or the media protocols for pixels and audio.
+- Optional module tools appear and disappear with module registration; there is no runtime tool registry beyond the loaded modules.
 - MCP tool calls do not replace the REST API, Console, or OpenAPI contract.

@@ -1,66 +1,27 @@
 package quota
 
+import "github.com/im-pingo/liveforge/core"
+
 // Status is the bounded operator view of tenant quotas. Limits echo the
 // configured values; usage reflects live admissions and the rolling window.
-type Status struct {
-	Enabled bool           `json:"enabled"`
-	Window  string         `json:"window"`
-	Tenants []TenantStatus `json:"tenants"`
-	Totals  TotalsStatus   `json:"totals"`
-}
+type Status = core.QuotaSnapshot
 
 // TenantStatus is one tenant's limits, live usage, and lifetime counters.
-type TenantStatus struct {
-	Name          string        `json:"name"`
-	StreamPattern string        `json:"stream_pattern"`
-	Limits        LimitsStatus  `json:"limits"`
-	Usage         UsageStatus   `json:"usage"`
-	Counters      CounterStatus `json:"counters"`
-}
+type TenantStatus = core.QuotaTenantStatus
 
 // LimitsStatus mirrors the configured tenant limits.
-type LimitsStatus struct {
-	MaxPublishers      int   `json:"max_publishers"`
-	MaxSubscribers     int   `json:"max_subscribers"`
-	MaxAnalyzeSessions int   `json:"max_analyze_sessions"`
-	MaxVoiceCalls      int   `json:"max_voice_calls"`
-	MaxCaptureBytes    int64 `json:"max_capture_bytes"`
-}
+type LimitsStatus = core.QuotaLimits
 
 // UsageStatus is the live admission count plus cost metrics over the rolling
 // window. Analyzer bytes, capture bytes, and voice seconds reset as buckets
 // expire; the other counts are instantaneous.
-type UsageStatus struct {
-	Publishers      int   `json:"publishers"`
-	Subscribers     int   `json:"subscribers"`
-	AnalyzeSessions int   `json:"analyze_sessions"`
-	VoiceCalls      int   `json:"voice_calls"`
-	CaptureBytes    int64 `json:"capture_bytes"`
-	AnalyzeBytes    int64 `json:"analyze_bytes"`
-	VoiceSeconds    int64 `json:"voice_seconds"`
-}
+type UsageStatus = core.QuotaUsage
 
 // CounterStatus reports lifetime admissions and rejections for a tenant.
-type CounterStatus struct {
-	AdmittedPublishers  uint64 `json:"admitted_publishers"`
-	AdmittedSubscribers uint64 `json:"admitted_subscribers"`
-	RejectedPublishers  uint64 `json:"rejected_publishers"`
-	RejectedSubscribers uint64 `json:"rejected_subscribers"`
-	RejectedAnalyze     uint64 `json:"rejected_analyze"`
-	RejectedVoice       uint64 `json:"rejected_voice"`
-	RejectedCapture     uint64 `json:"rejected_capture"`
-}
+type CounterStatus = core.QuotaCounters
 
 // TotalsStatus sums lifetime counters across tenants.
-type TotalsStatus struct {
-	AdmittedPublishers  uint64 `json:"admitted_publishers"`
-	AdmittedSubscribers uint64 `json:"admitted_subscribers"`
-	RejectedPublishers  uint64 `json:"rejected_publishers"`
-	RejectedSubscribers uint64 `json:"rejected_subscribers"`
-	RejectedAnalyze     uint64 `json:"rejected_analyze"`
-	RejectedVoice       uint64 `json:"rejected_voice"`
-	RejectedCapture     uint64 `json:"rejected_capture"`
-}
+type TotalsStatus = core.QuotaTotals
 
 func (m *Module) status() Status {
 	cfg := m.cfg.Load()
@@ -118,4 +79,9 @@ func (m *Module) status() Status {
 		st.Totals.RejectedCapture += counters.RejectedCapture
 	}
 	return st
+}
+
+// QuotaStatus implements core.QuotaStatusReader for the management plane.
+func (m *Module) QuotaStatus() core.QuotaSnapshot {
+	return m.status()
 }
