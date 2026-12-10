@@ -51,6 +51,11 @@ func (m *Module) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	key := streamKeyFromRequest(r)
+	if err := m.allowCapture(key); err != nil {
+		writeJSON(w, captureHTTPStatus(err), map[string]string{"error": err.Error()})
+		return
+	}
 
 	wait := 2 * time.Second
 	if cfg.SnapshotTimeout < wait {
@@ -67,7 +72,6 @@ func (m *Module) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := streamKeyFromRequest(r)
 	artifact, err := m.store.create(KindSnapshot, key)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -102,6 +106,10 @@ func (m *Module) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 	}
 
 	key := streamKeyFromRequest(r)
+	if quotaErr := m.allowCapture(key); quotaErr != nil {
+		writeJSON(w, captureHTTPStatus(quotaErr), map[string]string{"error": quotaErr.Error()})
+		return
+	}
 	artifact, err := m.store.create(KindClip, key)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -263,7 +271,7 @@ func captureHTTPStatus(err error) int {
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, errSnapshotTimeout):
 		return http.StatusGatewayTimeout
-	case errors.Is(err, errCapacity):
+	case errors.Is(err, errCapacity), errors.Is(err, core.ErrQuotaExceeded):
 		return http.StatusTooManyRequests
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, os.ErrNotExist):
 		return http.StatusServiceUnavailable

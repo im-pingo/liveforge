@@ -31,6 +31,7 @@ type Config struct {
 	Transcript  TranscriptConfig  `yaml:"transcript"`
 	AlarmEnrich AlarmEnrichConfig `yaml:"alarm_enrich"`
 	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
+	Quota       QuotaConfig       `yaml:"quota"`
 	DVR         DVRConfig         `yaml:"dvr"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
@@ -685,6 +686,30 @@ type AlarmEnrichConfig struct {
 	Workers         int           `yaml:"workers"`
 	QueueSize       int           `yaml:"queue_size"`
 	MaxRecentEvents int           `yaml:"max_recent_events"`
+}
+
+// QuotaConfig applies per-tenant limits to media and AI work. Tenants match
+// stream keys by glob; the first matching tenant wins and streams without a
+// match are unmanaged. Zero limits are unlimited. Cost metrics cover a rolling
+// window rather than calendar periods, so no persistent state is required.
+type QuotaConfig struct {
+	Enabled bool                `yaml:"enabled"`
+	Window  time.Duration       `yaml:"window"`
+	Tenants []QuotaTenantConfig `yaml:"tenants"`
+}
+
+// QuotaTenantConfig is one tenant's stream glob and limits. Concurrent limits
+// reject new publishers, subscribers, analysis sessions, and voice calls;
+// MaxCaptureBytes limits the capture artifact bytes produced over the rolling
+// window.
+type QuotaTenantConfig struct {
+	Name               string `yaml:"name"`
+	StreamPattern      string `yaml:"stream_pattern"`
+	MaxPublishers      int    `yaml:"max_publishers"`
+	MaxSubscribers     int    `yaml:"max_subscribers"`
+	MaxAnalyzeSessions int    `yaml:"max_analyze_sessions"`
+	MaxVoiceCalls      int    `yaml:"max_voice_calls"`
+	MaxCaptureBytes    int64  `yaml:"max_capture_bytes"`
 }
 
 // VoiceAIConfig controls the optional duplex voice bridge for inbound SIP

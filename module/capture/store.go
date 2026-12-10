@@ -60,6 +60,9 @@ type Store struct {
 	maxArtifacts int
 	retention    time.Duration
 	objects      objectstore.Store
+	// onReady observes successful publications for cost accounting. It runs
+	// after the store lock is released.
+	onReady func(Artifact)
 
 	mu    sync.Mutex
 	items map[string]*Artifact
@@ -231,13 +234,14 @@ func (s *Store) commitFile(ctx context.Context, id string, size int64, duration 
 	return nil
 }
 
-// complete records a successful artifact publication.
+// complete records a successful artifact publication and notifies the ready
+// observer without holding the store lock.
 func (s *Store) complete(id string, size int64, duration time.Duration, contentType string, truncated bool) {
 	now := time.Now().UTC()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	artifact, ok := s.items[id]
 	if !ok {
+		s.mu.Unlock()
 		return
 	}
 	artifact.State = StateReady
@@ -248,6 +252,11 @@ func (s *Store) complete(id string, size int64, duration time.Duration, contentT
 		artifact.DurationMS = duration.Milliseconds()
 	}
 	artifact.CompletedAt = &now
+	snapshot := *artifact
+	s.mu.Unlock()
+	if s.onReady != nil {
+		s.onReady(snapshot)
+	}
 }
 
 // fail records a failed capture and removes any partial file.

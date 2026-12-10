@@ -491,16 +491,17 @@
   "api": {
     "openapi": "docs/api/openapi.yaml",
     "base_path": "/api/v1",
-    "analyze_status": "GET /api/v1/analyze/status returns enabled, mode, credential-redacted endpoint, stream pattern, active sessions, stream sessions, jobs sent/failed/dropped, cluster skips, events emitted, reader overwrites, stream windows sent/dropped, stream reconnects, stream events, and a bounded last error; server:read; Cache-Control: no-store",
+    "analyze_status": "GET /api/v1/analyze/status returns enabled, mode, credential-redacted endpoint, stream pattern, active sessions, stream sessions, jobs sent/failed/dropped, cluster skips, quota rejects, events emitted, reader overwrites, stream windows sent/dropped, stream reconnects, stream events, and a bounded last error; server:read; Cache-Control: no-store",
     "analyze_sessions": "POST /api/v1/analyze/sessions starts a bounded session for a publishing stream (stream_key required, interval_ms 100-600000, optional video/audio overrides), GET lists active sessions, and DELETE /api/v1/analyze/sessions/{session_id} stops one; analyze:write (operator/admin, audited) for mutations and server:read for listing; one session per stream, duplicate starts return 409; each session view reports id, mode, manual, state, publisher identity, counters, and a bounded last error; JSON responses use Cache-Control: no-store",
-    "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON; capture.storage selects a local or S3 artifact backend",
+    "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters (including quota rejects) and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON; capture.storage selects a local or S3 artifact backend",
     "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues, DELETE clears them, and GET lists retained cues; subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds. GET /{app}/{key}/master.m3u8 advertises the rendition through EXT-X-MEDIA when http_stream.subtitles.enabled is true; http_stream.subtitles.burn_in serves a burned variant at /{app}/{key}/burned.m3u8 rendered on demand by an external ffmpeg; JSON responses use Cache-Control: no-store",
     "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg, and events expire after five minutes; JSON responses use Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
     "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits with review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits",
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
-    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, and a bounded last error; server:read; Cache-Control: no-store",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, and a bounded last error; server:read; Cache-Control: no-store",
+    "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, and per-tenant limits, live usage (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), and lifetime counters (admitted_*, rejected_*), plus totals; server:read; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
       "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
@@ -708,6 +709,16 @@
       "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
       "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
       "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs"
+    },
+    "tenant_quotas": {
+      "status": "GET /api/v1/quota/status (server:read, Cache-Control: no-store)",
+      "config": "quota",
+      "matching": "ordered tenant list matched against the complete stream key with Go glob syntax; the first match wins, a bare * matches every stream, and unmatched streams are unmanaged",
+      "limits": "max_publishers and max_subscribers reject publish/subscribe at the protocol layer in synchronous hooks at priority 15 (after authentication); max_analyze_sessions returns HTTP 429 for manual starts and skips automatic sessions; max_voice_calls returns HTTP 429 from POST /api/v1/voiceai/calls and hangs up the dialed call; max_capture_bytes limits completed capture artifact bytes over the rolling window and returns HTTP 429 from capture requests",
+      "metrics": "per-tenant rolling analyze_bytes, capture_bytes, and voice_seconds in 60 fixed buckets plus live publisher/subscriber/session/call counts and lifetime admitted/rejected counters; analyze bytes record at session end and voice seconds at bridge teardown",
+      "reload": "quota.enabled and quota.window require a restart; quota.tenants is hot and preserves state for tenants that keep their name",
+      "backpressure": "admission-time rejection only; no queue or shared counter, and the media path never waits",
+      "docs": "docs/recipes/tenant-quotas.md"
     },
     "playback_startup_continuity": {
       "gop_overflow": "Startup snapshots repair incomplete cached GOP spans from the earliest still-retained keyframe through the captured live cursor; temporary replay holds at most one ring of frame references and does not enlarge persistent GOP caches",
@@ -1006,6 +1017,7 @@
     "docs/recipes/burned-subtitles.md",
     "docs/recipes/timed-metadata.md",
     "docs/recipes/webrtc-datachannel-metadata.md",
-    "docs/recipes/analyze-streaming.md"
+    "docs/recipes/analyze-streaming.md",
+    "docs/recipes/tenant-quotas.md"
   ]
 }

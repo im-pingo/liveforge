@@ -506,6 +506,7 @@ paths:
                   jobs_sent: {type: integer}
                   jobs_failed: {type: integer}
                   jobs_dropped: {type: integer}
+                  quota_rejects: {type: integer}
                   events_emitted: {type: integer}
                   reader_overwrites: {type: integer}
                   stream_windows_sent: {type: integer}
@@ -690,7 +691,32 @@ paths:
                   transcribe_failures: {type: integer}
                   archive_failures: {type: integer}
                   dropped: {type: integer}
+                  quota_rejects: {type: integer}
                   last_error: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/quota/status:
+    get:
+      tags: [quota]
+      operationId: getQuotaStatus
+      summary: Read tenant quota limits, live usage, and cost metrics
+      description: Returns one entry per configured tenant with limits, live admissions, rolling cost metrics, and lifetime counters. Quotas are disabled unless `quota.enabled` is true; limits of zero are unlimited.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Tenant quota status.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: {type: boolean}
+                  window: {type: string}
+                  tenants:
+                    type: array
+                    items: {$ref: '#/components/schemas/QuotaTenantStatus'}
+                  totals: {$ref: '#/components/schemas/QuotaTotals'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -2004,6 +2030,52 @@ components:
         started_at: {type: string, format: date-time}
         reconnects: {type: integer}
         frames_sent: {type: integer}
+    QuotaTenantStatus:
+      type: object
+      description: One tenant's limits, live usage, and counters.
+      properties:
+        name: {type: string}
+        stream_pattern: {type: string}
+        limits:
+          type: object
+          properties:
+            max_publishers: {type: integer}
+            max_subscribers: {type: integer}
+            max_analyze_sessions: {type: integer}
+            max_voice_calls: {type: integer}
+            max_capture_bytes: {type: integer, format: int64}
+        usage:
+          type: object
+          description: Live admissions plus rolling-window cost metrics.
+          properties:
+            publishers: {type: integer}
+            subscribers: {type: integer}
+            analyze_sessions: {type: integer}
+            voice_calls: {type: integer}
+            capture_bytes: {type: integer, format: int64}
+            analyze_bytes: {type: integer, format: int64}
+            voice_seconds: {type: integer, format: int64}
+        counters:
+          type: object
+          properties:
+            admitted_publishers: {type: integer}
+            admitted_subscribers: {type: integer}
+            rejected_publishers: {type: integer}
+            rejected_subscribers: {type: integer}
+            rejected_analyze: {type: integer}
+            rejected_voice: {type: integer}
+            rejected_capture: {type: integer}
+    QuotaTotals:
+      type: object
+      description: Lifetime counters summed across tenants.
+      properties:
+        admitted_publishers: {type: integer}
+        admitted_subscribers: {type: integer}
+        rejected_publishers: {type: integer}
+        rejected_subscribers: {type: integer}
+        rejected_analyze: {type: integer}
+        rejected_voice: {type: integer}
+        rejected_capture: {type: integer}
     ModerationHit:
       type: object
       properties:
@@ -2050,6 +2122,7 @@ components:
         clips: {type: integer, format: int64}
         failed: {type: integer, format: int64}
         rejected: {type: integer, format: int64}
+        quota_rejects: {type: integer, format: int64}
         last_error: {type: string, description: Bounded failure diagnostic.}
     SubtitleCue:
       type: object

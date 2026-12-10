@@ -25,6 +25,7 @@ import (
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
 	moderationmod "github.com/im-pingo/liveforge/module/moderation"
 	"github.com/im-pingo/liveforge/module/notify"
+	"github.com/im-pingo/liveforge/module/quota"
 	"github.com/im-pingo/liveforge/module/record"
 	"github.com/im-pingo/liveforge/module/rtmp"
 	"github.com/im-pingo/liveforge/module/rtsp"
@@ -173,6 +174,10 @@ func main() {
 
 	// Analyze, moderation, and cluster must be registered before API so their
 	// HTTP handlers are available when the API module snapshots routes.
+	if cfg.Quota.Enabled {
+		s.RegisterModule(quota.NewModule())
+	}
+
 	if cfg.Analyze.Enabled {
 		s.RegisterModule(analyzemod.NewModule())
 	}

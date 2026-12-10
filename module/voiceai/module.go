@@ -74,6 +74,7 @@ type Module struct {
 	transcribeFailed atomic.Uint64
 	archiveFailed    atomic.Uint64
 	dropped          atomic.Uint64
+	quotaRejects     atomic.Uint64
 	lastError        atomic.Value
 }
 
@@ -101,6 +102,7 @@ type Status struct {
 	TranscribeFailures   uint64 `json:"transcribe_failures"`
 	ArchiveFailures      uint64 `json:"archive_failures"`
 	Dropped              uint64 `json:"dropped"`
+	QuotaRejects         uint64 `json:"quota_rejects"`
 	LastError            string `json:"last_error,omitempty"`
 }
 
@@ -436,8 +438,18 @@ func (m *Module) dialOutbound(ctx context.Context, target, streamKey string) (st
 	if err != nil {
 		return "", "", err
 	}
+	if quota := m.quotaService(); quota != nil {
+		if err := quota.AcquireVoiceCall(streamKey, callID); err != nil {
+			m.quotaRejects.Add(1)
+			_ = dialer.Hangup(callID)
+			return "", "", err
+		}
+	}
 	if bridgeErr := m.ensureBridge(streamKey, "sip-"+callID, "outbound", callID); bridgeErr != nil {
 		m.setLastError("voiceai outbound bridge: " + bridgeErr.Error())
+		if quota := m.quotaService(); quota != nil {
+			quota.ReleaseVoiceCall(callID)
+		}
 	}
 	return callID, streamKey, nil
 }
@@ -463,6 +475,10 @@ func (m *Module) hangupCall(callID string) error {
 	}
 	for _, b := range matched {
 		b.wait()
+	}
+	if quota := m.quotaService(); quota != nil {
+		// Bridges release on teardown; this covers calls that never got one.
+		quota.ReleaseVoiceCall(callID)
 	}
 	return hanger.Hangup(callID)
 }
@@ -517,6 +533,7 @@ func (m *Module) status() Status {
 	st.TranscribeFailures = m.transcribeFailed.Load()
 	st.ArchiveFailures = m.archiveFailed.Load()
 	st.Dropped = m.dropped.Load()
+	st.QuotaRejects = m.quotaRejects.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}
@@ -579,6 +596,8 @@ func (m *Module) writeDialError(w http.ResponseWriter, err error) {
 		writeVoiceError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, errVoiceAIDisabled), errors.Is(err, errVoiceAIOutboundDisabled):
 		writeVoiceError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, core.ErrQuotaExceeded):
+		writeVoiceError(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, errVoiceAIGatewayUnavailable), errors.Is(err, context.Canceled):
 		writeVoiceError(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
@@ -608,6 +627,33 @@ func boundedError(err error) string {
 		message = message[:512]
 	}
 	return message
+}
+
+// quotaService resolves the optional tenant quota module.
+func (m *Module) quotaService() core.QuotaService {
+	if m == nil || m.server == nil {
+		return nil
+	}
+	service, _ := m.server.ModuleByName("quota").(core.QuotaService)
+	return service
+}
+
+// finishBridgeQuota returns the call slot and accounts connected call time. It
+// is safe to call from teardown paths that race with an explicit hangup.
+func (m *Module) finishBridgeQuota(b *bridge) {
+	if m == nil || b == nil || b.callID == "" {
+		return
+	}
+	quota := m.quotaService()
+	if quota == nil {
+		return
+	}
+	quota.ReleaseVoiceCall(b.callID)
+	if !b.startedAt.IsZero() {
+		if seconds := int64(time.Since(b.startedAt).Seconds()); seconds > 0 {
+			quota.RecordVoiceSeconds(b.key, seconds)
+		}
+	}
 }
 
 func (m *Module) setLastError(message string) {
