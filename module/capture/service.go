@@ -110,6 +110,7 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 	return core.CaptureArtifact{
 		ID:          artifact.ID,
 		Kind:        string(artifact.Kind),
+		StreamKey:   artifact.StreamKey,
 		State:       string(artifact.State),
 		ContentType: artifact.ContentType,
 		SizeBytes:   artifact.SizeBytes,
@@ -117,4 +118,23 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
 		Error:       artifact.Error,
 	}
+}
+
+// CaptureArtifacts returns retained artifacts newest-first for the management
+// plane. It implements core.CaptureCatalog.
+func (m *Module) CaptureArtifacts(limit int) []core.CaptureArtifact {
+	if m.store == nil {
+		return nil
+	}
+	if limit <= 0 {
+		limit = defaultListLimit
+	} else if limit > maxListLimit {
+		limit = maxListLimit
+	}
+	stored := m.store.list(limit)
+	out := make([]core.CaptureArtifact, 0, len(stored))
+	for _, artifact := range stored {
+		out = append(out, captureArtifact(artifact))
+	}
+	return out
 }

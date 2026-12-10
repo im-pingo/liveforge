@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/im-pingo/liveforge/core"
 )
 
 const (
@@ -16,24 +18,7 @@ const (
 var errHitNotFound = errors.New("moderation hit not found")
 
 // Hit is one retained moderation match and its review state.
-type Hit struct {
-	ID          string     `json:"id"`
-	Time        time.Time  `json:"time"`
-	StreamKey   string     `json:"stream_key"`
-	PublisherID string     `json:"publisher_id,omitempty"`
-	Rule        string     `json:"rule"`
-	Label       string     `json:"label,omitempty"`
-	EventType   string     `json:"event_type,omitempty"`
-	Confidence  float64    `json:"confidence,omitempty"`
-	Text        string     `json:"text,omitempty"`
-	Action      string     `json:"action"`
-	Kicked      bool       `json:"kicked"`
-	Policy      string     `json:"policy,omitempty"`
-	Status      string     `json:"status"`
-	Reviewer    string     `json:"reviewer,omitempty"`
-	Note        string     `json:"note,omitempty"`
-	ReviewedAt  *time.Time `json:"reviewed_at,omitempty"`
-}
+type Hit = core.ModerationHit
 
 // hitStore retains recent moderation matches in a bounded ring.
 type hitStore struct {

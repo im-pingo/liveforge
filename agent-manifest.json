@@ -523,9 +523,69 @@
           "name": "liveforge_kick_publisher",
           "permission": "streams:kick",
           "audited": true
+        },
+        {
+          "name": "liveforge_get_transcript",
+          "permission": "streams:read",
+          "module": "transcript"
+        },
+        {
+          "name": "liveforge_list_analyze_sessions",
+          "permission": "server:read",
+          "module": "analyze"
+        },
+        {
+          "name": "liveforge_list_moderation_reviews",
+          "permission": "server:read",
+          "module": "moderation"
+        },
+        {
+          "name": "liveforge_list_captures",
+          "permission": "server:read",
+          "module": "capture"
+        },
+        {
+          "name": "liveforge_list_voice_calls",
+          "permission": "server:read",
+          "module": "voiceai"
+        },
+        {
+          "name": "liveforge_quota_status",
+          "permission": "server:read",
+          "module": "quota"
+        },
+        {
+          "name": "liveforge_start_analysis_session",
+          "permission": "analyze:write",
+          "module": "analyze",
+          "audited": true
+        },
+        {
+          "name": "liveforge_stop_analysis_session",
+          "permission": "analyze:write",
+          "module": "analyze",
+          "audited": true
+        },
+        {
+          "name": "liveforge_review_moderation_hit",
+          "permission": "moderation:review",
+          "module": "moderation",
+          "audited": true
+        },
+        {
+          "name": "liveforge_dial_voice_call",
+          "permission": "voiceai:call",
+          "module": "voiceai",
+          "audited": true
+        },
+        {
+          "name": "liveforge_hangup_voice_call",
+          "permission": "voiceai:call",
+          "module": "voiceai",
+          "audited": true
         }
       ],
-      "tool_list_filtering": "the tool set is built from the authenticated principal; viewers never see liveforge_kick_publisher",
+      "tool_list_filtering": "the tool set is built from the authenticated principal; optional module tools appear only when the module is loaded, and viewers never see mutating tools",
       "media_transport": false,
       "docs": "docs/recipes/mcp-control-plane.md"
     },

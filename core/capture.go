@@ -10,6 +10,7 @@ import (
 type CaptureArtifact struct {
 	ID          string `json:"id"`
 	Kind        string `json:"kind"`
+	StreamKey   string `json:"stream_key"`
 	State       string `json:"state"`
 	ContentType string `json:"content_type,omitempty"`
 	SizeBytes   int64  `json:"size_bytes,omitempty"`
@@ -23,4 +24,10 @@ type CaptureArtifact struct {
 type CaptureService interface {
 	Snapshot(ctx context.Context, streamKey string) (CaptureArtifact, error)
 	Clip(ctx context.Context, streamKey string, duration time.Duration) (CaptureArtifact, error)
+}
+
+// CaptureCatalog exposes retained capture artifacts to the management plane
+// without importing the capture module.
+type CaptureCatalog interface {
+	CaptureArtifacts(limit int) []CaptureArtifact
 }

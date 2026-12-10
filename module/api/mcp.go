@@ -23,7 +23,9 @@ const mcpInstructions = `LiveForge is a single-binary multi-protocol live stream
 
 These tools expose the management control plane. Read tools are available to every authenticated role. Stream publisher control requires the operator or admin role and is audited.
 
-Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. When transcript storage is enabled, liveforge_get_transcript returns the rolling per-stream transcript with optional text and time filters. Tool calls never carry media; they return management metadata only.`
+Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. When transcript storage is enabled, liveforge_get_transcript returns the rolling per-stream transcript with optional text and time filters.
+
+Optional modules add bounded views: liveforge_list_analyze_sessions, liveforge_list_moderation_reviews, liveforge_list_captures, liveforge_list_voice_calls, and liveforge_quota_status. Mutating tools require the matching write permission and are audited: liveforge_start_analysis_session and liveforge_stop_analysis_session (analyze:write), liveforge_review_moderation_hit (moderation:review), liveforge_dial_voice_call and liveforge_hangup_voice_call (voiceai:call). Tool calls never carry media; they return management metadata only.`
 
 // isMCPPath reports whether path belongs to the MCP control-plane endpoint.
 func isMCPPath(path string) bool {
@@ -57,9 +59,11 @@ func buildMCPServer(s *core.Server, p principal, remoteAddr string, audit *Audit
 	addMCPGetStreamTool(srv, s)
 	addMCPServerInfoTool(srv, s)
 	addMCPGetTranscriptTool(srv, s)
+	addMCPReadViews(srv, s)
 	if roleAllows(p.Role, mcpPermissionStreamsKick) {
 		addMCPKickPublisherTool(srv, s, p, remoteAddr, audit)
 	}
+	addMCPActionTools(srv, s, p, remoteAddr, audit)
 	return srv
 }
 

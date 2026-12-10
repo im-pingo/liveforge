@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -429,62 +428,17 @@ func (m *Module) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid analysis session request"})
 		return
 	}
-	streamKey := strings.TrimSpace(request.StreamKey)
-	if streamKey == "" || len(streamKey) > 256 {
-		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "stream_key must be 1-256 bytes"})
-		return
-	}
-	stream, ok := m.server.StreamHub().Find(streamKey)
-	if !ok {
-		writeAnalyzeJSON(w, http.StatusNotFound, map[string]string{"error": "stream not found"})
-		return
-	}
-	if stream.State() != core.StreamStatePublishing {
-		writeAnalyzeJSON(w, http.StatusConflict, map[string]string{"error": "stream is not publishing"})
-		return
-	}
-	startCfg := *cfg
-	if request.IntervalMS != 0 {
-		if request.IntervalMS < 100 || request.IntervalMS > 600000 {
-			writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "interval_ms must be between 100 and 600000"})
-			return
-		}
-		startCfg.Interval = time.Duration(request.IntervalMS) * time.Millisecond
-	}
-	if request.Video != nil {
-		startCfg.Video = *request.Video
-	}
-	if request.Audio != nil {
-		startCfg.Audio = *request.Audio
-	}
-	if !startCfg.Video && !startCfg.Audio {
-		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "video or audio must be enabled"})
-		return
-	}
-	snapshot := stream.StartupSnapshot()
-	publisherID := snapshot.PublisherID
-	if publisherID == "" {
-		if pub := stream.Publisher(); pub != nil {
-			publisherID = pub.ID()
-		}
-	}
-	if publisherID == "" {
-		writeAnalyzeJSON(w, http.StatusConflict, map[string]string{"error": "stream has no publisher"})
-		return
-	}
-	sess, err := m.startManualSession(stream, streamKey, publisherID, snapshot.Generation, startCfg)
+	sess, err := m.StartAnalyzeSession(r.Context(), core.AnalyzeSessionRequest{
+		StreamKey:  request.StreamKey,
+		IntervalMS: request.IntervalMS,
+		Video:      request.Video,
+		Audio:      request.Audio,
+	})
 	if err != nil {
-		status := http.StatusConflict
-		if errors.Is(err, errModuleClosing) {
-			status = http.StatusServiceUnavailable
-		}
-		if errors.Is(err, core.ErrQuotaExceeded) {
-			status = http.StatusTooManyRequests
-		}
-		writeAnalyzeJSON(w, status, map[string]string{"error": err.Error()})
+		writeAnalyzeJSON(w, analyzeHTTPStatus(err), map[string]string{"error": err.Error()})
 		return
 	}
-	writeAnalyzeJSON(w, http.StatusCreated, map[string]any{"session": sess.snapshotInfo()})
+	writeAnalyzeJSON(w, http.StatusCreated, map[string]any{"session": sess})
 }
 
 func (m *Module) startManualSession(stream *core.Stream, key, publisherID string, generation uint64, cfg config.AnalyzeConfig) (*session, error) {
@@ -524,38 +478,15 @@ func (m *Module) startManualSession(stream *core.Stream, key, publisherID string
 
 func (m *Module) handleStopSession(w http.ResponseWriter, r *http.Request) {
 	sessionID := strings.TrimSpace(r.PathValue("session_id"))
-	if sessionID == "" {
-		writeAnalyzeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing session id"})
-		return
-	}
-	m.mu.Lock()
-	var found *session
-	for _, sess := range m.sessions {
-		if sess.id == sessionID {
-			found = sess
-			break
-		}
-	}
-	if found != nil {
-		found.stop()
-	}
-	m.mu.Unlock()
-	if found == nil {
-		writeAnalyzeJSON(w, http.StatusNotFound, map[string]string{"error": "analysis session not found"})
+	if err := m.StopAnalyzeSession(sessionID); err != nil {
+		writeAnalyzeJSON(w, analyzeHTTPStatus(err), map[string]string{"error": err.Error()})
 		return
 	}
 	writeAnalyzeJSON(w, http.StatusOK, map[string]any{"stopped": true, "session_id": sessionID})
 }
 
 func (m *Module) handleListSessions(w http.ResponseWriter, _ *http.Request) {
-	m.mu.Lock()
-	sessions := make([]SessionInfo, 0, len(m.sessions))
-	for _, sess := range m.sessions {
-		sessions = append(sessions, sess.snapshotInfo())
-	}
-	m.mu.Unlock()
-	sort.Slice(sessions, func(i, j int) bool { return sessions[i].StreamKey < sessions[j].StreamKey })
-	writeAnalyzeJSON(w, http.StatusOK, map[string]any{"sessions": sessions})
+	writeAnalyzeJSON(w, http.StatusOK, map[string]any{"sessions": m.AnalyzeSessions()})
 }
 
 func writeAnalyzeJSON(w http.ResponseWriter, code int, value any) {

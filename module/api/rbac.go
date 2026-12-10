@@ -69,6 +69,7 @@ var rolePermissions = map[string]map[string]bool{
 		"metadata:write":    true,
 		"analyze:write":     true,
 		"transcripts:write": true,
+		"moderation:review": true,
 		"voiceai:call":      true,
 	},
 	"admin": {"*": true},

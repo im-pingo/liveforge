@@ -151,6 +151,13 @@ Release artifacts remain conditional: source builds are available from the repos
 - Reload: `enabled` and `window` require a restart; `tenants` is hot. Reload keeps counts and metrics for tenants that keep their name and drops state for removed tenants.
 - Quota rejections surface as `core.ErrQuotaExceeded`; no queue or shared counter is involved. Existing analyze, capture, and voice queues remain the burst absorbers, so quota never blocks the media path.
 
+### MCP Module Tools (Optional)
+
+- The MCP control plane now reflects loaded modules. Read tools appear only when their module is registered: `liveforge_list_analyze_sessions` (`analyze`), `liveforge_list_moderation_reviews` (`moderation`), `liveforge_list_captures` (`capture`), `liveforge_list_voice_calls` (`voiceai`), and `liveforge_quota_status` (`quota`).
+- Audited actions are advertised only when the module exists and the principal holds the permission: `liveforge_start_analysis_session` and `liveforge_stop_analysis_session` (`analyze:write`), `liveforge_review_moderation_hit` (`moderation:review`, reviewer taken from the authenticated principal), and `liveforge_dial_voice_call` and `liveforge_hangup_voice_call` (`voiceai:call`).
+- Modules expose these views through small `core` interfaces (`core.AnalyzeSessionController`, `core.ModerationQueue`, `core.CaptureCatalog`, `core.VoiceCallController`, `core.QuotaStatusReader`) so the API package never imports protocol modules. The operator role now includes `moderation:review`, matching the documented REST behavior.
+- Both `liveforge_start_analysis_session` and the REST endpoint share one controller path, so validation, quota rejection (HTTP 429), and errors are identical.
+
 ### SIP Gateway
 
 - Inbound and outbound calls, codec negotiation, RTP/RTCP port management, bounded concurrency, call status, dial/detail/hangup API, console operations, local self-test, and Prometheus metrics. Inbound INVITEs run synchronous publish authorization before RTP allocation, then emit generation-matched publish start/stop lifecycle events so Record and DVR sessions follow SIP calls and finalize on hangup.
