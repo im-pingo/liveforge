@@ -719,7 +719,7 @@ paths:
       tags: [voiceai]
       operationId: dialVoiceAICall
       summary: Place an outbound SIP call and bridge it to the voice backend
-      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
+      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. The offer lists the configured Opus, G.722, PCMA, and PCMU codecs in that order; portable builds offer G.711 only. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
       x-liveforge-permission: voiceai:call
       requestBody:
         required: true

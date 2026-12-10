@@ -2,12 +2,15 @@ package sipgateway
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/emiago/sipgo/sip"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/pkg/audiocodec"
+	"github.com/im-pingo/liveforge/pkg/avframe"
 )
 
 func TestGatewayDialInteractivePublishesRemoteAudio(t *testing.T) {
@@ -113,9 +116,37 @@ func TestGatewayDialInteractiveRejectsInUseStream(t *testing.T) {
 	}
 }
 
-func TestGatewayDialInteractiveRequiresG711(t *testing.T) {
+func TestGatewayInteractiveCodecsFollowBuild(t *testing.T) {
 	cfg := newTestGatewayConfig(t)
-	cfg.Codecs = []string{"OPUS"}
+	cfg.Codecs = []string{"PCMU", "OPUS", "PCMA", "G722"}
+	gw, err := NewGateway(cfg, &mockSIPService{localAddr: "127.0.0.1:5060", serverID: "test", domain: "test.local"}, newTestHub(), core.NewEventBus())
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	defer gw.Close()
+
+	codecs := gw.interactiveCodecs()
+	got := make([]avframe.CodecType, 0, len(codecs))
+	for _, codec := range codecs {
+		got = append(got, codec.Codec)
+	}
+	want := []avframe.CodecType{avframe.CodecG711A, avframe.CodecG711U}
+	if audiocodec.FFmpegEnabled() {
+		want = []avframe.CodecType{avframe.CodecOpus, avframe.CodecG722, avframe.CodecG711A, avframe.CodecG711U}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("interactive codecs = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("interactive codecs = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestGatewayDialInteractiveRequiresSupportedCodec(t *testing.T) {
+	cfg := newTestGatewayConfig(t)
+	cfg.Codecs = []string{"G729"}
 	svc := &mockSIPService{localAddr: "127.0.0.1:5060", serverID: "test", domain: "test.local"}
 	gw, err := NewGateway(cfg, svc, newTestHub(), core.NewEventBus())
 	if err != nil {
@@ -123,7 +154,7 @@ func TestGatewayDialInteractiveRequiresG711(t *testing.T) {
 	}
 	defer gw.Close()
 
-	if _, err := gw.DialInteractive(context.Background(), "sip:bob@example.com", "sip/no-g711"); err == nil {
-		t.Fatal("DialInteractive accepted a configuration without G.711")
+	if _, err := gw.DialInteractive(context.Background(), "sip:bob@example.com", "sip/no-codec"); !errors.Is(err, ErrCodecMismatch) {
+		t.Fatalf("DialInteractive error = %v, want ErrCodecMismatch", err)
 	}
 }

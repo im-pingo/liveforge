@@ -69,6 +69,8 @@ type bridge struct {
 
 	startedAt time.Time
 	codec     avframe.CodecType
+	decoder   callDecoder
+	encoder   callEncoder
 	vad       *vadState
 	recorder  *callRecorder
 	audio     chan []byte
@@ -133,15 +135,21 @@ func (b *bridge) run() {
 		return
 	}
 	codec := snapshot.MediaInfo.AudioCodec
-	if !supportedCallCodec(codec) {
-		b.module.setLastError("voiceai: unsupported call codec " + codec.String())
+	decoder, err := newCallDecoder(codec)
+	if err != nil {
+		b.module.setLastError(err.Error())
 		return
 	}
-	if rate := snapshot.MediaInfo.SampleRate; rate != 0 && rate != voiceSampleRate {
-		b.module.setLastError("voiceai: unsupported call sample rate")
+	defer decoder.Close()
+	encoder, err := newCallEncoder(codec)
+	if err != nil {
+		b.module.setLastError(err.Error())
 		return
 	}
+	defer encoder.Close()
 	b.codec = codec
+	b.decoder = decoder
+	b.encoder = encoder
 	if b.cfg.VAD.Enabled {
 		b.vad = newVADState(b.cfg.VAD)
 	}
@@ -176,12 +184,6 @@ func (b *bridge) run() {
 	}
 }
 
-// supportedCallCodec reports whether call audio can be converted to and from
-// the PCM16 stream the voice backend consumes.
-func supportedCallCodec(codec avframe.CodecType) bool {
-	return codec == avframe.CodecG711U || codec == avframe.CodecG711A
-}
-
 // pump reads call audio and hands PCM to the active backend session. Audio is
 // dropped when no session is consuming it; the backend receives live audio
 // only and must re-establish state after resume.
@@ -203,8 +205,8 @@ func (b *bridge) pump(reader *util.RingReader[*avframe.AVFrame], codec avframe.C
 		if frame.MediaType != avframe.MediaTypeAudio || frame.Codec != codec {
 			continue
 		}
-		pcm, ok := decodeToPCM(codec, frame.Payload)
-		if !ok {
+		pcm, decodeErr := b.decoder.Decode(frame.Payload)
+		if decodeErr != nil || len(pcm) == 0 {
 			continue
 		}
 		b.recorder.write(pcm)
@@ -389,15 +391,18 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 		}
 		switch messageType {
 		case websocket.MessageBinary:
-			payload, ok := encodeFromPCM(b.codec, data)
-			if !ok {
-				continue
-			}
-			if b.module.gateway == nil || !b.module.gateway.PlayAudio(b.key, payload) {
+			payloads, encodeErr := b.encoder.Encode(data)
+			if encodeErr != nil {
 				b.module.dropped.Add(1)
 				continue
 			}
-			b.module.playback.Add(1)
+			for _, payload := range payloads {
+				if b.module.gateway == nil || !b.module.gateway.PlayAudio(b.key, payload) {
+					b.module.dropped.Add(1)
+					continue
+				}
+				b.module.playback.Add(1)
+			}
 		case websocket.MessageText:
 			var message controlMessage
 			if json.Unmarshal(data, &message) != nil {

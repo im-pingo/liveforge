@@ -388,9 +388,10 @@ alarm_enrich:
     max_recent_events: 5
 voiceai:
     # Duplex voice bridge for inbound and outbound SIP calls. Call audio is
-    # decoded from G.711 to PCM16 and streamed to an external WebSocket
-    # backend; returned PCM is encoded back into the call. No ASR, LLM, or TTS
-    # runs in-process.
+    # decoded from the negotiated codec to PCM16 and streamed to an external
+    # WebSocket backend; returned PCM is encoded back into the call. G.711 is
+    # built in; G.722 and Opus need the audiocodec build tag (CGO + FFmpeg)
+    # and are resampled to and from 8 kHz. No ASR, LLM, or TTS runs in-process.
     enabled: false
     endpoint: "ws://127.0.0.1:9100/voice"
     stream_pattern: "*"

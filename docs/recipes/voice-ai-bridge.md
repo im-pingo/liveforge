@@ -1,8 +1,8 @@
 # Voice AI Bridge For SIP Calls
 
-The optional `voiceai` module connects a SIP call to an external duplex voice backend over WebSocket. LiveForge decodes G.711 call audio to PCM16, streams it to the backend, and plays returned PCM back into the call. ASR, the LLM, and TTS never run in-process.
+The optional `voiceai` module connects a SIP call to an external duplex voice backend over WebSocket. LiveForge decodes call audio to PCM16, streams it to the backend, and plays returned PCM back into the call. ASR, the LLM, and TTS never run in-process.
 
-The bridge is disabled by default and requires `sip.enabled` and `sip.gateway.enabled`. It attaches to inbound calls that publish G.711 (PCMU/PCMA) audio at 8 kHz, and to outbound calls placed through `POST /api/v1/voiceai/calls` when `voiceai.outbound.enabled` is true.
+The bridge is disabled by default and requires `sip.enabled` and `sip.gateway.enabled`. It attaches to inbound calls that publish a supported audio codec (G.711 always; G.722 and Opus on `audiocodec` builds), and to outbound calls placed through `POST /api/v1/voiceai/calls` when `voiceai.outbound.enabled` is true.
 
 ## Configuration
 
@@ -91,6 +91,20 @@ After that:
 
 When the bridge ends (call hangup or `stop`), LiveForge sends `{"type":"stop"}` and closes with a normal status. A transient disconnect closes the socket without `stop` so the backend can resume.
 
+## Call codecs
+
+The backend always exchanges PCM16 little-endian, 8 kHz, mono audio. The bridge converts the call's negotiated codec to and from that stream:
+
+| Call codec | Build | Decode | Encode |
+| --- | --- | --- | --- |
+| PCMU / PCMA (G.711) | any | pure Go, 8 kHz | pure Go, 8 kHz |
+| G.722 | `-tags audiocodec` (CGO + FFmpeg) | FFmpeg, resampled 16 kHz → 8 kHz | resampled 8 kHz → 16 kHz, 20 ms packets (160 bytes) |
+| Opus | `-tags audiocodec` (CGO + FFmpeg) | FFmpeg, resampled 48 kHz → 8 kHz | resampled 8 kHz → 48 kHz, mono, 20 ms packets |
+
+The `start` message reports the call codec in `codec`; `sample_rate`, `channels`, and `format` always describe the PCM the backend exchanges. Portable builds reject G.722 and Opus calls with an `unsupported call codec ... needs the audiocodec build tag` status error while still publishing the call audio into the stream.
+
+Outbound interactive calls offer the codecs configured in `sip.gateway.codecs` in Opus, G.722, PCMA, PCMU order. Portable builds offer G.711 only, regardless of configuration. Inbound calls use the normal gateway codec negotiation, so a G.722 or Opus call reaches the bridge only when that codec is configured and the build can transcode it.
+
 ## Outbound calls
 
 ```bash
@@ -140,10 +154,9 @@ A single `{"text":"..."}` response is also accepted and becomes one segment cove
 
 ## Limits
 
-- G.711 only: PCMU and PCMA at 8 kHz. Other call codecs are ignored with an `unsupported call codec` status error.
-- Outbound interactive calls are offered only when PCMA or PCMU is configured in `sip.gateway.codecs`.
+- Portable builds bridge G.711 (PCMU, PCMA) only. G.722 and Opus need `-tags audiocodec` with CGO and FFmpeg; the call itself is still published, but the bridge ends with an `unsupported call codec` status error when the build cannot transcode it.
 - The playback queue holds about two seconds; excess backend audio is dropped.
-- Recording is caller-side only; backend playback is not mixed in.
+- Recording stores caller-side audio at 8 kHz mono after codec conversion; backend playback is not mixed in.
 - Transcription needs the `transcript` module; without it, recordings are still written or archived.
 - DTMF is SIP INFO only; RTP telephone-event (RFC 4733) packets are ignored.
-- VAD uses a fixed 20 ms frame clock; the call rate is 8 kHz.
+- VAD and recording run on the converted 8 kHz PCM frame clock.

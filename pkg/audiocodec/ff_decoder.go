@@ -282,6 +282,9 @@ func (d *FFmpegDecoder) Decode(payload []byte) (*PCMFrame, error) {
 func (d *FFmpegDecoder) SampleRate() int { return d.sampleRate }
 func (d *FFmpegDecoder) Channels() int   { return d.channels }
 
+// Active reports whether the underlying FFmpeg context opened successfully.
+func (d *FFmpegDecoder) Active() bool { return d.ctx != nil }
+
 func (d *FFmpegDecoder) Close() {
 	if d.ctx != nil {
 		C.avcodec_free_context(&d.ctx)
