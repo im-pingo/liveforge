@@ -41,6 +41,7 @@ type Module struct {
 	jobsDropped  atomic.Uint64
 	clusterSkips atomic.Uint64
 	quotaRejects atomic.Uint64
+	consentSkips atomic.Uint64
 	eventsSent   atomic.Uint64
 	overwrites   atomic.Uint64
 
@@ -65,6 +66,7 @@ type Status struct {
 	JobsDropped          uint64 `json:"jobs_dropped"`
 	ClusterSkips         uint64 `json:"cluster_skips"`
 	QuotaRejects         uint64 `json:"quota_rejects"`
+	ConsentSkips         uint64 `json:"consent_skips"`
 	EventsEmitted        uint64 `json:"events_emitted"`
 	ReaderOverwrites     uint64 `json:"reader_overwrites"`
 	StreamWindowsSent    uint64 `json:"stream_windows_sent"`
@@ -207,6 +209,10 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 		}
 	}
 	if publisherID == "" {
+		return nil
+	}
+	if !m.consentAllowed(key, core.ConsentAnalyze) {
+		m.consentSkips.Add(1)
 		return nil
 	}
 
@@ -383,6 +389,7 @@ func (m *Module) status() Status {
 	st.JobsDropped = m.jobsDropped.Load()
 	st.ClusterSkips = m.clusterSkips.Load()
 	st.QuotaRejects = m.quotaRejects.Load()
+	st.ConsentSkips = m.consentSkips.Load()
 	st.EventsEmitted = m.eventsSent.Load()
 	st.ReaderOverwrites = m.overwrites.Load()
 	st.StreamWindowsSent = m.streamWindowsSent.Load()
@@ -513,6 +520,25 @@ func redactEndpoint(raw string) string {
 }
 
 // quotaService resolves the optional tenant quota module.
+// consentService returns the privacy module's consent service when loaded.
+func (m *Module) consentService() core.ConsentService {
+	if m.server == nil {
+		return nil
+	}
+	module := m.server.ModuleByName("privacy")
+	if module == nil {
+		return nil
+	}
+	service, _ := module.(core.ConsentService)
+	return service
+}
+
+// consentAllowed preserves the pre-privacy behavior when the module is off.
+func (m *Module) consentAllowed(streamKey string, purpose core.ConsentPurpose) bool {
+	service := m.consentService()
+	return service == nil || service.ConsentAllowed(streamKey, purpose)
+}
+
 func (m *Module) quotaService() core.QuotaService {
 	if m == nil || m.server == nil {
 		return nil

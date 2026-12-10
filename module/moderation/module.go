@@ -43,6 +43,7 @@ type Module struct {
 	hitsTotal  atomic.Uint64
 	kicks      atomic.Uint64
 	suppressed atomic.Uint64
+	redacted   atomic.Uint64
 	lastError  atomic.Value
 }
 
@@ -55,6 +56,7 @@ type Status struct {
 	Hits          uint64 `json:"hits"`
 	Kicks         uint64 `json:"kicks"`
 	Suppressed    uint64 `json:"suppressed"`
+	Redacted      uint64 `json:"redacted"`
 	Retained      int    `json:"retained"`
 	Open          int    `json:"open"`
 	Reviewed      int    `json:"reviewed"`
@@ -210,7 +212,7 @@ func (m *Module) handleHit(policy config.ModerationPolicy, ctx *core.EventContex
 		Label:       rule.Label,
 		EventType:   event.Type,
 		Confidence:  event.Confidence,
-		Text:        truncateText(event.Text, maxHitText),
+		Text:        m.redactText(truncateText(event.Text, maxHitText)),
 		Action:      action,
 		Kicked:      kicked,
 		Policy:      policy.StreamPattern,
@@ -291,6 +293,7 @@ func (m *Module) status() Status {
 	st.Hits = m.hitsTotal.Load()
 	st.Kicks = m.kicks.Load()
 	st.Suppressed = m.suppressed.Load()
+	st.Redacted = m.redacted.Load()
 	if m.hits != nil {
 		st.Retained = m.hits.len()
 		st.Open, st.Reviewed = m.hits.stats()
@@ -390,6 +393,26 @@ func (m *Module) handleReviewUpdate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(hit)
+}
+
+// redactText applies the privacy module's PII patterns when it is loaded.
+func (m *Module) redactText(text string) string {
+	if m.server == nil {
+		return text
+	}
+	module := m.server.ModuleByName("privacy")
+	if module == nil {
+		return text
+	}
+	redactor, _ := module.(core.TextRedactor)
+	if redactor == nil {
+		return text
+	}
+	cleaned, count := redactor.Redact(text)
+	if count > 0 {
+		m.redacted.Add(uint64(count))
+	}
+	return cleaned
 }
 
 func (m *Module) setLastError(message string) {

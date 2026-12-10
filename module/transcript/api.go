@@ -69,6 +69,11 @@ func (m *Module) handleIngest(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if !m.consentAllowed(streamKey) {
+		m.consentDrops.Add(uint64(len(request.Segments))) // #nosec G115 -- request segments are positive and bounded.
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": core.ErrConsentDenied.Error()})
+		return
+	}
 	now := time.Now().UTC()
 	segments := make([]core.TranscriptSegment, 0, len(request.Segments))
 	for i, input := range request.Segments {
@@ -79,10 +84,11 @@ func (m *Module) handleIngest(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		segment.Text = m.redactText(segment.Text)
 		segments = append(segments, segment)
 	}
 	m.store.add(streamKey, segments, *cfg)
-	m.accepted.Add(uint64(len(segments)))
+	m.accepted.Add(uint64(len(segments))) // #nosec G115 -- segment count is positive and bounded.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accepted": len(segments),
 		"segments": m.store.count(streamKey),

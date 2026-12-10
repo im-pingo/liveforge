@@ -151,6 +151,14 @@ Release artifacts remain conditional: source builds are available from the repos
 - Reload: `enabled` and `window` require a restart; `tenants` is hot. Reload keeps counts and metrics for tenants that keep their name and drops state for removed tenants.
 - Quota rejections surface as `core.ErrQuotaExceeded`; no queue or shared counter is involved. Existing analyze, capture, and voice queues remain the burst absorbers, so quota never blocks the media path.
 
+### Privacy Controls (Optional)
+
+- The optional `privacy` module adds PII redaction and per-stream AI consent. `privacy.enabled` is a restart setting; redaction patterns and the consent default are hot.
+- Redaction compiles built-in `email`, `credit_card`, `ipv4`, and `phone` patterns plus up to 16 custom RE2 expressions. Custom patterns run first so specific identifiers are not swallowed by the phone matcher; matches become `[redacted:name]`. The module is applied to transcript text (analysis, HTTP ingest, voice ASR) and moderation hit text, and each consumer reports its own counter.
+- Consent records one stream key with purposes `analyze`, `transcript`, and `recording`; a grant with an empty list covers all, and a denial stores none. Missing records follow `privacy.consent.default` (`allow`/`deny`). Records are bounded to 4096 streams, survive reloads, and reset on restart.
+- Enforcement: denied analysis skips automatic sessions (`analyze.consent_skips`) and returns HTTP 403 on manual starts; denied transcripts drop analysis segments (`transcript.consent_drops`) and return HTTP 403 on ingest; denied recording skips the recorder (`voiceai.consent_skips`) while the call continues. In-process append returns `core.ErrConsentDenied`.
+- API: `GET /api/v1/privacy/status` (`server:read`), `GET /api/v1/privacy/consent/{stream_key}` (`streams:read`), `PUT` and `DELETE /api/v1/privacy/consent/{stream_key}` (`privacy:manage`, operator/admin, audited). JSON uses `Cache-Control: no-store`; `PUT` accepts `status`, optional `purposes`, and a bounded `note`, and records the authenticated principal.
+
 ### MCP Module Tools (Optional)
 
 - The MCP control plane now reflects loaded modules. Read tools appear only when their module is registered: `liveforge_list_analyze_sessions` (`analyze`), `liveforge_list_moderation_reviews` (`moderation`), `liveforge_list_captures` (`capture`), `liveforge_list_voice_calls` (`voiceai`), and `liveforge_quota_status` (`quota`).

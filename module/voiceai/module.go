@@ -75,6 +75,7 @@ type Module struct {
 	archiveFailed    atomic.Uint64
 	dropped          atomic.Uint64
 	quotaRejects     atomic.Uint64
+	consentSkips     atomic.Uint64
 	lastError        atomic.Value
 }
 
@@ -103,6 +104,7 @@ type Status struct {
 	ArchiveFailures      uint64 `json:"archive_failures"`
 	Dropped              uint64 `json:"dropped"`
 	QuotaRejects         uint64 `json:"quota_rejects"`
+	ConsentSkips         uint64 `json:"consent_skips"`
 	LastError            string `json:"last_error,omitempty"`
 }
 
@@ -534,6 +536,7 @@ func (m *Module) status() Status {
 	st.ArchiveFailures = m.archiveFailed.Load()
 	st.Dropped = m.dropped.Load()
 	st.QuotaRejects = m.quotaRejects.Load()
+	st.ConsentSkips = m.consentSkips.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}
@@ -630,6 +633,20 @@ func boundedError(err error) string {
 }
 
 // quotaService resolves the optional tenant quota module.
+// recordingAllowed reports whether the stream consents to call recording.
+// Without the privacy module every recording is allowed.
+func (m *Module) recordingAllowed(streamKey string) bool {
+	if m == nil || m.server == nil {
+		return true
+	}
+	module := m.server.ModuleByName("privacy")
+	if module == nil {
+		return true
+	}
+	service, _ := module.(core.ConsentService)
+	return service == nil || service.ConsentAllowed(streamKey, core.ConsentRecording)
+}
+
 func (m *Module) quotaService() core.QuotaService {
 	if m == nil || m.server == nil {
 		return nil

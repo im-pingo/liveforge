@@ -507,6 +507,7 @@ paths:
                   jobs_failed: {type: integer}
                   jobs_dropped: {type: integer}
                   quota_rejects: {type: integer}
+                  consent_skips: {type: integer}
                   events_emitted: {type: integer}
                   reader_overwrites: {type: integer}
                   stream_windows_sent: {type: integer}
@@ -586,6 +587,7 @@ paths:
                   hits: {type: integer}
                   kicks: {type: integer}
                   suppressed: {type: integer}
+                  redacted: {type: integer}
                   retained: {type: integer}
                   open: {type: integer}
                   reviewed: {type: integer}
@@ -692,6 +694,7 @@ paths:
                   archive_failures: {type: integer}
                   dropped: {type: integer}
                   quota_rejects: {type: integer}
+                  consent_skips: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -717,6 +720,66 @@ paths:
                     type: array
                     items: {$ref: '#/components/schemas/QuotaTenantStatus'}
                   totals: {$ref: '#/components/schemas/QuotaTotals'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/privacy/status:
+    get:
+      tags: [privacy]
+      operationId: getPrivacyStatus
+      summary: Read redaction and consent status
+      description: Requires privacy.enabled. Reports configured patterns, the consent fallback, and the number of retained consent records.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Privacy status., content: {application/json: {schema: {$ref: '#/components/schemas/PrivacyStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/privacy/consent/{streamKey}:
+    get:
+      tags: [privacy]
+      operationId: getConsent
+      summary: Read one stream's effective consent record
+      description: Returns the explicit record or the configured default with default=true. Requires privacy.enabled.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Consent record., content: {application/json: {schema: {$ref: '#/components/schemas/ConsentRecord'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    put:
+      tags: [privacy]
+      operationId: setConsent
+      summary: Set consent for one stream
+      description: Records granted or denied consent. An empty purposes list grants all purposes. Recorded in the audit log.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ConsentRequest'}
+      responses:
+        '200': {description: Stored consent record., content: {application/json: {schema: {$ref: '#/components/schemas/ConsentRecord'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [privacy]
+      operationId: withdrawConsent
+      summary: Withdraw consent for one stream
+      description: Records a denial for every purpose and keeps the record. Recorded in the audit log.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Withdrawal record., content: {application/json: {schema: {$ref: '#/components/schemas/ConsentRecord'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -2030,6 +2093,33 @@ components:
         started_at: {type: string, format: date-time}
         reconnects: {type: integer}
         frames_sent: {type: integer}
+    PrivacyStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        redaction_enabled: {type: boolean}
+        patterns: {type: array, items: {type: string}}
+        custom_patterns: {type: integer}
+        consent_default: {type: string, enum: [allow, deny]}
+        consent_records: {type: integer}
+    ConsentRecord:
+      type: object
+      properties:
+        stream_key: {type: string}
+        status: {type: string, enum: [granted, denied]}
+        purposes: {type: array, items: {type: string, enum: [analyze, transcript, recording]}}
+        default: {type: boolean}
+        updated_at: {type: string, format: date-time}
+        updated_by: {type: string}
+        note: {type: string, maxLength: 512}
+    ConsentRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {type: string, enum: [granted, denied]}
+        purposes: {type: array, items: {type: string, enum: [analyze, transcript, recording]}}
+        note: {type: string, maxLength: 512}
     QuotaTenantStatus:
       type: object
       description: One tenant's limits, live usage, and counters.
@@ -2217,6 +2307,8 @@ components:
         segments: {type: integer}
         accepted: {type: integer, format: int64}
         dropped: {type: integer, format: int64}
+        redacted: {type: integer, format: int64}
+        consent_drops: {type: integer, format: int64}
     AnalyzeSessionStart:
       type: object
       required: [stream_key]

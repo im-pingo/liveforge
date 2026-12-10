@@ -365,6 +365,13 @@ func defaults() *Config {
 		Quota: QuotaConfig{
 			Window: time.Hour,
 		},
+		Privacy: PrivacyConfig{
+			Redaction: PrivacyRedactionConfig{
+				Enabled:  true,
+				Patterns: []string{"email", "credit_card", "phone"},
+			},
+			Consent: PrivacyConsentConfig{Default: "allow"},
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",

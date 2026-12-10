@@ -35,8 +35,10 @@ type Module struct {
 	cfg    atomic.Pointer[config.TranscriptConfig]
 	store  *store
 
-	accepted atomic.Uint64
-	dropped  atomic.Uint64
+	accepted     atomic.Uint64
+	dropped      atomic.Uint64
+	redacted     atomic.Uint64
+	consentDrops atomic.Uint64
 }
 
 // Status is the bounded operator view of the transcript store.
@@ -48,6 +50,8 @@ type Status struct {
 	Segments      int    `json:"segments"`
 	Accepted      uint64 `json:"accepted"`
 	Dropped       uint64 `json:"dropped"`
+	Redacted      uint64 `json:"redacted"`
+	ConsentDrops  uint64 `json:"consent_drops"`
 }
 
 // NewModule creates a new transcript module.
@@ -148,6 +152,9 @@ func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSe
 	if streamKey == "" {
 		return 0, errors.New("stream key must not be empty")
 	}
+	if !m.consentAllowed(streamKey) {
+		return 0, core.ErrConsentDenied
+	}
 	now := time.Now().UTC()
 	accepted := make([]core.TranscriptSegment, 0, len(segments))
 	for _, segment := range segments {
@@ -155,6 +162,7 @@ func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSe
 		if text == "" {
 			continue
 		}
+		text = m.redactText(text)
 		if segment.StartMS < 0 || segment.EndMS <= segment.StartMS ||
 			segment.EndMS-segment.StartMS > maxSegmentDuration.Milliseconds() {
 			continue
@@ -199,11 +207,16 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 		if final, ok := event.Data["final"].(bool); ok && !final {
 			continue
 		}
+		if !m.consentAllowed(ctx.StreamKey) {
+			m.consentDrops.Add(1)
+			continue
+		}
 		segment, ok := segmentFromAnalysis(ctx.StreamKey, event, *cfg, now)
 		if !ok {
 			m.dropped.Add(1)
 			continue
 		}
+		segment.Text = m.redactText(segment.Text)
 		segments = append(segments, segment)
 	}
 	if len(segments) == 0 {
@@ -256,7 +269,47 @@ func (m *Module) status() Status {
 	}
 	st.Accepted = m.accepted.Load()
 	st.Dropped = m.dropped.Load()
+	st.Redacted = m.redacted.Load()
+	st.ConsentDrops = m.consentDrops.Load()
 	return st
+}
+
+// consentService returns the privacy module's consent service when loaded.
+func (m *Module) consentService() core.ConsentService {
+	if m.server == nil {
+		return nil
+	}
+	module := m.server.ModuleByName("privacy")
+	if module == nil {
+		return nil
+	}
+	service, _ := module.(core.ConsentService)
+	return service
+}
+
+func (m *Module) consentAllowed(streamKey string) bool {
+	service := m.consentService()
+	return service == nil || service.ConsentAllowed(streamKey, core.ConsentTranscript)
+}
+
+// redactText returns the privacy module's cleaned text and counts replacements.
+func (m *Module) redactText(text string) string {
+	if m.server == nil {
+		return text
+	}
+	module := m.server.ModuleByName("privacy")
+	if module == nil {
+		return text
+	}
+	redactor, _ := module.(core.TextRedactor)
+	if redactor == nil {
+		return text
+	}
+	cleaned, count := redactor.Redact(text)
+	if count > 0 {
+		m.redacted.Add(uint64(count))
+	}
+	return cleaned
 }
 
 // matchStreamPattern reports whether a stream key matches the configured

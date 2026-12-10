@@ -25,6 +25,7 @@ import (
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
 	moderationmod "github.com/im-pingo/liveforge/module/moderation"
 	"github.com/im-pingo/liveforge/module/notify"
+	privacymod "github.com/im-pingo/liveforge/module/privacy"
 	"github.com/im-pingo/liveforge/module/quota"
 	"github.com/im-pingo/liveforge/module/record"
 	"github.com/im-pingo/liveforge/module/rtmp"
@@ -176,6 +177,10 @@ func main() {
 	// HTTP handlers are available when the API module snapshots routes.
 	if cfg.Quota.Enabled {
 		s.RegisterModule(quota.NewModule())
+	}
+
+	if cfg.Privacy.Enabled {
+		s.RegisterModule(privacymod.NewModule())
 	}
 
 	if cfg.Analyze.Enabled {

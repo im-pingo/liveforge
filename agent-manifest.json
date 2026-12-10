@@ -502,6 +502,8 @@
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
     "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, and a bounded last error; server:read; Cache-Control: no-store",
     "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, and per-tenant limits, live usage (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), and lifetime counters (admitted_*, rejected_*), plus totals; server:read; Cache-Control: no-store",
+    "privacy_status": "GET /api/v1/privacy/status returns enabled, redaction_enabled, built-in redaction patterns, custom pattern count, consent_default, and consent_records; server:read; Cache-Control: no-store",
+    "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial; mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
       "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
@@ -1078,6 +1080,7 @@
     "docs/recipes/timed-metadata.md",
     "docs/recipes/webrtc-datachannel-metadata.md",
     "docs/recipes/analyze-streaming.md",
-    "docs/recipes/tenant-quotas.md"
+    "docs/recipes/tenant-quotas.md",
+    "docs/recipes/privacy-controls.md"
   ]
 }
