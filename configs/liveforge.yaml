@@ -325,6 +325,10 @@ analyze:
     # used with http(s) converted to ws(s).
     stream_endpoint: ""
     stream_pattern: "*"
+    # Skip publish events verified as cluster relays (HMAC marker using
+    # cluster.relay_token, RTMP only) so origin and edge nodes do not analyze
+    # the same stream twice. With an empty relay_token no publish is marked.
+    cluster_dedup: true
     interval: 2s
     timeout: 10s
     queue_size: 8

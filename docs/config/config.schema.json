@@ -1663,6 +1663,11 @@
           "description": "Glob matched against the complete stream key. New publish events use the current pattern; active sessions retain their creation policy.",
           "x-liveforge-reload": "hot_reload"
         },
+        "cluster_dedup": {
+          "type": "boolean",
+          "description": "Skip publish events verified as cluster relays so origin and edge nodes do not analyze the same stream twice. Verification requires cluster.relay_token and applies to RTMP relays; other transports are not tagged yet.",
+          "x-liveforge-reload": "hot_reload"
+        },
         "interval": {
           "$ref": "#/$defs/duration",
           "x-liveforge-reload": "hot_reload"

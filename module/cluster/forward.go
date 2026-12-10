@@ -176,14 +176,15 @@ func (ft *ForwardTarget) Close() {
 
 // ForwardManager manages all forward targets for all streams.
 type ForwardManager struct {
-	hub       *core.StreamHub
-	eventBus  *core.EventBus
-	scheduler *Scheduler
-	registry  *TransportRegistry
-	health    *HealthTracker
-	pool      *RelayPool
-	retryMax  int
-	retryDel  time.Duration
+	hub        *core.StreamHub
+	eventBus   *core.EventBus
+	scheduler  *Scheduler
+	registry   *TransportRegistry
+	health     *HealthTracker
+	pool       *RelayPool
+	retryMax   int
+	retryDel   time.Duration
+	relayToken string
 
 	mu      sync.Mutex
 	active  map[string][]*ForwardTarget // streamKey -> targets
@@ -238,7 +239,7 @@ func (fm *ForwardManager) Hooks() []core.HookRegistration {
 	}
 }
 
-func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, allowedHosts []string, health *HealthTracker) {
+func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, allowedHosts []string, health *HealthTracker, relayToken string) {
 	retryMax := cfg.RetryMax
 	if retryMax <= 0 {
 		retryMax = 3
@@ -253,6 +254,7 @@ func (fm *ForwardManager) UpdatePolicy(cfg config.ForwardConfig, allowedHosts []
 	fm.retryMax = retryMax
 	fm.retryDel = retryDelay
 	fm.health = health
+	fm.relayToken = relayToken
 	fm.mu.Unlock()
 }
 
@@ -304,7 +306,14 @@ func (fm *ForwardManager) onPublish(ctx *core.EventContext) error {
 
 	var fts []*ForwardTarget
 	for _, targetURL := range targets {
-		fullURL := strings.TrimRight(targetURL, "/") + "/" + streamName
+		targetName := streamName
+		// RTMP stream names carry query parameters through publish, so the
+		// receiving node can verify the relay marker. Other transports do not
+		// propagate query parameters to publish events yet.
+		if fm.relayToken != "" && extractScheme(targetURL) == "rtmp" {
+			targetName = markRelayStreamName(streamName, fm.relayToken, ctx.StreamKey)
+		}
+		fullURL := strings.TrimRight(targetURL, "/") + "/" + targetName
 		transport, err := fm.registry.Resolve(fullURL)
 		if err != nil {
 			slog.Warn("unsupported relay protocol", "module", "cluster",

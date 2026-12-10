@@ -615,6 +615,7 @@ type AnalyzeConfig struct {
 	Endpoint       string            `yaml:"endpoint"`
 	StreamEndpoint string            `yaml:"stream_endpoint"`
 	StreamPattern  string            `yaml:"stream_pattern"`
+	ClusterDedup   bool              `yaml:"cluster_dedup"` // skip verified cluster relay publishers
 	Interval       time.Duration     `yaml:"interval"`
 	Timeout        time.Duration     `yaml:"timeout"`
 	QueueSize      int               `yaml:"queue_size"`

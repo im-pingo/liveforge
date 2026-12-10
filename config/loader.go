@@ -302,6 +302,7 @@ func defaults() *Config {
 		Analyze: AnalyzeConfig{
 			Mode:          "jobs",
 			StreamPattern: "*",
+			ClusterDedup:  true,
 			Interval:      2 * time.Second,
 			Timeout:       10 * time.Second,
 			QueueSize:     8,
