@@ -20,6 +20,9 @@ func (m *Module) Snapshot(ctx context.Context, streamKey string) (core.CaptureAr
 	if !ok || stream.State() == core.StreamStateDestroying {
 		return core.CaptureArtifact{}, fmt.Errorf("stream %q not found", streamKey)
 	}
+	if err := m.allowCapture(streamKey); err != nil {
+		return core.CaptureArtifact{}, err
+	}
 	wait := 2 * time.Second
 	if cfg.SnapshotTimeout < wait {
 		wait = cfg.SnapshotTimeout / 2
@@ -58,6 +61,9 @@ func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Durat
 	stream, ok := m.server.StreamHub().Find(streamKey)
 	if !ok || stream.State() == core.StreamStateDestroying {
 		return core.CaptureArtifact{}, fmt.Errorf("stream %q not found", streamKey)
+	}
+	if err := m.allowCapture(streamKey); err != nil {
+		return core.CaptureArtifact{}, err
 	}
 	if duration <= 0 {
 		duration = cfg.DefaultClipDuration

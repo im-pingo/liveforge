@@ -198,6 +198,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
 		"stream.gop_cache_num", "auth.subscribe.callback.url", "notify.http.endpoints",
 		"dvr.window", "api.auth.tokens", "api.console.role",
+		"quota.tenants",
 		"http_stream.hls.segment_duration", "http_stream.dash.playlist_size", "http_stream.llhls.container",
 		"http_stream.llhls.segment_duration",
 		"webrtc.gcc.max_bitrate",
@@ -208,6 +209,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	}
 	for _, path := range []string{
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
+		"quota.enabled", "quota.window",
 		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path",
 	} {
 		if got := classifyPath(path); got != ChangeRestart {

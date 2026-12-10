@@ -362,6 +362,9 @@ func defaults() *Config {
 				Timeout: 60 * time.Second,
 			},
 		},
+		Quota: QuotaConfig{
+			Window: time.Hour,
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",

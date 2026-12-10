@@ -142,6 +142,15 @@ Release artifacts remain conditional: source builds are available from the repos
 - Playback uses a bounded queue of about two seconds, 20 ms RTP pacing, and a `clear` control message for barge-in.
 - `GET /api/v1/voiceai/status` reports a credential-redacted endpoint and bounded counters under `server:read` with `Cache-Control: no-store`.
 
+### Tenant Quotas (Optional)
+
+- The optional `quota` module applies ordered per-tenant limits to stream keys. Tenants match by glob; the first match wins and streams without a match are unmanaged. `GET /api/v1/quota/status` reports limits, live usage, rolling cost metrics, and rejection counters under `server:read`.
+- Concurrent limits: `max_publishers` and `max_subscribers` are enforced by synchronous publish/subscribe hooks at priority 15, after authentication, so rejected credentials never consume capacity. `max_analyze_sessions` covers manual and automatic analysis sessions; manual starts return HTTP 429 and automatic sessions are skipped and counted. `max_voice_calls` rejects outbound calls with HTTP 429 and hangs up the dialed call before attaching a bridge.
+- Capture budget: `max_capture_bytes` compares completed artifact bytes over the rolling window before creating a new artifact. The capture API and in-process capture service return HTTP 429; alarm enrichment records the error and still emits the enriched event.
+- Cost metrics: encoded analysis media bytes, completed capture artifact bytes, and connected voice call seconds are kept in 60 fixed buckets per tenant, so memory stays bounded. Analysis bytes are recorded at session end; voice seconds at bridge teardown. Metrics reset on restart and are per process.
+- Reload: `enabled` and `window` require a restart; `tenants` is hot. Reload keeps counts and metrics for tenants that keep their name and drops state for removed tenants.
+- Quota rejections surface as `core.ErrQuotaExceeded`; no queue or shared counter is involved. Existing analyze, capture, and voice queues remain the burst absorbers, so quota never blocks the media path.
+
 ### SIP Gateway
 
 - Inbound and outbound calls, codec negotiation, RTP/RTCP port management, bounded concurrency, call status, dial/detail/hangup API, console operations, local self-test, and Prometheus metrics. Inbound INVITEs run synchronous publish authorization before RTP allocation, then emit generation-matched publish start/stop lifecycle events so Record and DVR sessions follow SIP calls and finalize on hangup.

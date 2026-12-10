@@ -49,6 +49,7 @@ type Module struct {
 	clipsDone atomic.Uint64
 	failed    atomic.Uint64
 	rejected  atomic.Uint64
+	quotaHits atomic.Uint64
 	lastError atomic.Value
 }
 
@@ -62,6 +63,7 @@ type Status struct {
 	Clips         uint64 `json:"clips"`
 	Failed        uint64 `json:"failed"`
 	Rejected      uint64 `json:"rejected"`
+	QuotaRejects  uint64 `json:"quota_rejects"`
 	LastError     string `json:"last_error,omitempty"`
 }
 
@@ -112,6 +114,7 @@ func (m *Module) Init(s *core.Server) error {
 		return err
 	}
 	m.store = store
+	m.store.onReady = m.recordArtifactBytes
 	if objects != nil {
 		reapCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		store.ReapObjects(reapCtx, time.Now())
@@ -235,6 +238,40 @@ func (m *Module) setLastError(message string) {
 	m.lastError.Store(message)
 }
 
+// quotaService resolves the optional tenant quota module.
+func (m *Module) quotaService() core.QuotaService {
+	if m == nil || m.server == nil {
+		return nil
+	}
+	service, _ := m.server.ModuleByName("quota").(core.QuotaService)
+	return service
+}
+
+// allowCapture applies the tenant capture byte budget before creating an
+// artifact. Recorded artifact bytes keep the budget authoritative.
+func (m *Module) allowCapture(streamKey string) error {
+	quota := m.quotaService()
+	if quota == nil {
+		return nil
+	}
+	if err := quota.AllowCapture(streamKey); err != nil {
+		m.quotaHits.Add(1)
+		return err
+	}
+	return nil
+}
+
+// recordArtifactBytes accounts completed artifact bytes against the tenant's
+// rolling cost window.
+func (m *Module) recordArtifactBytes(artifact Artifact) {
+	if artifact.SizeBytes <= 0 || artifact.StreamKey == "" {
+		return
+	}
+	if quota := m.quotaService(); quota != nil {
+		quota.RecordCaptureBytes(artifact.StreamKey, artifact.SizeBytes)
+	}
+}
+
 func (m *Module) status() Status {
 	cfg := m.cfg.Load()
 	st := Status{ActiveJobs: m.activeJobs.Load()}
@@ -247,6 +284,7 @@ func (m *Module) status() Status {
 	st.Clips = m.clipsDone.Load()
 	st.Failed = m.failed.Load()
 	st.Rejected = m.rejected.Load()
+	st.QuotaRejects = m.quotaHits.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}

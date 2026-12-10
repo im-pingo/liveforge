@@ -439,6 +439,24 @@ voiceai:
         timeout: 60s
         language: ""
         headers: {}
+# Per-tenant limits for media and AI work. Tenants match stream keys by
+# ordered glob; the first match wins and unmatched streams are unmanaged.
+# Zero limits are unlimited. Concurrent limits reject new publishers,
+# subscribers, analysis sessions, and voice calls; max_capture_bytes limits
+# capture artifact bytes over the rolling window. enabled and window are
+# restart settings; tenants are hot-reloadable. Status:
+# GET /api/v1/quota/status.
+quota:
+    enabled: false
+    window: 1h
+    tenants: []
+    # - name: tenant-a
+    #   stream_pattern: "live/*"
+    #   max_publishers: 10
+    #   max_subscribers: 100
+    #   max_analyze_sessions: 2
+    #   max_voice_calls: 4
+    #   max_capture_bytes: 1073741824
 dvr:
     enabled: false
     listen: ":8070"

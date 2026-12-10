@@ -41,6 +41,7 @@ type Module struct {
 	jobsFailed   atomic.Uint64
 	jobsDropped  atomic.Uint64
 	clusterSkips atomic.Uint64
+	quotaRejects atomic.Uint64
 	eventsSent   atomic.Uint64
 	overwrites   atomic.Uint64
 
@@ -64,6 +65,7 @@ type Status struct {
 	JobsFailed           uint64 `json:"jobs_failed"`
 	JobsDropped          uint64 `json:"jobs_dropped"`
 	ClusterSkips         uint64 `json:"cluster_skips"`
+	QuotaRejects         uint64 `json:"quota_rejects"`
 	EventsEmitted        uint64 `json:"events_emitted"`
 	ReaderOverwrites     uint64 `json:"reader_overwrites"`
 	StreamWindowsSent    uint64 `json:"stream_windows_sent"`
@@ -230,7 +232,17 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 		}
 
 		sess := newSession(m, stream, key, publisherID, ctx.PublisherGeneration, *cfg)
+		if quota := m.quotaService(); quota != nil {
+			if err := quota.AcquireAnalyzeSession(key, sess.id); err != nil {
+				m.quotaRejects.Add(1)
+				m.mu.Unlock()
+				sess.cancel()
+				slog.Warn("analysis session rejected by quota", "module", "analyze", "stream", key, "error", err)
+				return nil
+			}
+		}
 		sess.onDone = func() {
+			m.releaseSessionQuota(sess)
 			m.mu.Lock()
 			if m.sessions[key] == sess {
 				delete(m.sessions, key)
@@ -371,6 +383,7 @@ func (m *Module) status() Status {
 	st.JobsFailed = m.jobsFailed.Load()
 	st.JobsDropped = m.jobsDropped.Load()
 	st.ClusterSkips = m.clusterSkips.Load()
+	st.QuotaRejects = m.quotaRejects.Load()
 	st.EventsEmitted = m.eventsSent.Load()
 	st.ReaderOverwrites = m.overwrites.Load()
 	st.StreamWindowsSent = m.streamWindowsSent.Load()
@@ -465,6 +478,9 @@ func (m *Module) handleStartSession(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errModuleClosing) {
 			status = http.StatusServiceUnavailable
 		}
+		if errors.Is(err, core.ErrQuotaExceeded) {
+			status = http.StatusTooManyRequests
+		}
 		writeAnalyzeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
@@ -482,7 +498,15 @@ func (m *Module) startManualSession(stream *core.Stream, key, publisherID string
 	}
 	sess := newSession(m, stream, key, publisherID, generation, cfg)
 	sess.manual = true
+	if quota := m.quotaService(); quota != nil {
+		if err := quota.AcquireAnalyzeSession(key, sess.id); err != nil {
+			m.quotaRejects.Add(1)
+			sess.cancel()
+			return nil, err
+		}
+	}
 	sess.onDone = func() {
+		m.releaseSessionQuota(sess)
 		m.mu.Lock()
 		if m.sessions[key] == sess {
 			delete(m.sessions, key)
@@ -555,6 +579,31 @@ func redactEndpoint(raw string) string {
 	parsed.RawQuery = ""
 	parsed.Fragment = ""
 	return parsed.String()
+}
+
+// quotaService resolves the optional tenant quota module.
+func (m *Module) quotaService() core.QuotaService {
+	if m == nil || m.server == nil {
+		return nil
+	}
+	service, _ := m.server.ModuleByName("quota").(core.QuotaService)
+	return service
+}
+
+// releaseSessionQuota returns the session slot and accounts the media bytes
+// consumed over the tenant's rolling cost window.
+func (m *Module) releaseSessionQuota(sess *session) {
+	if sess == nil {
+		return
+	}
+	quota := m.quotaService()
+	if quota == nil {
+		return
+	}
+	quota.ReleaseAnalyzeSession(sess.id)
+	if bytes := sess.mediaBytes.Load(); bytes > 0 {
+		quota.RecordAnalyzeBytes(sess.key, int64(bytes)) // #nosec G115 -- media bytes sum non-negative frame payload sizes.
+	}
 }
 
 var (

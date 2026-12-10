@@ -101,6 +101,9 @@
     },
     "voiceai": {
       "$ref": "#/$defs/voiceai"
+    },
+    "quota": {
+      "$ref": "#/$defs/quota"
     }
   },
   "$defs": {
@@ -2420,6 +2423,75 @@
           "maximum": 32,
           "description": "Recent analysis events attached to each enriched alarm.",
           "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "quota": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-tenant limits for media and AI work. Tenants match stream keys by ordered glob; the first match wins and unmatched streams are unmanaged. Zero limits are unlimited.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enforce tenant limits. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "window": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "Rolling window for cost metrics (analyze bytes, capture bytes, voice seconds). Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "tenants": {
+          "type": "array",
+          "maxItems": 256,
+          "description": "Ordered tenant policies. The first matching stream_pattern wins.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Stable tenant identifier used in status and admission keys."
+              },
+              "stream_pattern": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Glob matched against the complete stream key. A bare * matches every stream."
+              },
+              "max_publishers": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Concurrent publishers across the tenant's streams. 0 is unlimited."
+              },
+              "max_subscribers": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Concurrent subscribers across the tenant's streams. 0 is unlimited."
+              },
+              "max_analyze_sessions": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Concurrent analysis sessions, manual or automatic. 0 is unlimited."
+              },
+              "max_voice_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Concurrent outbound voice AI calls. 0 is unlimited."
+              },
+              "max_capture_bytes": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Capture artifact bytes allowed per rolling window. 0 is unlimited."
+              }
+            },
+            "required": [
+              "name",
+              "stream_pattern"
+            ]
+          }
         }
       }
     }

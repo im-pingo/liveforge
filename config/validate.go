@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -87,6 +88,9 @@ func Validate(cfg *Config) error {
 		return err
 	}
 	if err := ValidateVoiceAIRecordingStorage(cfg.VoiceAI, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
@@ -776,6 +780,46 @@ func ParseByteSize(value string) (int64, error) {
 		return 0, fmt.Errorf("is too large")
 	}
 	return n * multiplier, nil
+}
+
+// ValidateQuotaConfig checks tenant quota invariants. Names must be unique,
+// stream patterns must be valid globs, and limits must be non-negative. A zero
+// window selects the built-in default; positive windows are bounded.
+func ValidateQuotaConfig(cfg QuotaConfig) error {
+	if cfg.Window != 0 && (cfg.Window < time.Minute || cfg.Window > 24*time.Hour) {
+		return fmt.Errorf("quota.window must be between 1m and 24h")
+	}
+	seen := make(map[string]struct{}, len(cfg.Tenants))
+	for i, tenant := range cfg.Tenants {
+		name := strings.TrimSpace(tenant.Name)
+		if name == "" {
+			return fmt.Errorf("quota.tenants[%d].name must not be empty", i)
+		}
+		if name != tenant.Name {
+			return fmt.Errorf("quota.tenants[%d].name must not contain surrounding whitespace", i)
+		}
+		if len(name) > 64 {
+			return fmt.Errorf("quota.tenants[%d].name must be at most 64 bytes", i)
+		}
+		if _, exists := seen[name]; exists {
+			return fmt.Errorf("quota.tenants contains a duplicate name %q", name)
+		}
+		seen[name] = struct{}{}
+		pattern := strings.TrimSpace(tenant.StreamPattern)
+		if pattern == "" {
+			return fmt.Errorf("quota.tenants[%d].stream_pattern must not be empty", i)
+		}
+		if _, err := path.Match(pattern, "stream"); err != nil {
+			return fmt.Errorf("quota.tenants[%d].stream_pattern must be a valid glob", i)
+		}
+		if tenant.MaxPublishers < 0 || tenant.MaxSubscribers < 0 || tenant.MaxAnalyzeSessions < 0 || tenant.MaxVoiceCalls < 0 {
+			return fmt.Errorf("quota.tenants[%d] limits must not be negative", i)
+		}
+		if tenant.MaxCaptureBytes < 0 {
+			return fmt.Errorf("quota.tenants[%d].max_capture_bytes must not be negative", i)
+		}
+	}
+	return nil
 }
 
 func validAPIRole(role string) bool {

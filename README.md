@@ -87,6 +87,10 @@ The optional `transcript` module keeps a bounded in-memory rolling transcript pe
 
 The optional `voiceai` module bridges SIP calls to an external duplex voice backend over WebSocket. G.711 is bridged in every build; G.722 and Opus are decoded and encoded through FFmpeg on `audiocodec` builds and resampled to the 8 kHz PCM the backend exchanges. LiveForge decodes call audio to PCM16, streams it to the backend, and encodes returned PCM back into the call with paced RTP playback and barge-in clearing; inbound bridges follow publishing calls, and `POST /api/v1/voiceai/calls` places an outbound call and bridges it too. Backend sockets reconnect with bounded backoff and `"resume": true` while the call stays up; optional VAD reports speech edges and clears bot playback on barge-in, SIP INFO DTMF digits flow both ways, backend requests can transfer the call with SIP REFER, and completed calls can be recorded and transcribed into the transcript module. ASR, the LLM, and TTS stay outside the server. See [voice AI bridge](docs/recipes/voice-ai-bridge.md); status is available at `GET /api/v1/voiceai/status` and bridges at `GET /api/v1/voiceai/calls`.
 
+### Tenant Quotas And Cost Metrics
+
+The optional `quota` module applies ordered per-tenant limits to stream keys: concurrent publishers and subscribers are rejected at the protocol layer, manual analysis sessions and outbound voice calls return HTTP 429, and capture artifacts are bounded by recorded bytes over a rolling window. Automatic analysis sessions are skipped and counted instead of failing a request. Cost metrics report analysis media bytes, capture artifact bytes, and connected voice call seconds per tenant at `GET /api/v1/quota/status` (`server:read`); window buckets are fixed-size and reset on restart, so no persistent counter is required. Quota checks never block the media path: they are constant-time admissions, while the existing analyze, capture, and voice queues keep absorbing short bursts. See [tenant quotas](docs/recipes/tenant-quotas.md).
+
 ### GB28181 Video Surveillance
 
 Full GB/T 28181 national standard support for connecting IP cameras and NVRs:

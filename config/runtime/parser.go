@@ -302,6 +302,11 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
+	case strings.HasPrefix(path, "quota."):
+		if path == "quota.enabled" || path == "quota.window" {
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."):
 		return ChangeHot
 	case strings.HasPrefix(path, "api."):

@@ -129,6 +129,7 @@ func (b *bridge) run() {
 		defer b.onDone()
 	}
 	defer b.cancel()
+	defer b.module.finishBridgeQuota(b)
 
 	snapshot, ok := b.stream.WaitForStartup(b.ctx)
 	if !ok {
