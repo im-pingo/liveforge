@@ -37,11 +37,12 @@ type Module struct {
 	jobs    chan *job
 	workers sync.WaitGroup
 
-	jobsSent    atomic.Uint64
-	jobsFailed  atomic.Uint64
-	jobsDropped atomic.Uint64
-	eventsSent  atomic.Uint64
-	overwrites  atomic.Uint64
+	jobsSent     atomic.Uint64
+	jobsFailed   atomic.Uint64
+	jobsDropped  atomic.Uint64
+	clusterSkips atomic.Uint64
+	eventsSent   atomic.Uint64
+	overwrites   atomic.Uint64
 
 	streamWindowsSent    atomic.Uint64
 	streamWindowsDropped atomic.Uint64
@@ -62,6 +63,7 @@ type Status struct {
 	JobsSent             uint64 `json:"jobs_sent"`
 	JobsFailed           uint64 `json:"jobs_failed"`
 	JobsDropped          uint64 `json:"jobs_dropped"`
+	ClusterSkips         uint64 `json:"cluster_skips"`
 	EventsEmitted        uint64 `json:"events_emitted"`
 	ReaderOverwrites     uint64 `json:"reader_overwrites"`
 	StreamWindowsSent    uint64 `json:"stream_windows_sent"`
@@ -185,6 +187,12 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 	cfg := m.cfg.Load()
 	if cfg == nil || !cfg.Enabled || !matchPattern(cfg.StreamPattern, key) {
 		return nil
+	}
+	if cfg.ClusterDedup && ctx.Extra != nil {
+		if relay, ok := ctx.Extra["cluster_relay"].(bool); ok && relay {
+			m.clusterSkips.Add(1)
+			return nil
+		}
 	}
 	stream, ok := m.server.StreamHub().Find(key)
 	if !ok {
@@ -362,6 +370,7 @@ func (m *Module) status() Status {
 	st.JobsSent = m.jobsSent.Load()
 	st.JobsFailed = m.jobsFailed.Load()
 	st.JobsDropped = m.jobsDropped.Load()
+	st.ClusterSkips = m.clusterSkips.Load()
 	st.EventsEmitted = m.eventsSent.Load()
 	st.ReaderOverwrites = m.overwrites.Load()
 	st.StreamWindowsSent = m.streamWindowsSent.Load()

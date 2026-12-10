@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/im-pingo/liveforge/core"
 	"github.com/prometheus/client_golang/prometheus"
@@ -90,6 +91,7 @@ func peerSignalingStatusError(statusCode int) error {
 
 // Module implements core.Module for cluster forwarding and origin pull.
 type Module struct {
+	server    *core.Server
 	forward   *ForwardManager
 	origin    *OriginManager
 	health    *HealthTracker
@@ -97,6 +99,8 @@ type Module struct {
 	registry  *TransportRegistry
 	metrics   *RelayMetrics
 	close     sync.Once
+
+	markerRegistered atomic.Bool
 }
 
 // NewModule creates a new cluster module.
@@ -109,6 +113,7 @@ func (m *Module) Name() string { return "cluster" }
 
 // Init initializes the cluster module based on configuration.
 func (m *Module) Init(s *core.Server) error {
+	m.server = s
 	cfg := s.Config().Cluster
 	hub := s.StreamHub()
 	bus := s.GetEventBus()
@@ -154,6 +159,7 @@ func (m *Module) Init(s *core.Server) error {
 			cfg.Forward.RetryInterval,
 			m.metrics,
 		)
+		m.forward.relayToken = cfg.RelayToken
 		slog.Info("cluster forward enabled", "module", "cluster",
 			"static_targets", len(cfg.Forward.Targets),
 			"schedule_url", cfg.Forward.ScheduleURL)
@@ -189,6 +195,10 @@ func (m *Module) Init(s *core.Server) error {
 // Hooks returns event hooks for both forward and origin managers.
 func (m *Module) Hooks() []core.HookRegistration {
 	var hooks []core.HookRegistration
+	if m.server != nil && m.server.Config().Cluster.RelayToken != "" {
+		hooks = append(hooks, m.relayMarkerHook())
+		m.markerRegistered.Store(true)
+	}
 	if m.forward != nil {
 		hooks = append(hooks, m.forward.Hooks()...)
 	}
@@ -196,6 +206,17 @@ func (m *Module) Hooks() []core.HookRegistration {
 		hooks = append(hooks, m.origin.Hooks()...)
 	}
 	return hooks
+}
+
+// relayMarkerHook annotates verified cluster relay publishes.
+func (m *Module) relayMarkerHook() core.HookRegistration {
+	return core.HookRegistration{
+		Event:    core.EventPublish,
+		Mode:     core.HookSync,
+		Priority: 5,
+		Consumer: "cluster-relay-marker",
+		Handler:  m.markRelayPublish,
+	}
 }
 
 // OnReload updates scheduling, retry, idle, and health policies for new relay
@@ -208,7 +229,11 @@ func (m *Module) OnReload(s *core.Server) error {
 		m.health.UpdateConfig(cfg.HealthCheck)
 	}
 	if m.forward != nil {
-		m.forward.UpdatePolicy(cfg.Forward, cfg.AllowedHosts, m.health)
+		m.forward.UpdatePolicy(cfg.Forward, cfg.AllowedHosts, m.health, cfg.RelayToken)
+	}
+	// relay_token is hot; add the marker hook when it first becomes set.
+	if cfg.RelayToken != "" && !m.markerRegistered.Swap(true) {
+		s.GetEventBus().Register(m.relayMarkerHook())
 	}
 	if m.origin != nil {
 		m.origin.UpdatePolicy(cfg.Origin, cfg.AllowedHosts, m.health)

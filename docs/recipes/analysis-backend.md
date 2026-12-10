@@ -13,6 +13,7 @@ analyze:
   endpoint: "http://127.0.0.1:9000/analyze"
   stream_endpoint: ""
   stream_pattern: "*"
+  cluster_dedup: true
   interval: 2s
   timeout: 10s
   queue_size: 8
@@ -32,6 +33,7 @@ analyze:
 | `endpoint` | empty | hot | Absolute HTTP or HTTPS URL. Used for jobs and as the stream fallback. Keep credentials in `headers`, not in the URL. |
 | `stream_endpoint` | empty | hot | Optional absolute ws(s) URL for `mode: stream`. |
 | `stream_pattern` | `*` | hot | Glob matched against the complete stream key. New publish events use the current pattern. |
+| `cluster_dedup` | `true` | hot | Skip publish events verified as cluster relays so origin and edge nodes do not analyze the same stream twice. Requires `cluster.relay_token`; see [cluster dedup](#cluster-dedup). |
 | `interval` | `2s` | hot | Target window length. Video windows close at the next keyframe after the interval. |
 | `timeout` | `10s` | hot | Per-job backend request timeout. |
 | `queue_size` | `8` | restart | Bounded job queue. A full queue drops the newest job and increments `jobs_dropped`. |
@@ -42,6 +44,15 @@ analyze:
 | `headers` | empty | hot | Additional request headers. Newlines are rejected. |
 
 Active sessions retain their creation policy; `stream_pattern`, `interval`, and track toggles apply to new sessions and jobs.
+
+## Cluster dedup
+
+In a cluster, the origin and every edge that receives a relay publish the same stream key, so an edge would otherwise run a second analysis of the same media. With a shared `cluster.relay_token`, the forwarding node appends an HMAC-SHA256 marker over the stream key to the RTMP stream name (`?cluster_relay=<hex>`). The receiving node's `cluster` module verifies the marker in a synchronous publish hook and sets `cluster_relay=true`; `analyze.cluster_dedup` skips those publish events and increments `cluster_skips` in `GET /api/v1/analyze/status`.
+
+- The relay token itself never appears in the stream name, request logs, or status output; only the HMAC digest does.
+- A missing or mismatched relay token disables marking and verification, so analysis behavior is unchanged.
+- Only RTMP relay pushes are tagged today. RTSP, SRT, RTP, and GB28181 relays do not propagate query parameters to publish events, so analysis still runs on those receivers.
+- A forged marker cannot suppress analysis without the shared relay token.
 
 ## Job Contract
 
