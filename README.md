@@ -26,11 +26,208 @@ LiveForge is a modular live streaming media server that ingests, transmuxes, and
 |-|---------|-------------|
 | 🔀 | **Any-to-any protocol bridge** | Push RTMP, pull via WebRTC; push WebRTC, pull via HLS — any combination works |
 | 🎵 | **On-demand audio transcoding** | Automatic codec bridging (AAC ↔ Opus ↔ G.711 ↔ MP3) between protocols, powered by FFmpeg/libav |
+| 🧠 | **Externalized AI plane** | Optional analysis, moderation, transcripts, capture, alarm enrichment, and SIP voice AI — all out-of-process, bounded, MCP-managed, and privacy-gated |
 | 📡 | **GB28181 video surveillance** | Full SIP signaling stack, device registration, live invite, playback, PTZ control, alarm handling — plus a built-in device simulator for testing |
 | 🌐 | **Multi-protocol cluster** | Origin-edge cascading via RTMP / SRT / RTSP / RTP / GB28181 with HTTP scheduler callback for dynamic topology |
 | ⚡ | **LL-HLS** | Low-Latency HLS with fMP4 partial segments, blocking playlist reload (`_HLS_msn`/`_HLS_part`), and delta playlist updates |
 | 🖥️ | **Web console** | Permission-aware tabs for Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is inside Security; grouped as Workspace, Operations, and System; Streams has stable rows with inline four-metric trends; `/console/publish` is a WHIP/SIP/GB28181 broadcaster workspace |
 | 🛡️ | **Production-ready** | Slow consumer protection (EWMA frame dropping), GCC congestion control, per-IP rate limiting, Prometheus metrics |
+
+## AI Architecture And Capabilities
+
+LiveForge treats AI as an externalized capability plane. The server is the media bus, the policy point, and the control plane; models, ASR, vision, LLM, and TTS run outside the process. Every AI feature is optional, bounded, and disabled by default. The result is a single Go binary that can analyze media, moderate content, transcribe speech, capture evidence, enrich alarms, and bridge voice agents without embedding a model runtime or putting inference on the media path.
+
+### Design Principles
+
+| Principle | What it means in practice |
+| --- | --- |
+| **Inference stays external** | `analyze` posts bounded jobs or streams WebSocket windows to an HTTP/WebSocket backend and receives events; `voiceai` exchanges PCM16 with a duplex WebSocket backend. No model, GPU runtime, Python, or weights are linked into LiveForge. |
+| **Encoded frames only** | Analysis jobs carry H.264/H.265 Annex-B, AAC/Opus/G.711 payloads, timestamps, and sequence headers. The server never decodes video for AI. |
+| **One in-process bus** | Modules communicate through `core.EventBus` hooks and small `core` interfaces; protocol and AI modules never import each other. |
+| **Off by default, bounded by construction** | Every module sits behind `*.enabled: false`. Queues, windows, retained hits, transcripts, artifacts, sessions, and consent records have fixed caps; overload drops or rejects instead of growing without bound. |
+| **The media path never waits** | Analysis reads from its own ring-buffer cursor while publishers keep writing. Slow backends fill bounded queues that drop; quota checks are constant-time; no AI hook sits on the frame-copy path. |
+| **Control-plane parity** | Every capability has REST management, and loaded modules extend the MCP tool set. Mutating MCP tools require the same RBAC permission and write the same audit log as REST. |
+| **Privacy is enforced** | The optional `privacy` module redacts text before storage and gates analysis, transcripts, and recording with per-stream consent. |
+
+### End-To-End Architecture
+
+```text
+RTMP / RTSP / SRT / WHIP / GB28181
+                  │
+                  ▼
+       core.StreamHub — encoded AVFrame, GOP cache, RingBuffer
+        │            │                 │
+        │            │                 └── voiceai ── SIP call (G.711; G.722/Opus with audiocodec)
+        │            │                          │
+        │            │                          └── duplex WebSocket ── PCM16 8 kHz ── ASR/LLM/TTS
+        │            │
+        │            └── capture ── JPEG snapshot / fMP4 clip ── local disk or S3
+        │
+        └── analyze ── HTTP jobs or streaming WebSocket ── ASR / vision / LLM backend
+                           │
+                           ▼
+                     bounded events
+                           │
+                    core.EventBus
+        ┌──────────────────┼───────────────────┬────────────────────┐
+        ▼                  ▼                   ▼                    ▼
+     notify           transcript          moderation          alarm_enrich
+   (webhooks)      (rolling text)     (rules + review)    (alarm → snapshot/clip + events)
+                           │                   │
+                           ▼                   ▼
+                  JSON / WebVTT API      review queue / kick
+
+Backend or app ── POST /api/v1/subtitles, /api/v1/metadata ──▶ HLS WebVTT track,
+                                                                burned-in variant,
+                                                                fMP4 emsg, WebRTC DataChannel
+```
+
+A publish enters `core.StreamHub` once. AI modules attach consumers to that stream or to the event bus; none of them changes how frames are ingested, cached, or delivered to protocol subscribers. Viewer-facing subtitle and metadata tracks are written through their own APIs; the transcript store does not populate them automatically.
+
+### Module Map
+
+| Module | Responsibility | External dependency | Primary settings | Recipe |
+| --- | --- | --- | --- | --- |
+| `analyze` | GOP-aligned analysis windows as HTTP jobs or one streaming WebSocket per session, with bounded events back | HTTP or WebSocket analysis backend | `analyze.*`, `analyze.mode` | [analysis](docs/recipes/analysis-backend.md), [streaming](docs/recipes/analyze-streaming.md) |
+| `capture` | JPEG snapshots and fMP4 clips from live streams | `ffmpeg` for snapshots only | `capture.*`, `capture.storage` | [capture](docs/recipes/media-capture.md), [artifact storage](docs/recipes/artifact-storage.md) |
+| `transcript` | Rolling per-stream text with time/text filters and WebVTT output | none | `transcript.*` | [transcript](docs/recipes/transcript.md) |
+| `moderation` | Ordered rules and per-room policies over analysis events, review queue, optional publisher kick | `analyze` | `moderation.*` | [moderation](docs/recipes/moderation.md) |
+| `alarm_enrich` | GB28181 alarm → live channel → snapshot/clip → recent events → enriched event | `gb28181`, `capture` | `alarm_enrich.*` | [alarm enrichment](docs/recipes/alarm-enrichment.md) |
+| `voiceai` | Duplex voice bridge for SIP calls: outbound dial, VAD barge-in, DTMF, REFER transfer, recording, ASR write-back | SIP gateway and a WebSocket backend; `audiocodec` for G.722/Opus | `voiceai.*` | [voice AI](docs/recipes/voice-ai-bridge.md) |
+| `quota` | Ordered tenant limits and rolling cost metrics | none | `quota.*` | [tenant quotas](docs/recipes/tenant-quotas.md) |
+| `privacy` | PII redaction and per-stream AI consent | none | `privacy.*` | [privacy controls](docs/recipes/privacy-controls.md) |
+
+### Analysis Paths
+
+`analyze` is the entry point for external media intelligence. It taps encoded frames from streams matching `analyze.stream_pattern`; it never decodes media.
+
+- **Jobs mode** (`analyze.mode: jobs`) posts bounded JSON jobs to an HTTP backend. A video window starts at a keyframe, closes at the next keyframe after `interval`, and carries encoded frames plus sequence headers. A pure-audio stream degrades to interval-based audio windows.
+- **Stream mode** (`analyze.mode: stream`) keeps one WebSocket per session. The server sends `start` followed by `type: "window"` messages (schema 2); the backend replies with `type: "events"`. A dropped socket reconnects with 1s→30s backoff and resends the same `start`; a bounded send queue drops the newest windows instead of blocking the stream.
+- **Sessions** can start automatically on publish or manually through `POST /api/v1/analyze/sessions` (`analyze:write`) and the matching MCP tools. Sessions starting mid-GOP backfill the cached GOP before the live cursor. One session per stream; duplicates return `409`.
+- **Cluster dedup** (`analyze.cluster_dedup`, default on): RTMP relay publishes carry an HMAC stream-key marker; the receiving node recognizes it and skips analysis, so origin and edge do not analyze the same stream twice. The marker is never logged, and the token never appears in URLs or status output.
+
+Results are emitted as `core.EventAnalysisResult` through the event bus. `notify` maps them to `on_analysis` webhooks; `transcript` and `moderation` consume them in-process. Queue depths, dropped windows, reconnects, and quota/consent skips are reported by `GET /api/v1/analyze/status` (`server:read`).
+
+### Capture, Evidence, And Alarm Enrichment
+
+`capture` turns a live stream into evidence without exposing the media path:
+
+- **Snapshots** wait for the next video keyframe and decode one JPEG in an external `ffmpeg` process (H.264/H.265). **Clips** remux encoded frames into fragmented MP4 in-process, ending on the next GOP boundary after the requested duration; AAC/MP3/Opus audio is copied, other audio is omitted and marked.
+- Artifacts are bounded by count, size, age, and per-capture timeouts, and are served through `GET /api/v1/captures/{capture_id}/content` with `streams:read`. `capture.storage: s3` uploads completed artifacts to the configured S3-compatible bucket and streams them back through ranged reads.
+- **Alarm enrichment** (`alarm_enrich`) correlates a GB28181 alarm with a live channel of the reporting device, captures a JPEG snapshot and optionally a clip through the capture service, attaches recent analysis events, and emits `on_alarm_enriched`. Capture failures are recorded as `snapshot_error`/`clip_error` and the enriched event is still emitted.
+
+### Transcripts And Viewer Delivery
+
+Text results are stored by the transcript module and delivered to viewers through separate, explicitly written channels. A backend or application that wants live captions posts cues to the subtitle API; the server does not copy transcript segments into subtitle tracks.
+
+- **Rolling transcript** (`transcript`): finalized `transcript` events from `analyze` and direct `POST /api/v1/transcripts/{stream_key}` ingest are retained per stream with time, text, language, and speaker metadata. `GET` returns JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt`; `DELETE` clears one stream. Transcripts survive publisher replacement and are intentionally in-memory.
+- **HLS subtitle track**: cues posted to `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`) are served as a WebVTT rendition advertised through `EXT-X-MEDIA` in `master.m3u8` when `http_stream.subtitles.enabled` is true. Cue times use the stream's media DTS milliseconds.
+- **Burned-in subtitles**: `http_stream.subtitles.burn_in` renders a second HLS variant on demand with an external `ffmpeg` (libass + libx264), mirroring the source window's sequence numbers and discontinuities. H.264/AAC TS sources pass through untouched when no cues are present.
+- **Timed metadata**: events posted to `POST /api/v1/metadata/{stream_key}` (`metadata:write`) are written as fMP4 `emsg` boxes ahead of LL-HLS parts and `/{app}/{key}.mp4` fragments, and WebRTC viewers receive them on the `liveforge.metadata` DataChannel. H.264 SEI from the publisher is preserved in remuxed samples.
+
+### Moderation And Review
+
+`moderation` evaluates ordered rules against bounded analysis events: event type, label membership, and minimum confidence. `moderation.policies` override the top-level rules for matching rooms; the first pattern wins, and unmatched streams fall back to the default rules. Each match becomes a retained hit with a cooldown per stream and rule.
+
+- Hits start `open` and move through `acknowledged` and `resolved` in a review queue. The reviewer is the authenticated principal; reopening clears review fields, and resolving without a note keeps an earlier note.
+- `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; a replacement publisher is never disconnected.
+- Hit text passes through the privacy redactor before it is retained.
+
+Management: `GET /api/v1/moderation/events`, `GET /api/v1/moderation/reviews`, and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited), plus the MCP read/action tools.
+
+### Voice AI
+
+`voiceai` bridges SIP calls to an external duplex voice backend over WebSocket; ASR, the LLM, and TTS stay outside the server.
+
+- **Inbound** calls that match `voiceai.stream_pattern` publish into a stream and get a bridge. **Outbound** calls use `POST /api/v1/voiceai/calls` (`voiceai:call`, audited) with an Opus/G.722/PCMA/PCMU offer (G.711 only on portable builds), publish the remote side, and attach the bridge. Omitting the stream key generates one from `voiceai.outbound.stream_prefix`.
+- **Codecs**: G.711 is pure Go; G.722 (16 kHz) and Opus (48 kHz) decode and encode through `pkg/audiocodec` on `audiocodec` builds, with resampling to and from the 8 kHz PCM the backend exchanges. Portable builds report `unsupported call codec` instead of silently degrading.
+- **Controls**: energy VAD reports `speech_start`/`speech_end` and clears bot playback on barge-in; SIP INFO DTMF digits flow both ways; the backend can request an in-dialog REFER transfer; dropped backend sockets reconnect with bounded backoff and `"resume": true` while the call stays up.
+- **Recording and transcription**: caller-side 16-bit mono 8 kHz WAV is written locally or archived to S3, then posted to an HTTP ASR endpoint. Returned segments are written into the transcript module with stable `call-<call_id>-<n>` IDs.
+
+### Control Plane: REST And MCP
+
+Every AI capability is manageable without touching the media plane.
+
+| Surface | Representative endpoints | Permission |
+| --- | --- | --- |
+| Analysis | `POST, GET /api/v1/analyze/sessions`, `DELETE /{session_id}`, `GET /api/v1/analyze/status` | `analyze:write`, `server:read` |
+| Capture | `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, `GET /api/v1/captures` | `streams:read` |
+| Moderation | `GET /api/v1/moderation/events`, `GET /api/v1/moderation/reviews`, `POST /api/v1/moderation/reviews/{hit_id}` | `server:read`, `moderation:review` |
+| Transcript | `POST, GET, DELETE /api/v1/transcripts/{stream_key}`, `GET /api/v1/transcripts/status` | `transcripts:write`, `streams:read`, `server:read` |
+| Voice AI | `POST, GET /api/v1/voiceai/calls`, `DELETE /{call_id}`, `GET /api/v1/voiceai/status` | `voiceai:call`, `server:read` |
+| Quota | `GET /api/v1/quota/status` | `server:read` |
+| Privacy | `GET /api/v1/privacy/status`, `GET, PUT, DELETE /api/v1/privacy/consent/{stream_key}` | `server:read`, `streams:read`, `privacy:manage` |
+
+The MCP control plane at `POST /mcp` reuses the same bearer tokens and console sessions. Its tool set is built per request from the authenticated principal:
+
+- **Read tools**: `liveforge_list_streams`, `liveforge_get_stream`, `liveforge_server_info`, `liveforge_get_transcript` (when transcripts are enabled), `liveforge_list_analyze_sessions`, `liveforge_list_moderation_reviews`, `liveforge_list_captures`, `liveforge_list_voice_calls`, and `liveforge_quota_status`.
+- **Audited actions**: `liveforge_kick_publisher` (`streams:kick`), `liveforge_start_analysis_session` and `liveforge_stop_analysis_session` (`analyze:write`), `liveforge_review_moderation_hit` (`moderation:review`, reviewer taken from the principal), and `liveforge_dial_voice_call` and `liveforge_hangup_voice_call` (`voiceai:call`).
+
+Modules are advertised only when they are loaded; viewers never see mutating tools. REST and MCP share the same controller paths, so validation, quota `429`s, consent `403`s, and reviewer identity cannot drift. See [MCP control plane](docs/recipes/mcp-control-plane.md).
+
+### Tenancy, Cost, And Backpressure
+
+`quota` is admission-time backpressure, not a queue. Ordered tenant globs match the complete stream key; the first match wins and unmatched streams are unmanaged.
+
+- **Concurrent limits**: `max_publishers` and `max_subscribers` reject at the protocol layer through synchronous hooks that run after authentication, so rejected credentials never consume capacity. `max_analyze_sessions` covers automatic and manual sessions; manual starts return `429`, automatic sessions are skipped and counted. `max_voice_calls` returns `429` and hangs up the dialed call before a bridge is attached. `max_capture_bytes` compares completed artifact bytes over the rolling window before creating a new artifact.
+- **Cost metrics**: analysis media bytes, capture artifact bytes, and connected voice seconds are kept in 60 fixed buckets per tenant, so memory stays bounded. Analysis bytes are recorded at session end; voice seconds at bridge teardown.
+- **No shared state**: quotas, metrics, and consent are per process. There is no database or Redis dependency; every cluster node enforces its own view. See [tenant quotas](docs/recipes/tenant-quotas.md).
+
+### Privacy And Consent
+
+`privacy` is the policy layer for AI data:
+
+- **Redaction** runs before text is stored. Custom RE2 patterns run first, followed by the built-in `email`, `credit_card`, `ipv4`, and `phone` matchers; matches become `[redacted:name]`. It applies to transcript text (analysis events, HTTP ingest, voice ASR) and moderation hit text.
+- **Consent** is recorded per stream for `analyze`, `transcript`, and `recording`. A grant with an empty purpose list covers all purposes; a denial stores none; streams without a record follow `privacy.consent.default` (`allow` by default). Denied analysis skips automatic sessions and returns `403` on manual starts; denied transcript drops analysis segments and returns `403` on ingest; denied recording skips the voice recorder while the call continues.
+- Records are bounded to 4096 streams, survive a configuration reload, and reset on restart. Redaction is pattern-based best effort, not named-entity recognition. See [privacy controls](docs/recipes/privacy-controls.md).
+
+### Cluster Behavior
+
+AI coordination in a cluster is deliberately narrow. `analyze` dedup uses an HMAC relay marker on RTMP publishes: the forwarding node appends the marker to the publish query, and the receiving node skips analysis for that publish. The token is configured by `cluster.relay_token`, never appears in URLs or status output, and is hot-reloadable. RTSP, SRT, RTP, and GB28181 relay paths do not propagate publish query parameters, so the marker applies to RTMP only. Quotas and consent are enforced per node; analysis events are not aggregated across nodes.
+
+### Configuration Quick Start
+
+```yaml
+analyze:
+  enabled: true
+  endpoint: http://127.0.0.1:9000/analyze
+  stream_pattern: "live/*"
+capture:
+  enabled: true
+moderation:
+  enabled: true
+transcript:
+  enabled: true
+privacy:
+  enabled: true
+  redaction:
+    patterns: [email, credit_card, phone]
+  consent:
+    default: allow
+```
+
+FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts and voice recordings.
+
+### Extensibility
+
+A new AI capability is a module, not a fork of the pipeline:
+
+1. Implement `core.Module` (`Name`, `Init`, `Hooks`, `Close`) and register it before the API module.
+2. Consume streams through a ring-buffer reader or consume events through `core.EventBus` hooks; never import another protocol or AI module.
+3. Expose bounded views or actions through a small `core` interface when another module or the MCP plane needs them.
+4. Add its status endpoint, configuration section, schema definition, OpenAPI entry, manifest data, and a recipe. The repository's documentation contract enforces the list.
+
+### Status And Boundaries
+
+The AI roadmap is complete: analysis v2, capture, subtitles and metadata delivery, transcripts, moderation v2, alarm enrichment, voice AI v2, cluster dedup, tenant quotas, MCP module tools, and PII/consent controls.
+
+Known boundaries:
+
+- There is no in-process model, decoder, or inference runtime, by design.
+- Redaction is regular-expression based; images and audio are not redacted.
+- Transcripts and consent records are in-memory and per process.
+- Cluster analysis dedup is implemented; cross-node event aggregation is not.
+- `mute`/`blur` output-side moderation controls are not implemented.
 
 ## Features
 
