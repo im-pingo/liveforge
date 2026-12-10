@@ -10,11 +10,12 @@ import (
 const (
 	// playbackQueueDepth holds about two seconds of 20 ms audio frames.
 	playbackQueueDepth = 100
-	// playbackFrameBytes is one 20 ms G.711 payload (8 samples per millisecond).
+	// playbackFrameBytes is one 20 ms G.711 or G.722 payload (160 compressed
+	// bytes: 8 samples per millisecond at the RTP clock rate).
 	playbackFrameBytes = 160
 	// playbackTick paces one queued payload per 20 ms of call audio.
 	playbackTick = 20 * time.Millisecond
-	// playbackSampleRate is the G.711 clock rate.
+	// playbackSampleRate is the G.711 and G.722 RTP clock rate.
 	playbackSampleRate = 8000
 )
 
@@ -58,8 +59,13 @@ func (cs *CallSession) dequeuePlayback() []byte {
 
 // playbackLoop paces queued payloads to the caller as RTP audio. It is a
 // single writer for the inbound direction: the receive path never sends.
+// G.711 and G.722 payloads are byte-sliced into 20 ms packets; Opus packets
+// are already framed by the codec and are sent whole at the same cadence.
 func (cs *CallSession) playbackLoop() {
-	if cs.codec.ClockRate != playbackSampleRate {
+	framed := cs.codec.Codec == avframe.CodecOpus
+	switch cs.codec.Codec {
+	case avframe.CodecG711U, avframe.CodecG711A, avframe.CodecG722, avframe.CodecOpus:
+	default:
 		return
 	}
 	packetizer, err := rtp.NewPacketizer(cs.codec.Codec)
@@ -86,13 +92,22 @@ func (cs *CallSession) playbackLoop() {
 			continue
 		}
 		// A backend chunk larger than 20 ms must not be sent in one tick;
-		// that would play it faster than real time.
-		chunk := len(pending)
-		if chunk > playbackFrameBytes {
-			chunk = playbackFrameBytes
+		// that would play it faster than real time. Opus frames cannot be
+		// split byte-wise, and the encoder emits one packet per tick.
+		var payload []byte
+		stepMS := int64(playbackTick / time.Millisecond)
+		if framed {
+			payload = pending
+			pending = nil
+		} else {
+			chunk := len(pending)
+			if chunk > playbackFrameBytes {
+				chunk = playbackFrameBytes
+			}
+			payload = pending[:chunk]
+			pending = pending[chunk:]
+			stepMS = int64(len(payload)) * 1000 / playbackSampleRate
 		}
-		payload := pending[:chunk]
-		pending = pending[chunk:]
 
 		cs.mu.RLock()
 		conn, rtcpConn, remoteAddr := cs.conn, cs.rtcpConn, cs.remoteAddr
@@ -108,6 +123,6 @@ func (cs *CallSession) playbackLoop() {
 		if !ok {
 			return
 		}
-		dts += int64(len(payload)) * 1000 / playbackSampleRate
+		dts += stepMS
 	}
 }

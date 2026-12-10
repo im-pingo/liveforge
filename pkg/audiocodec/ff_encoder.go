@@ -318,6 +318,9 @@ func (e *FFmpegEncoder) attributeImmediatePackets(payloads [][]byte) ([]Attribut
 func (e *FFmpegEncoder) SampleRate() int { return e.sampleRate }
 func (e *FFmpegEncoder) Channels() int   { return e.channels }
 
+// Active reports whether the underlying FFmpeg context opened successfully.
+func (e *FFmpegEncoder) Active() bool { return e.ctx != nil }
+
 func (e *FFmpegEncoder) FrameSize() int {
 	if e.ctx == nil {
 		return 0

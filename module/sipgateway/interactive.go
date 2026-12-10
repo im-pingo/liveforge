@@ -11,6 +11,8 @@ import (
 	"github.com/emiago/sipgo/sip"
 	"github.com/google/uuid"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/pkg/audiocodec"
+	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/sdp"
 )
 
@@ -18,16 +20,24 @@ import (
 // that already has a publisher.
 var ErrStreamInUse = errors.New("SIP gateway stream already has a publisher")
 
-// interactiveCodec selects the G.711 codec offered by interactive calls.
-// G.711 is the narrowband format every SIP peer implements and it keeps the
-// call path free of transcoding on the portable build.
-func (gw *Gateway) interactiveCodec() (negotiatedCodec, bool) {
-	for _, name := range []string{"PCMA", "PCMU"} {
+// interactiveCodecPreference orders the audio codecs offered by outbound
+// voice AI calls. Opus and G.722 need the FFmpeg-backed audiocodec build; a
+// portable build offers G.711 only so the voice bridge can always transcode.
+var interactiveCodecPreference = []string{"OPUS", "G722", "PCMA", "PCMU"}
+
+// interactiveCodecs returns the configured codecs offered by interactive
+// calls, in preference order.
+func (gw *Gateway) interactiveCodecs() []negotiatedCodec {
+	codecs := make([]negotiatedCodec, 0, len(interactiveCodecPreference))
+	for _, name := range interactiveCodecPreference {
 		if codec, ok := configuredCodecForEncoding(gw.codecs, name); ok {
-			return codec, true
+			if (codec.Codec == avframe.CodecG722 || codec.Codec == avframe.CodecOpus) && !audiocodec.FFmpegEnabled() {
+				continue
+			}
+			codecs = append(codecs, codec)
 		}
 	}
-	return negotiatedCodec{}, false
+	return codecs
 }
 
 // DialInteractive establishes an outbound call whose remote media is
@@ -46,8 +56,8 @@ func (gw *Gateway) DialInteractive(ctx context.Context, targetURI, streamKey str
 	if err != nil {
 		return "", err
 	}
-	codec, ok := gw.interactiveCodec()
-	if !ok {
+	codecs := gw.interactiveCodecs()
+	if len(codecs) == 0 {
 		gw.metrics.setupFailures.Add(1)
 		gw.metrics.codecFailures.Add(1)
 		return "", ErrCodecMismatch
@@ -86,7 +96,7 @@ func (gw *Gateway) DialInteractive(ctx context.Context, targetURI, streamKey str
 		}
 	}()
 
-	offerBody := buildOfferSDP(gw.localIP, rtpPort, []negotiatedCodec{codec})
+	offerBody := buildOfferSDP(gw.localIP, rtpPort, codecs)
 	fromURI := sip.Uri{User: gw.sipService.ServerID(), Host: gw.sipService.Domain()}
 
 	inviteReq := sip.NewRequest(sip.INVITE, reqURI)
@@ -152,8 +162,12 @@ func (gw *Gateway) DialInteractive(ctx context.Context, targetURI, streamKey str
 		gw.metrics.setupFailures.Add(1)
 		return "", fmt.Errorf("no audio in answer SDP")
 	}
-	nc, ok := negotiateCodec(audioMedia, []string{codec.EncodingName})
-	if !ok || nc.Codec != codec.Codec {
+	preferred := make([]string, len(codecs))
+	for i, offered := range codecs {
+		preferred[i] = offered.EncodingName
+	}
+	nc, ok := negotiateCodec(audioMedia, preferred)
+	if !ok {
 		gw.metrics.setupFailures.Add(1)
 		gw.metrics.codecFailures.Add(1)
 		return "", ErrCodecMismatch
