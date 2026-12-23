@@ -92,6 +92,15 @@ or LL-HLS. LL-HLS subtitles cover completed full segments; partial segments are
 not subtitled. Subtitle segments use the same media sequence numbers as the
 media playlist so clients pair them by position.
 
+Live TS HLS and LL-HLS media playlists also emit a
+`CLASS="com.liveforge.subtitle"` `EXT-X-DATERANGE` for every retained cue that
+overlaps the playlist window, aligned with the playlist's
+`EXT-X-PROGRAM-DATE-TIME` anchor: `ID="liveforge-subtitle-<start>-<hash>"`
+(stable for the same start, end, and text), `START-DATE`, `END-DATE`,
+`DURATION`, `X-LIVEFORGE-TEXT`, `X-LIVEFORGE-START-MS`, and
+`X-LIVEFORGE-END-MS`. This lets a player render captions directly from the
+media playlist without loading the WebVTT rendition.
+
 ## Errors and limits
 
 | Status | Meaning |

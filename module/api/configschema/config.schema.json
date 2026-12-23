@@ -1093,6 +1093,13 @@
           "minimum": 1,
           "x-liveforge-reload": "restart_required"
         },
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "Viewer output delay in milliseconds. Viewer-facing outputs read the ring buffer at a delayed cursor while analysis, moderation, recording, and DVR stay on the live cursor. Zero disables the delay.",
+          "x-liveforge-reload": "hot_reload"
+        },
         "idle_timeout": {
           "$ref": "#/$defs/duration",
           "x-liveforge-reload": "hot_reload"
@@ -2136,6 +2143,16 @@
           "maximum": 4096,
           "x-liveforge-reload": "restart_required"
         },
+        "slate_stream": {
+          "type": "string",
+          "description": "Backup stream key played by rules with action slate. The stream must be publishing when the action fires.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "slate_duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum time a slate stays on air before the stream waits for its publisher (0 to 10m; default 30s).",
+          "x-liveforge-reload": "hot_reload"
+        },
         "rules": {
           "type": "array",
           "description": "Rules are evaluated in order; the first match wins.",
@@ -2162,9 +2179,16 @@
                 "enum": [
                   "",
                   "event",
-                  "kick"
+                  "kick",
+                  "mute",
+                  "cut",
+                  "slate"
                 ],
-                "description": "event records and emits only; kick also disconnects the publisher."
+                "description": "event records and emits only; kick also disconnects the publisher; mute replaces viewer audio in the matched window with silence frames; cut drops viewer output until the next keyframe; slate switches the stream to moderation.slate_stream."
+              },
+              "duration": {
+                "$ref": "#/$defs/duration",
+                "description": "Action window used when the analysis event carries no start_ms/end_ms bounds (0 to 10m; default 5s)."
               }
             },
             "required": [
@@ -2187,6 +2211,14 @@
               "cooldown": {
                 "$ref": "#/$defs/duration",
                 "description": "Per stream and rule suppression window for this policy."
+              },
+              "slate_stream": {
+                "type": "string",
+                "description": "Backup stream key for slate rules in this policy; empty inherits moderation.slate_stream."
+              },
+              "slate_duration": {
+                "$ref": "#/$defs/duration",
+                "description": "Maximum time a slate stays on air for this policy; zero inherits moderation.slate_duration."
               },
               "rules": {
                 "type": "array",
@@ -2213,9 +2245,16 @@
                       "enum": [
                         "",
                         "event",
-                        "kick"
+                        "kick",
+                        "mute",
+                        "cut",
+                        "slate"
                       ],
-                      "description": "event records and emits only; kick also disconnects the publisher."
+                      "description": "event records and emits only; kick also disconnects the publisher; mute replaces viewer audio in the matched window with silence frames; cut drops viewer output until the next keyframe; slate switches the stream to the policy or top-level slate_stream."
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/duration",
+                      "description": "Action window used when the analysis event carries no start_ms/end_ms bounds (0 to 10m; default 5s)."
                     }
                   },
                   "required": [

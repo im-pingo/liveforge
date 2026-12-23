@@ -43,6 +43,11 @@ func TestValidateModerationConfigRejectsInvalidValues(t *testing.T) {
 		{"negative score", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", MinScore: -0.1}} }, "min_score"},
 		{"score above one", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", MinScore: 1.1}} }, "min_score"},
 		{"unknown action", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "drop"}} }, "action"},
+		{"negative rule duration", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "mute", Duration: -time.Second}} }, "duration"},
+		{"large rule duration", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "cut", Duration: 11 * time.Minute}} }, "duration"},
+		{"slate without slate stream", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "slate"}} }, "slate_stream"},
+		{"negative slate duration", func(c *ModerationConfig) { c.SlateDuration = -time.Second }, "slate_duration"},
+		{"large slate duration", func(c *ModerationConfig) { c.SlateDuration = 11 * time.Minute }, "slate_duration"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -89,6 +94,12 @@ func TestValidateModerationPolicies(t *testing.T) {
 		{"policy rule invalid", func(c *ModerationConfig) {
 			c.Policies = []ModerationPolicy{{StreamPattern: "*", Rules: []ModerationRule{{Type: "x", Action: "drop"}}}}
 		}, "action"},
+		{"policy slate without slate stream", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: "*", Rules: []ModerationRule{{Type: "x", Action: "slate"}}}}
+		}, "slate_stream"},
+		{"policy negative slate duration", func(c *ModerationConfig) {
+			c.Policies = []ModerationPolicy{{StreamPattern: "*", SlateDuration: -time.Second, Rules: []ModerationRule{{Type: "x"}}}}
+		}, "slate_duration"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -129,5 +140,59 @@ func TestSampleConfigLoadsWithDisabledModeration(t *testing.T) {
 	}
 	if cfg.Moderation.Cooldown != 30*time.Second || cfg.Moderation.HistorySize != 256 {
 		t.Fatalf("sample moderation defaults were not applied: %+v", cfg.Moderation)
+	}
+}
+
+func TestValidateModerationOutputActions(t *testing.T) {
+	cfg := Defaults().Moderation
+	cfg.Enabled = true
+	cfg.Rules = []ModerationRule{
+		{Type: "moderation", Action: "mute"},
+		{Type: "moderation", Action: "cut", Duration: 2 * time.Second},
+	}
+	if err := ValidateModerationConfig(cfg); err != nil {
+		t.Fatalf("mute/cut rules rejected: %v", err)
+	}
+
+	cfg.SlateStream = "live/slate"
+	cfg.SlateDuration = 15 * time.Second
+	cfg.Rules = append(cfg.Rules, ModerationRule{Type: "moderation", Action: "slate"})
+	if err := ValidateModerationConfig(cfg); err != nil {
+		t.Fatalf("slate rule with slate_stream rejected: %v", err)
+	}
+
+	cfg.Rules = []ModerationRule{{Type: "moderation", Action: "slate"}}
+	cfg.SlateStream = ""
+	cfg.Policies = []ModerationPolicy{{
+		StreamPattern: "*",
+		SlateStream:   "live/policy-slate",
+		Rules:         []ModerationRule{{Type: "moderation", Action: "slate"}},
+	}}
+	if err := ValidateModerationConfig(cfg); err == nil || !strings.Contains(err.Error(), "slate_stream") {
+		t.Fatalf("default slate rule without default slate_stream error = %v, want slate_stream rejection", err)
+	}
+	cfg.Rules = []ModerationRule{{Type: "moderation", Action: "mute"}}
+	if err := ValidateModerationConfig(cfg); err != nil {
+		t.Fatalf("policy slate_stream should satisfy policy slate rule: %v", err)
+	}
+}
+
+func TestValidateStreamDelayMS(t *testing.T) {
+	cfg := Defaults()
+	cfg.Stream.DelayMS = 0
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("delay_ms=0 rejected: %v", err)
+	}
+	cfg.Stream.DelayMS = 60000
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("delay_ms=60000 rejected: %v", err)
+	}
+	cfg.Stream.DelayMS = -1
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "stream.delay_ms") {
+		t.Fatalf("Validate() error = %v, want stream.delay_ms rejection", err)
+	}
+	cfg.Stream.DelayMS = 60001
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "stream.delay_ms") {
+		t.Fatalf("Validate() error = %v, want stream.delay_ms rejection", err)
 	}
 }

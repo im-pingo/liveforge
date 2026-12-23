@@ -66,7 +66,7 @@ func (m *Module) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stream not found or not publishing", http.StatusNotFound)
 		return
 	}
-	startup := stream.StartupSnapshot()
+	startup := stream.ViewerSnapshot()
 	releaseSubscriber, err := stream.AddSubscriberForGeneration(subscribeCtx.Protocol, startup.Generation)
 	if err != nil {
 		http.Error(w, "publisher generation is no longer available", http.StatusServiceUnavailable)

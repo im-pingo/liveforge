@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -136,6 +137,15 @@ type Stream struct {
 	simulcast                *SimulcastFamily
 	aigcMu                   sync.Mutex
 	aigc                     *AIGCState
+
+	// Output delay and viewer-only output directives. Guarded by writeMu
+	// except for the atomics read lock-free by viewer readers.
+	delayRelease atomic.Int64
+	delayPending []delayFrame
+	delayHead    int
+	delayMaxDTS  int64
+	lastDTS      atomic.Int64
+	directives   atomic.Pointer[[]*outputDirective]
 }
 
 var streamInstanceSequence atomic.Uint64
@@ -165,13 +175,14 @@ func normalizeGOPConfig(cfg config.StreamConfig) config.StreamConfig {
 // NewStream creates a new Stream in idle state.
 func NewStream(key string, cfg config.StreamConfig, limits config.LimitsConfig, bus *EventBus) *Stream {
 	cfg = normalizeGOPConfig(cfg)
+	ringSize := delayRingSize(cfg.RingBufferSize, cfg.DelayMS)
 	s := &Stream{
 		key:                   key,
 		instanceID:            streamInstanceSequence.Add(1),
 		config:                cfg,
 		limits:                limits,
 		state:                 StreamStateIdle,
-		ringBuffer:            util.NewRingBuffer[*avframe.AVFrame](cfg.RingBufferSize),
+		ringBuffer:            util.NewRingBuffer[*avframe.AVFrame](ringSize),
 		eventBus:              bus,
 		subscribers:           make(map[string]int),
 		usedPublisherIDs:      make(map[string]struct{}),
@@ -179,6 +190,8 @@ func NewStream(key string, cfg config.StreamConfig, limits config.LimitsConfig, 
 		seqHeaderReady:        make(chan struct{}),
 		startupStateChanged:   make(chan struct{}),
 	}
+	s.delayMaxDTS = math.MinInt64
+	s.lastDTS.Store(math.MinInt64)
 	s.muxerManager = NewMuxerManager(s, cfg.RingBufferSize)
 	s.feedbackRouter = NewFeedbackRouter(cfg.Feedback)
 	return s
@@ -224,8 +237,12 @@ func (s *Stream) UpdatePolicy(cfg config.StreamConfig, limits config.LimitsConfi
 	cfg = normalizeGOPConfig(cfg)
 	s.writeMu.Lock()
 	s.mu.Lock()
+	delayChanged := cfg.DelayMS != s.config.DelayMS
 	s.config = cfg
 	s.limits = limits
+	if delayChanged {
+		s.resetDelayStateLocked(s.ringBuffer.WriteCursor())
+	}
 	if !cfg.GOPCache || cfg.GOPCacheNum <= 0 {
 		s.gopCache = nil
 		s.gopStarts = nil
@@ -275,6 +292,9 @@ func (s *Stream) UpdatePolicy(cfg config.StreamConfig, limits config.LimitsConfi
 	}
 	s.mu.Unlock()
 	s.writeMu.Unlock()
+	if delayChanged {
+		s.ringBuffer.Notify()
+	}
 	if feedback != nil {
 		feedback.UpdateConfig(cfg.Feedback)
 	}
@@ -328,6 +348,8 @@ func (s *Stream) SetPublisher(pub Publisher) error {
 	s.closeGenerationLocked()
 	s.publisherGeneration++
 	s.generationStartCursor = s.ringBuffer.WriteCursor()
+	s.resetDelayStateLocked(s.generationStartCursor)
+	s.directives.Store(nil)
 	s.gopCache = nil
 	s.gopStarts = nil
 	s.gopBytes = nil
@@ -473,6 +495,7 @@ func (s *Stream) closeGenerationLocked() {
 	// the exact exclusive upper bound for this generation in the shared ring.
 	s.generationBoundary.endCursor.Store(s.ringBuffer.WriteCursor())
 	s.generationBoundary.ended.Store(true)
+	s.releaseDelayLocked()
 	close(s.generationDone)
 }
 
@@ -749,6 +772,7 @@ func (s *Stream) writeFrameLocked(frame *avframe.AVFrame) bool {
 	}
 
 	s.stats.recordFrame(len(frame.Payload), frame.MediaType.IsVideo())
+	s.delayRelease.Store(s.advanceDelayLocked(s.ringBuffer.WriteCursor(), frame))
 	s.ringBuffer.Write(frame)
 	return true
 }
@@ -964,8 +988,13 @@ type StreamStartupSnapshot struct {
 	SourceCursor          int64
 	GenerationDone        <-chan struct{}
 	Ready                 bool
-	audioCodecEpoch       uint64
-	generationBoundary    *streamGenerationBoundary
+	// Viewer marks snapshots created for viewer-facing protocols. Viewer
+	// snapshots apply output delay and moderation output directives.
+	Viewer bool
+	// Delayed reports that LiveCursor is the delayed release cursor.
+	Delayed            bool
+	audioCodecEpoch    uint64
+	generationBoundary *streamGenerationBoundary
 }
 
 // GenerationEndCursor returns the exclusive source-ring boundary captured

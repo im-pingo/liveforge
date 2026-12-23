@@ -355,6 +355,7 @@ type StreamConfig struct {
 	GOPCacheMaxDuration time.Duration      `yaml:"gop_cache_max_duration"`
 	GOPCacheMaxBytes    int64              `yaml:"gop_cache_max_bytes"`
 	RingBufferSize      int                `yaml:"ring_buffer_size"`
+	DelayMS             int                `yaml:"delay_ms"`
 	IdleTimeout         time.Duration      `yaml:"idle_timeout"`
 	NoPublisherTimeout  time.Duration      `yaml:"no_publisher_timeout"`
 	SlowConsumer        SlowConsumerConfig `yaml:"slow_consumer"`
@@ -632,6 +633,8 @@ type AnalyzeConfig struct {
 
 // ModerationConfig applies policy to analysis results. It never decodes media
 // itself: rules match the bounded events produced by the analysis backend.
+// SlateStream names the backup stream played by the "slate" action;
+// SlateDuration bounds how long the slate stays on air.
 type ModerationConfig struct {
 	Enabled       bool               `yaml:"enabled"`
 	StreamPattern string             `yaml:"stream_pattern"`
@@ -639,25 +642,34 @@ type ModerationConfig struct {
 	HistorySize   int                `yaml:"history_size"`
 	Rules         []ModerationRule   `yaml:"rules"`
 	Policies      []ModerationPolicy `yaml:"policies"`
+	SlateStream   string             `yaml:"slate_stream"`
+	SlateDuration time.Duration      `yaml:"slate_duration"`
 }
 
 // ModerationPolicy overrides the default moderation rules for streams that
 // match its glob. Policies are evaluated in order; the first match wins, and
-// streams that match no policy fall back to the top-level rules.
+// streams that match no policy fall back to the top-level rules. An empty
+// SlateStream or zero SlateDuration inherits the top-level moderation value.
 type ModerationPolicy struct {
 	StreamPattern string           `yaml:"stream_pattern"`
 	Cooldown      time.Duration    `yaml:"cooldown"`
 	Rules         []ModerationRule `yaml:"rules"`
+	SlateStream   string           `yaml:"slate_stream"`
+	SlateDuration time.Duration    `yaml:"slate_duration"`
 }
 
 // ModerationRule matches one kind of analysis result. Action is "event"
-// (default) to record and emit only, or "kick" to also disconnect the
-// publisher that produced the matching window.
+// (default) to record and emit only, "kick" to disconnect the publisher,
+// "mute" or "cut" to apply a viewer-only output directive over the matching
+// DTS window, or "slate" to switch the stream to the configured backup
+// source. Duration extends the action window when the analysis event carries
+// no usable start_ms/end_ms bounds.
 type ModerationRule struct {
-	Type     string  `yaml:"type"`
-	Label    string  `yaml:"label"`
-	MinScore float64 `yaml:"min_score"`
-	Action   string  `yaml:"action"`
+	Type     string        `yaml:"type"`
+	Label    string        `yaml:"label"`
+	MinScore float64       `yaml:"min_score"`
+	Action   string        `yaml:"action"`
+	Duration time.Duration `yaml:"duration"`
 }
 
 // TranscriptConfig controls the rolling per-stream transcript built from

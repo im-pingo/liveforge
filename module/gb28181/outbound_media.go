@@ -270,7 +270,7 @@ func (s *outboundMediaSession) runMedia() error {
 			return fmt.Errorf("GB28181 outbound media header: %w", err)
 		}
 	}
-	reader := s.stream.RingBuffer().NewReaderAt(s.snapshot.LiveCursor)
+	reader := s.stream.ViewerReaderAt(s.snapshot.LiveCursor)
 	defer reader.Close()
 	if s.audio != nil {
 		return s.runTranscodedMedia(readCtx, muxer, s.snapshot.ReplayFrames, reader, s.audio)
@@ -858,7 +858,7 @@ func (m *Module) prepareGBOutboundMedia(ctx context.Context, streamKey string) (
 	if !ok {
 		return gbOutboundMediaSource{}, fmt.Errorf("%w: receive stream %q", ErrLabInvalidRequest, streamKey)
 	}
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	if pending.Generation == 0 || pending.GenerationDone == nil || pending.PublisherID == "" ||
 		!stream.IsPublisherGeneration(pending.Generation) {
 		return gbOutboundMediaSource{}, fmt.Errorf("%w: receive stream %q", ErrLabInvalidRequest, streamKey)
@@ -1030,7 +1030,7 @@ func waitGBStartup(ctx context.Context, stream *core.Stream, pending core.Stream
 	}
 
 	startupCtx, cancel := bindGBGeneration(ctx, pending)
-	snapshot, ok := stream.WaitForStartup(startupCtx)
+	snapshot, ok := stream.WaitForViewerStartup(startupCtx)
 	cancel()
 	if !ok || snapshot.Generation != pending.Generation || snapshot.PublisherID != pending.PublisherID {
 		return core.StreamStartupSnapshot{}, false

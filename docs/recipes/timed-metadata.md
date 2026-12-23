@@ -81,7 +81,16 @@ defaults to `urn:liveforge:metadata`; `id` is assigned monotonically when zero.
   media, so events line up with the player's timeline.
 - **Plain HLS (`/{app}/{key}.m3u8`) is MPEG-TS** and has no `emsg` support.
   Text results should use `http_stream.subtitles`; see
-  [HLS WebVTT subtitles](hls-subtitles.md).
+  [HLS WebVTT subtitles](hls-subtitles.md). Both live TS HLS and LL-HLS
+  playlists carry a `CLASS="com.liveforge.metadata"` `EXT-X-DATERANGE` for
+  every retained event overlapping the playlist window, aligned with
+  `EXT-X-PROGRAM-DATE-TIME`: `ID="liveforge-metadata-<id>"`, `START-DATE`,
+  optional `END-DATE`/`DURATION`, and `X-LIVEFORGE-SCHEME`,
+  `X-LIVEFORGE-VALUE`, `X-LIVEFORGE-TIME-MS`, optional
+  `X-LIVEFORGE-DURATION-MS`, and `X-LIVEFORGE-DATA` (hex-encoded `data` when
+  it is at most 256 bytes). LL-HLS playlists emit
+  `EXT-X-PROGRAM-DATE-TIME` for each completed segment and for the
+  in-progress segment's parts.
 - **SEI** — H.264 SEI NAL units are retained in fMP4 samples. H.265 prefix and
   suffix SEI are retained because only VPS/SPS/PPS are stripped. SEI is in-band
   and visible to native players and recording tools, but browsers do not expose
@@ -103,6 +112,6 @@ should treat `emsg` as live-only metadata.
 ## Verification
 
 ```bash
-CGO_ENABLED=0 go test ./module/httpstream -run 'Metadata|Emsg' -count=1
+CGO_ENABLED=0 go test ./module/httpstream -run 'Metadata|Emsg|DateRange' -count=1
 CGO_ENABLED=0 go test ./pkg/muxer/fmp4 -run 'Emsg' -count=1
 ```

@@ -91,7 +91,7 @@ A publish enters `core.StreamHub` once. AI modules attach consumers to that stre
 | `analyze` | GOP-aligned analysis windows as HTTP jobs or one streaming WebSocket per session, with bounded events back | HTTP or WebSocket analysis backend | `analyze.*`, `analyze.mode` | [analysis](docs/recipes/analysis-backend.md), [streaming](docs/recipes/analyze-streaming.md) |
 | `capture` | JPEG snapshots and fMP4 clips from live streams | `ffmpeg` for snapshots only | `capture.*`, `capture.storage` | [capture](docs/recipes/media-capture.md), [artifact storage](docs/recipes/artifact-storage.md) |
 | `transcript` | Rolling per-stream text with time/text filters and WebVTT output | none | `transcript.*` | [transcript](docs/recipes/transcript.md) |
-| `moderation` | Ordered rules and per-room policies over analysis events, review queue, optional publisher kick | `analyze` | `moderation.*` | [moderation](docs/recipes/moderation.md) |
+| `moderation` | Ordered rules and per-room policies over analysis events, review queue, publisher kick, and viewer-side mute, cut, or slate with `stream.delay_ms` pre-air delay | `analyze` | `moderation.*`, `stream.delay_ms` | [moderation](docs/recipes/moderation.md), [pre-air moderation](docs/recipes/pre-air-moderation.md) |
 | `alarm_enrich` | GB28181 alarm → live channel → snapshot/clip → recent events → enriched event | `gb28181`, `capture` | `alarm_enrich.*` | [alarm enrichment](docs/recipes/alarm-enrichment.md) |
 | `voiceai` | Duplex voice bridge for SIP calls: outbound dial, VAD barge-in, DTMF, REFER transfer, recording, ASR write-back | SIP gateway and a WebSocket backend; `audiocodec` for G.722/Opus | `voiceai.*` | [voice AI](docs/recipes/voice-ai-bridge.md) |
 | `quota` | Ordered tenant limits and rolling cost metrics | none | `quota.*` | [tenant quotas](docs/recipes/tenant-quotas.md) |
@@ -125,6 +125,7 @@ Text results are stored by the transcript module and delivered to viewers throug
 - **HLS subtitle track**: cues posted to `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`) are served as a WebVTT rendition advertised through `EXT-X-MEDIA` in `master.m3u8` when `http_stream.subtitles.enabled` is true. Cue times use the stream's media DTS milliseconds.
 - **Burned-in subtitles**: `http_stream.subtitles.burn_in` renders a second HLS variant on demand with an external `ffmpeg` (libass + libx264), mirroring the source window's sequence numbers and discontinuities. H.264/AAC TS sources pass through untouched when no cues are present.
 - **Timed metadata**: events posted to `POST /api/v1/metadata/{stream_key}` (`metadata:write`) are written as fMP4 `emsg` boxes ahead of LL-HLS parts and `/{app}/{key}.mp4` fragments, and WebRTC viewers receive them on the `liveforge.metadata` DataChannel. H.264 SEI from the publisher is preserved in remuxed samples.
+- **Playlist date ranges**: live TS HLS and LL-HLS playlists carry `EXT-X-PROGRAM-DATE-TIME` (LL-HLS also marks the in-progress segment's parts) and `EXT-X-DATERANGE` tags for timed metadata (`CLASS="com.liveforge.metadata"`) and subtitle cues (`CLASS="com.liveforge.subtitle"`) overlapping the playlist window, alongside the AIGC date ranges. Event times map linearly from the playlist's program-time anchor.
 
 ### Moderation And Review
 
@@ -132,6 +133,8 @@ Text results are stored by the transcript module and delivered to viewers throug
 
 - Hits start `open` and move through `acknowledged` and `resolved` in a review queue. The reviewer is the authenticated principal; reopening clears review fields, and resolving without a note keeps an earlier note.
 - `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; a replacement publisher is never disconnected.
+- `action: mute` replaces viewer audio in the matched DTS window with pre-encoded silence frames (G.711A `0xD5`, G.711U `0xFF`, Opus `F8 FF FE`; other codecs drop the frame) without decoding; `action: cut` drops viewer output from the window start until the first keyframe at or after the window end; `action: slate` disconnects the publisher and plays `moderation.slate_stream` for up to `slate_duration`. Mute and cut affect viewer output only; internal consumers keep the live stream. Blur requires decoding and is not implemented in-process.
+- Set `stream.delay_ms` (0–60000, default 0) to hold viewer outputs behind the live edge so analysis and moderation can react before viewers see the window; analysis, moderation, recording, and DVR stay live. See [pre-air moderation](docs/recipes/pre-air-moderation.md).
 - Hit text passes through the privacy redactor before it is retained.
 
 Management: `GET /api/v1/moderation/events`, `GET /api/v1/moderation/reviews`, and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited), plus the MCP read/action tools.
@@ -242,7 +245,7 @@ Known boundaries:
 - Redaction is regular-expression based; images and audio are not redacted.
 - Transcripts and consent records are in-memory and per process.
 - Cluster analysis dedup is implemented; cross-node event aggregation is not.
-- `mute`/`blur` output-side moderation controls are not implemented.
+- Output-side moderation implements `mute`, `cut`, and `slate` (with `stream.delay_ms` for pre-air delay); `blur` is not implemented in-process because it requires decoding.
 
 ## Features
 
@@ -289,7 +292,7 @@ GB28181 alarm `MESSAGE` notifications are validated against the device registry,
 
 With `alarm_enrich.enabled`, each alarm is correlated with a live channel of the reporting device, a JPEG snapshot (and optionally a clip) is captured through the `capture` module, recent analysis events for that stream are attached, and the result is emitted as `on_alarm_enriched` for webhooks. See [alarm enrichment](docs/recipes/alarm-enrichment.md).
 
-The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. `moderation.policies` override the default rules for matching rooms: the first matching pattern wins, and unmatched streams fall back to `rules`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. Each hit starts `open`; operators acknowledge or resolve it through `GET /api/v1/moderation/reviews` and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited). A rule with `action: kick` disconnects only the publisher that produced the analyzed window. See [analysis-driven moderation](docs/recipes/moderation.md).
+The optional `moderation` module applies ordered rules to the bounded events returned by `analyze`. `moderation.policies` override the default rules for matching rooms: the first matching pattern wins, and unmatched streams fall back to `rules`. Matches are retained at `GET /api/v1/moderation/events`, emitted as `on_moderation`, and deduplicated per stream and rule by a cooldown. Each hit starts `open`; operators acknowledge or resolve it through `GET /api/v1/moderation/reviews` and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited). A rule with `action: kick` disconnects only the publisher that produced the analyzed window; `mute`, `cut`, and `slate` apply viewer-side actions over the matched media window, and `stream.delay_ms` delays viewer-facing outputs so those actions take effect before viewers reach the window. See [analysis-driven moderation](docs/recipes/moderation.md) and [pre-air moderation](docs/recipes/pre-air-moderation.md).
 
 ### Rolling Transcript
 

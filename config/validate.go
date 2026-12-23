@@ -47,6 +47,9 @@ func Validate(cfg *Config) error {
 	if cfg.Stream.RingBufferSize <= 0 {
 		return fmt.Errorf("stream.ring_buffer_size must be greater than zero")
 	}
+	if cfg.Stream.DelayMS < 0 || cfg.Stream.DelayMS > 60000 {
+		return fmt.Errorf("stream.delay_ms must be between 0 and 60000")
+	}
 	if cfg.Stream.GOPCacheNum < 0 {
 		return fmt.Errorf("stream.gop_cache_num must not be negative")
 	}
@@ -242,8 +245,11 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 	if len(cfg.Rules) == 0 && len(cfg.Policies) == 0 {
 		return fmt.Errorf("moderation.rules or moderation.policies must contain at least one rule when moderation is enabled")
 	}
-	if err := validateModerationRules("moderation.rules", cfg.Rules); err != nil {
+	if err := validateModerationRules("moderation.rules", cfg.Rules, strings.TrimSpace(cfg.SlateStream) != ""); err != nil {
 		return err
+	}
+	if cfg.SlateDuration < 0 || cfg.SlateDuration > 10*time.Minute {
+		return fmt.Errorf("moderation.slate_duration must be between 0 and 10m")
 	}
 	for i, policy := range cfg.Policies {
 		if strings.TrimSpace(policy.StreamPattern) == "" {
@@ -255,14 +261,18 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 		if len(policy.Rules) == 0 {
 			return fmt.Errorf("moderation.policies[%d].rules must contain at least one rule", i)
 		}
-		if err := validateModerationRules(fmt.Sprintf("moderation.policies[%d].rules", i), policy.Rules); err != nil {
+		if policy.SlateDuration < 0 || policy.SlateDuration > 10*time.Minute {
+			return fmt.Errorf("moderation.policies[%d].slate_duration must be between 0 and 10m", i)
+		}
+		hasSlate := strings.TrimSpace(policy.SlateStream) != "" || strings.TrimSpace(cfg.SlateStream) != ""
+		if err := validateModerationRules(fmt.Sprintf("moderation.policies[%d].rules", i), policy.Rules, hasSlate); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateModerationRules(prefix string, rules []ModerationRule) error {
+func validateModerationRules(prefix string, rules []ModerationRule, hasSlateStream bool) error {
 	for i, rule := range rules {
 		if strings.TrimSpace(rule.Type) == "" {
 			return fmt.Errorf("%s[%d].type must not be blank", prefix, i)
@@ -270,10 +280,17 @@ func validateModerationRules(prefix string, rules []ModerationRule) error {
 		if rule.MinScore < 0 || rule.MinScore > 1 {
 			return fmt.Errorf("%s[%d].min_score must be between 0 and 1", prefix, i)
 		}
+		if rule.Duration < 0 || rule.Duration > 10*time.Minute {
+			return fmt.Errorf("%s[%d].duration must be between 0 and 10m", prefix, i)
+		}
 		switch rule.Action {
-		case "", "event", "kick":
+		case "", "event", "kick", "mute", "cut":
+		case "slate":
+			if !hasSlateStream {
+				return fmt.Errorf("%s[%d].action slate requires moderation.slate_stream", prefix, i)
+			}
 		default:
-			return fmt.Errorf("%s[%d].action must be event or kick", prefix, i)
+			return fmt.Errorf("%s[%d].action must be event, kick, mute, cut or slate", prefix, i)
 		}
 	}
 	return nil

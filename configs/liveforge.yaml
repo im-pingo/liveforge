@@ -188,6 +188,10 @@ stream:
     gop_cache_max_duration: 10s
     gop_cache_max_bytes: 33554432
     ring_buffer_size: 1024
+    # Viewer output delay in milliseconds (0-60000). Viewer-facing outputs read
+    # the ring buffer at a delayed cursor while analysis, moderation, recording,
+    # and DVR stay live. Pair with moderation mute/cut for pre-air moderation.
+    delay_ms: 0
     idle_timeout: 30s
     no_publisher_timeout: 15s
     slow_consumer:
@@ -340,12 +344,16 @@ analyze:
     headers: {}
 moderation:
     # Analysis-driven moderation. Rules match the bounded events returned by
-    # the analyze backend; no media is decoded here. Set a rule action to
-    # "kick" to disconnect the publisher that produced a matching window.
+    # the analyze backend; no media is decoded here. Rule actions are "event",
+    # "kick" (disconnect the publisher), "mute" (viewer silence frames),
+    # "cut" (viewer drop to the next keyframe), and "slate" (switch to
+    # slate_stream for slate_duration).
     enabled: false
     stream_pattern: "*"
     cooldown: 30s
     history_size: 256
+    slate_stream: ""
+    slate_duration: 30s
     rules: []
     # rules:
     #   - type: moderation

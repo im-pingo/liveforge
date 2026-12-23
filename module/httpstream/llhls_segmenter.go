@@ -220,7 +220,7 @@ func (s *LLHLSSegmenter) discardCurrent() {
 }
 
 func (s *LLHLSSegmenter) initMuxer(stream *core.Stream) {
-	s.initMuxerSnapshot(stream, stream.StartupSnapshot())
+	s.initMuxerSnapshot(stream, stream.ViewerSnapshot())
 }
 
 func (s *LLHLSSegmenter) initMuxerSnapshot(stream *core.Stream, snapshot core.StreamStartupSnapshot) {
@@ -282,7 +282,7 @@ func (s *LLHLSSegmenter) initMuxerSnapshot(stream *core.Stream, snapshot core.St
 }
 
 func (s *LLHLSSegmenter) selectAudioPlan(stream *core.Stream) muxerAudioPlan {
-	return s.selectAudioPlanSnapshot(stream, stream.StartupSnapshot())
+	return s.selectAudioPlanSnapshot(stream, stream.ViewerSnapshot())
 }
 
 func (s *LLHLSSegmenter) selectAudioPlanSnapshot(stream *core.Stream, snapshot core.StreamStartupSnapshot) muxerAudioPlan {

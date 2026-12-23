@@ -342,7 +342,7 @@ func (m *Module) process(j *job) {
 		Protocol:            "analyze",
 		Extra: map[string]any{
 			"job_id": j.JobID,
-			"window": j.Window,
+			"window": core.AnalysisWindow{StartMS: j.Window.StartMS, EndMS: j.Window.EndMS},
 			"events": events,
 		},
 	}); err != nil {

@@ -114,7 +114,7 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	if selectedFamily != nil {
 		var active bool
 		pending, lifecycleStartup, active = captureWHEPSimulcastStartup(parentStream, stream, selectedFamily)
@@ -434,8 +434,8 @@ func normalizeWHEPMode(value string) string {
 }
 
 func captureWHEPSimulcastStartup(parent, selected *core.Stream, family *core.SimulcastFamily) (core.StreamStartupSnapshot, core.StreamStartupSnapshot, bool) {
-	startup := selected.StartupSnapshot()
-	lifecycle := parent.StartupSnapshot()
+	startup := selected.ViewerSnapshot()
+	lifecycle := parent.ViewerSnapshot()
 	active := family.Active() && startup.Generation == family.Generation() && lifecycle.Generation == family.Generation()
 	return startup, lifecycle, active
 }
@@ -458,7 +458,7 @@ func waitWHEPStartup(ctx context.Context, stream *core.Stream, pending core.Stre
 		case <-waitCtx.Done():
 		}
 	}()
-	snapshot, ok := stream.WaitForStartup(waitCtx)
+	snapshot, ok := stream.WaitForViewerStartup(waitCtx)
 	cancel()
 	<-watcherDone
 	if !ok || snapshot.Generation != pending.Generation || snapshot.PublisherID != pending.PublisherID {

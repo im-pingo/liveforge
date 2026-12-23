@@ -368,7 +368,7 @@ func (h *Handler) onPlay(vals []any) error {
 		_ = h.sendOnStatus("error", "NetStream.Play.Rejected", err.Error())
 		return fmt.Errorf("play %s: %w", h.streamKey, err)
 	}
-	startup := stream.StartupSnapshot()
+	startup := stream.ViewerSnapshot()
 	releaseSubscriber, err := stream.AddSubscriberForGeneration("rtmp", startup.Generation)
 	if err != nil {
 		_ = h.sendOnStatus("error", "NetStream.Play.Rejected", err.Error())

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 // LLHLSPart represents a partial segment.
@@ -23,6 +24,7 @@ type LLHLSSegment struct {
 	Duration      float64      // total duration in seconds
 	StartDTS      int64        // first media DTS in milliseconds
 	EndDTS        int64        // exclusive media DTS boundary in milliseconds
+	ProgramTime   time.Time    // wall-clock start, exposed as EXT-X-PROGRAM-DATE-TIME
 	Parts         []*LLHLSPart // partial segments
 	Discontinuity bool
 	// DiscontinuitySequence is the cumulative number of EXT-X-DISCONTINUITY
@@ -38,6 +40,21 @@ type LLHLSPlaylist struct {
 	basePath      string  // URL prefix for segments, e.g. "/live/stream1"
 	container     string  // "fmp4" or "ts"
 	initVersion   string  // content-derived cache key for the current init segment
+
+	// Timeline tags derived from the media timeline and the stream's AI
+	// metadata. They are rendered before the media segments.
+	aigcLine           string
+	dateRangeLine      string
+	currentProgramTime time.Time
+}
+
+// SetTimelineMetadata configures the EXT-X-DATERANGE tags (AIGC declarations
+// and timed AI events or subtitles) and the program time of the in-progress
+// segment. The manager calls it under its lock before Generate.
+func (p *LLHLSPlaylist) SetTimelineMetadata(aigcLine, dateRangeLine string, currentProgramTime time.Time) {
+	p.aigcLine = aigcLine
+	p.dateRangeLine = dateRangeLine
+	p.currentProgramTime = currentProgramTime
 }
 
 // NewLLHLSPlaylist creates a new playlist generator.
@@ -115,6 +132,9 @@ func (p *LLHLSPlaylist) Generate(segments []*LLHLSSegment, currentParts []*LLHLS
 		fmt.Fprintf(&sb, "#EXT-X-DISCONTINUITY-SEQUENCE:%d\n", segments[sequenceIndex].DiscontinuitySequence)
 	}
 
+	sb.WriteString(p.aigcLine)
+	sb.WriteString(p.dateRangeLine)
+
 	sb.WriteString("\n")
 	initWritten := false
 	writtenInitVersion := ""
@@ -161,11 +181,17 @@ func (p *LLHLSPlaylist) Generate(segments []*LLHLSSegment, currentParts []*LLHLS
 		if seg.Discontinuity && !wroteDiscontinuity {
 			sb.WriteString("#EXT-X-DISCONTINUITY\n")
 		}
+		if !seg.ProgramTime.IsZero() {
+			fmt.Fprintf(&sb, "#EXT-X-PROGRAM-DATE-TIME:%s\n", formatHLSProgramDateTime(seg.ProgramTime))
+		}
 		fmt.Fprintf(&sb, "#EXTINF:%.3f,\n", seg.Duration)
 		fmt.Fprintf(&sb, "%s/%d.%s\n", p.basePath, seg.MSN, ext)
 	}
 
 	// Current in-progress segment's partial segments
+	if len(currentParts) > 0 && !p.currentProgramTime.IsZero() {
+		fmt.Fprintf(&sb, "#EXT-X-PROGRAM-DATE-TIME:%s\n", formatHLSProgramDateTime(p.currentProgramTime))
+	}
 	for _, part := range currentParts {
 		writeInitMap(part.initVersion)
 		p.writePart(&sb, currentMSN, part, ext)

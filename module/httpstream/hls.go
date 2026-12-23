@@ -27,14 +27,15 @@ type HLSSegment struct {
 
 // HLSManager accumulates TS segments from a stream and serves m3u8 playlists.
 type HLSManager struct {
-	mu          sync.RWMutex
-	segments    []*HLSSegment
-	seqBase     int // sequence number of first segment in window
-	nextSeqNum  int
-	targetDur   float64 // target segment duration in seconds
-	maxSegments int     // max segments in sliding window
-	programEnd  time.Time
-	aigcSource  func() *core.AIGCState
+	mu              sync.RWMutex
+	segments        []*HLSSegment
+	seqBase         int // sequence number of first segment in window
+	nextSeqNum      int
+	targetDur       float64 // target segment duration in seconds
+	maxSegments     int     // max segments in sliding window
+	programEnd      time.Time
+	aigcSource      func() *core.AIGCState
+	dateRangeSource func(startMS, endMS int64) []hlsDateRange
 
 	streamKey           string
 	basePath            string // e.g., "/live/stream1"
@@ -69,6 +70,15 @@ func NewHLSManager(streamKey, basePath string, targetDur float64, maxSegments in
 func (h *HLSManager) SetAIGCStateSource(source func() *core.AIGCState) {
 	h.mu.Lock()
 	h.aigcSource = source
+	h.mu.Unlock()
+}
+
+// SetDateRangeSource wires the timed metadata and subtitle lookup used to emit
+// EXT-X-DATERANGE tags aligned with EXT-X-PROGRAM-DATE-TIME. The callback
+// receives the media DTS window [startMS, endMS) covered by the playlist.
+func (h *HLSManager) SetDateRangeSource(source func(startMS, endMS int64) []hlsDateRange) {
+	h.mu.Lock()
+	h.dateRangeSource = source
 	h.mu.Unlock()
 }
 
@@ -329,6 +339,14 @@ func (h *HLSManager) GenerateM3U8() string {
 	if h.aigcSource != nil {
 		if line := formatAIGCDateRanges(h.aigcSource()); line != "" {
 			sb.WriteString(line)
+		}
+	}
+	if h.dateRangeSource != nil && len(h.segments) > 0 {
+		first := h.segments[0]
+		last := h.segments[len(h.segments)-1]
+		if !first.ProgramTime.IsZero() {
+			anchor := hlsPlaybackAnchor{startDTS: first.StartDTS, programTime: first.ProgramTime}
+			sb.WriteString(formatHLSDateRanges(anchor, h.dateRangeSource(first.StartDTS, last.EndDTS)))
 		}
 	}
 

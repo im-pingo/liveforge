@@ -57,7 +57,7 @@ func (s *Subscriber) Run() {
 		return
 	}
 
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	releaseSubscriber, err := stream.AddSubscriberForGeneration("srt", pending.Generation)
 	if err != nil {
 		slog.Error("add subscriber error", "module", "srt", "stream", s.streamKey, "error", err)
@@ -97,7 +97,7 @@ func (s *Subscriber) Run() {
 	snapshot := pending
 	if !snapshot.Ready {
 		var ok bool
-		snapshot, ok = stream.WaitForStartup(ctx)
+		snapshot, ok = stream.WaitForViewerStartup(ctx)
 		if !ok || snapshot.Generation != pending.Generation {
 			return
 		}
@@ -123,7 +123,7 @@ func (s *Subscriber) Run() {
 		}
 	}
 
-	reader := stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
+	reader := stream.ViewerReaderAt(snapshot.LiveCursor)
 	filter := core.NewSlowConsumerFilter(reader, stream.Config().SlowConsumer, s.skipCfg)
 
 	// Watch for subscriber close and unblock any in-progress Read().

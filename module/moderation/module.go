@@ -42,6 +42,9 @@ type Module struct {
 
 	hitsTotal  atomic.Uint64
 	kicks      atomic.Uint64
+	mutes      atomic.Uint64
+	cuts       atomic.Uint64
+	slates     atomic.Uint64
 	suppressed atomic.Uint64
 	redacted   atomic.Uint64
 	lastError  atomic.Value
@@ -55,6 +58,9 @@ type Status struct {
 	Policies      int    `json:"policies"`
 	Hits          uint64 `json:"hits"`
 	Kicks         uint64 `json:"kicks"`
+	Mutes         uint64 `json:"mutes"`
+	Cuts          uint64 `json:"cuts"`
+	Slates        uint64 `json:"slates"`
 	Suppressed    uint64 `json:"suppressed"`
 	Redacted      uint64 `json:"redacted"`
 	Retained      int    `json:"retained"`
@@ -154,6 +160,12 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 func policyFor(cfg *config.ModerationConfig, streamKey string) (config.ModerationPolicy, bool) {
 	for _, policy := range cfg.Policies {
 		if matchStreamPattern(policy.StreamPattern, streamKey) {
+			if strings.TrimSpace(policy.SlateStream) == "" {
+				policy.SlateStream = cfg.SlateStream
+			}
+			if policy.SlateDuration <= 0 {
+				policy.SlateDuration = cfg.SlateDuration
+			}
 			return policy, true
 		}
 	}
@@ -164,6 +176,8 @@ func policyFor(cfg *config.ModerationConfig, streamKey string) (config.Moderatio
 		StreamPattern: cfg.StreamPattern,
 		Cooldown:      cfg.Cooldown,
 		Rules:         cfg.Rules,
+		SlateStream:   cfg.SlateStream,
+		SlateDuration: cfg.SlateDuration,
 	}, true
 }
 
@@ -199,48 +213,77 @@ func (m *Module) handleHit(policy config.ModerationPolicy, ctx *core.EventContex
 	if action == "" {
 		action = "event"
 	}
-	kicked := false
-	if action == "kick" {
-		kicked = m.kick(ctx)
+	outcome := actionOutcome{action: action}
+	switch action {
+	case "kick":
+		outcome.kicked = m.kick(ctx)
+	case "mute", "cut":
+		outcome.applied, outcome.windowStartMS, outcome.windowEndMS = m.applyOutputDirective(ctx, event, rule, action)
+		if outcome.applied {
+			if action == "mute" {
+				m.mutes.Add(1)
+			} else {
+				m.cuts.Add(1)
+			}
+		}
+	case "slate":
+		outcome.applied, outcome.slateStream = m.slate(ctx, policy)
+		if outcome.applied {
+			m.slates.Add(1)
+		}
 	}
 
 	hit := m.hits.add(Hit{
-		Time:        now,
-		StreamKey:   ctx.StreamKey,
-		PublisherID: ctx.PublisherID,
-		Rule:        rule.Type,
-		Label:       rule.Label,
-		EventType:   event.Type,
-		Confidence:  event.Confidence,
-		Text:        m.redactText(truncateText(event.Text, maxHitText)),
-		Action:      action,
-		Kicked:      kicked,
-		Policy:      policy.StreamPattern,
+		Time:          now,
+		StreamKey:     ctx.StreamKey,
+		PublisherID:   ctx.PublisherID,
+		Rule:          rule.Type,
+		Label:         rule.Label,
+		EventType:     event.Type,
+		Confidence:    event.Confidence,
+		Text:          m.redactText(truncateText(event.Text, maxHitText)),
+		Action:        action,
+		Kicked:        outcome.kicked,
+		Applied:       outcome.applied,
+		WindowStartMS: outcome.windowStartMS,
+		WindowEndMS:   outcome.windowEndMS,
+		SlateStream:   outcome.slateStream,
+		Policy:        policy.StreamPattern,
 	})
 	m.hitsTotal.Add(1)
-	if kicked {
+	if outcome.kicked {
 		m.kicks.Add(1)
 	}
 
 	slog.Warn("moderation hit", "module", "moderation",
 		"hit_id", hit.ID, "stream", hit.StreamKey, "rule", hit.Rule,
-		"event_type", hit.EventType, "action", hit.Action, "kicked", hit.Kicked)
+		"event_type", hit.EventType, "action", hit.Action, "kicked", hit.Kicked,
+		"applied", hit.Applied, "slate_stream", hit.SlateStream)
 
+	extra := map[string]any{
+		"hit_id":     hit.ID,
+		"rule":       hit.Rule,
+		"label":      hit.Label,
+		"event_type": hit.EventType,
+		"confidence": hit.Confidence,
+		"text":       hit.Text,
+		"action":     hit.Action,
+		"kicked":     hit.Kicked,
+		"applied":    hit.Applied,
+	}
+	if hit.WindowEndMS > hit.WindowStartMS {
+		extra["window_start_ms"] = hit.WindowStartMS
+		extra["window_end_ms"] = hit.WindowEndMS
+	}
+	if hit.SlateStream != "" {
+		extra["slate_stream"] = hit.SlateStream
+	}
 	if err := m.server.GetEventBus().EmitAsync(core.EventModeration, &core.EventContext{
 		StreamKey:           ctx.StreamKey,
 		PublisherID:         ctx.PublisherID,
 		PublisherGeneration: ctx.PublisherGeneration,
 		Protocol:            "moderation",
-		Extra: map[string]any{
-			"hit_id":     hit.ID,
-			"rule":       hit.Rule,
-			"label":      hit.Label,
-			"event_type": hit.EventType,
-			"confidence": hit.Confidence,
-			"text":       hit.Text,
-			"action":     hit.Action,
-			"kicked":     hit.Kicked,
-		},
+		Extra:               extra,
 	}); err != nil {
 		m.setLastError("emit moderation hit: " + err.Error())
 		slog.Warn("moderation event admission failed", "module", "moderation", "hit_id", hit.ID, "error", err)
@@ -292,6 +335,9 @@ func (m *Module) status() Status {
 	}
 	st.Hits = m.hitsTotal.Load()
 	st.Kicks = m.kicks.Load()
+	st.Mutes = m.mutes.Load()
+	st.Cuts = m.cuts.Load()
+	st.Slates = m.slates.Load()
 	st.Suppressed = m.suppressed.Load()
 	st.Redacted = m.redacted.Load()
 	if m.hits != nil {

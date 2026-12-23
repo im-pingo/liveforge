@@ -875,7 +875,7 @@ func (cs *CallSession) sendLoop() {
 		}
 	}
 
-	reader := stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
+	reader := stream.ViewerReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
 	if transcodedAudio != nil {
 		cs.sendTranscodedAudioAndVideo(generationCtx, stream, snapshot, reader, transcodedAudio,

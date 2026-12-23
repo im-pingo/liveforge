@@ -328,7 +328,7 @@ func writeFingerprint(w io.Writer, value string) {
 // burnInSource assembles one demuxable segment payload from the active HLS or
 // LL-HLS manager. It reports false when the segment is no longer retained.
 func (m *Module) burnInSource(streamKey string, stream *core.Stream, seq int) (burnInSegment, bool) {
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	info := snapshot.MediaInfo
 	source := burnInSegment{seq: seq}
 	llhls := m.server.Config().HTTP.LLHLS
@@ -655,7 +655,7 @@ func (m *Module) serveBurnedSegment(w http.ResponseWriter, r *http.Request, stre
 		writeHTTPError(w, "burned segment is no longer available", http.StatusNotFound)
 		return
 	}
-	generation := stream.StartupSnapshot().Generation
+	generation := stream.ViewerSnapshot().Generation
 	cues := m.subtitles.snapshot(streamKey)
 	data, err := m.renderBurnedSegment(r.Context(), streamKey, generation, source, cues, cfg)
 	if err != nil {
@@ -678,7 +678,7 @@ func (m *Module) serveBurnedSegment(w http.ResponseWriter, r *http.Request, stre
 }
 
 func streamHasVideo(stream *core.Stream) bool {
-	info := stream.StartupSnapshot().MediaInfo
+	info := stream.ViewerSnapshot().MediaInfo
 	return info.HasVideo()
 }
 

@@ -16,11 +16,18 @@ moderation:
   stream_pattern: "*"
   cooldown: 30s
   history_size: 256
+  slate_stream: "live/backup"
+  slate_duration: 30s
   rules:
     - type: moderation
       label: nsfw
       min_score: 0.8
-      action: event
+      action: slate
+    - type: moderation
+      label: profanity
+      min_score: 0.8
+      action: mute
+      duration: 3s
     - type: moderation
       label: violence
       min_score: 0.9
@@ -28,6 +35,8 @@ moderation:
   policies:
     - stream_pattern: "live/room-42"
       cooldown: 10s
+      slate_stream: "live/room-42-backup"
+      slate_duration: 20s
       rules:
         - type: moderation
           label: spam
@@ -41,6 +50,8 @@ moderation:
 | `stream_pattern` | `*` | hot | Glob matched against the complete stream key before rules are evaluated. |
 | `cooldown` | `30s` | hot | Per stream and rule suppression window for duplicate hits. |
 | `history_size` | `256` | restart | Retained hit history (1–4096). |
+| `slate_stream` | empty | hot | Backup stream key played by rules with `action: slate`. |
+| `slate_duration` | `30s` | hot | Maximum time a slate stays on air (0–10m). |
 | `rules` | empty | hot | Default ordered rules for streams that match no policy; the first match wins. |
 | `policies` | empty | hot | Ordered per-room policies; the first matching `stream_pattern` wins. |
 
@@ -49,7 +60,8 @@ Rule fields:
 - `type` (required): analysis event `type`, matched case-insensitively.
 - `label` (optional): must appear in the event `labels`, matched case-insensitively.
 - `min_score` (optional): minimum event `confidence`, 0–1.
-- `action`: `event` (default) records and emits only; `kick` also disconnects the publisher that produced the matching window.
+- `action`: `event` (default) records and emits only; `kick` disconnects the publisher that produced the matching window; `mute` replaces viewer audio in the matched window with pre-encoded silence frames; `cut` drops viewer output until the next keyframe at or after the window end; `slate` disconnects the publisher and plays `slate_stream` for up to `slate_duration`. `mute`, `cut`, and `slate` change viewer output only — internal consumers such as recording, DVR, and analysis are unaffected by mute and cut.
+- `duration` (optional): action window for `mute` and `cut` when the analysis event has no `start_ms`/`end_ms` bounds (0–10m; default 5s).
 
 ### Per-room policies
 
@@ -61,8 +73,10 @@ present, the top-level `rules` may be empty: unmatched streams are then ignored
 instead of falling back.
 
 The top-level `stream_pattern` still gates the module: a stream outside it is
-never evaluated. `enabled` and `history_size` require a restart; policies,
-rules, and cooldowns are hot and apply to the next analyzed window.
+never evaluated. A policy's `slate_stream` and `slate_duration` fall back to
+the top-level values when empty or zero. `enabled` and `history_size` require
+a restart; policies, rules, cooldowns, and slate settings are hot and apply to
+the next analyzed window.
 
 ## Behavior
 
@@ -70,9 +84,13 @@ On each `EventAnalysisResult`, LiveForge evaluates the rules against every retur
 
 A `kick` verifies that the stream still has the publisher and generation that produced the window; a replacement publisher is never disconnected. It then closes the publisher, removes it if still current, and emits `EventPublishStop` with `protocol: moderation`, so analysis and record sessions finalize normally.
 
+A `mute` or `cut` resolves the media DTS window from the event `start_ms`/`end_ms`, then from the analysis result's `window` (`core.AnalysisWindow`), then from the rule `duration` starting at the stream's live DTS. It installs a viewer-only output directive on the stream, which never affects internal consumers. Mute replaces audio in the window with pre-encoded silence (G.711 A-law `0xD5`, G.711 μ-law `0xFF`, Opus `F8 FF FE`; other codecs drop the frame). Cut drops frames from the window start until the first video keyframe at or after the window end, then resumes every viewer there. Pair these actions with `stream.delay_ms` so the matched window is still ahead of viewers when the analysis result arrives; see [pre-air moderation](pre-air-moderation.md).
+
+A `slate` verifies the stream and publisher generation, requires `slate_stream` to be publishing and viewer-ready, disconnects the offending publisher, and republishes the backup source into the stream through an internal publisher for up to `slate_duration`. The backup's GOP cache is replayed and DTS is rebased to the target's live clock; the event carries `slate`, `slate_stream`, `slate_duration_ms`, and `replaced_publisher`. When the slate ends the stream waits for a new publisher. If the backup is unavailable the original publisher stays on air and the hit records `applied: false`.
+
 ## Endpoints
 
-- `GET /api/v1/moderation/status` (`server:read`, `Cache-Control: no-store`): `enabled`, `stream_pattern`, `rules`, `policies`, `hits`, `kicks`, `suppressed`, `retained`, `open`, `reviewed`, `last_error`.
+- `GET /api/v1/moderation/status` (`server:read`, `Cache-Control: no-store`): `enabled`, `stream_pattern`, `rules`, `policies`, `hits`, `kicks`, `mutes`, `cuts`, `slates`, `suppressed`, `retained`, `open`, `reviewed`, `last_error`.
 - `GET /api/v1/moderation/events` (`server:read`): retained hits newest first; optional `stream_key`, `status`, and `limit` (default 100).
 - `GET /api/v1/moderation/reviews` (`server:read`): the review queue, defaulting to `status=open`; accepts `status=open|acknowledged|resolved|all`, `stream_key`, and `limit`.
 - `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited): body `{"status":"acknowledged"|"resolved"|"open","note":"..."}`. Reopening clears the reviewer, note, and review timestamp; resolving without a new note keeps the previous note.
@@ -116,12 +134,23 @@ not persisted across restarts.
     "event_type": "moderation",
     "confidence": 0.93,
     "text": "bounded matched text",
-    "action": "kick",
-    "kicked": true
+    "action": "mute",
+    "kicked": false,
+    "applied": true,
+    "window_start_ms": 120000,
+    "window_end_ms": 123000
   }
 }
 ```
 
+Hits expose the same fields: `action` (`event`, `kick`, `mute`, `cut`, or
+`slate`), `kicked`, `applied`, `window_start_ms`, `window_end_ms`, and
+`slate_stream`.
+
 ## Safety
 
-Kick is opt-in per rule; no rule kicks unless it sets `action: kick`. The module never deletes streams or recordings. It disconnects only the publisher whose ID and generation match the analyzed window.
+Kick, slate, mute, and cut are opt-in per rule. The module never deletes
+streams or recordings. Kick and slate disconnect only the publisher whose ID
+and generation match the analyzed window; slate also requires a ready backup
+stream. Mute and cut only change viewer output and are bounded by the window
+and the stream's retained ring buffer.

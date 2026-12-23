@@ -340,7 +340,7 @@ func (gw *Gateway) dial(ctx context.Context, targetURI, streamKey, requestedCode
 		return "", err
 	}
 
-	startupSnapshot := stream.StartupSnapshot()
+	startupSnapshot := stream.ViewerSnapshot()
 	if !stream.IsPublisherGeneration(startupSnapshot.Generation) {
 		gw.metrics.setupFailures.Add(1)
 		gw.metrics.codecFailures.Add(1)
@@ -628,7 +628,7 @@ func waitSIPStartup(ctx context.Context, stream *core.Stream, pending core.Strea
 	}
 
 	startupCtx, cancel := bindSIPGeneration(ctx, pending)
-	snapshot, ok := stream.WaitForStartup(startupCtx)
+	snapshot, ok := stream.WaitForViewerStartup(startupCtx)
 	cancel()
 	if !ok || snapshot.Generation != pending.Generation || snapshot.PublisherID != pending.PublisherID {
 		return core.StreamStartupSnapshot{}, false

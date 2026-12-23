@@ -586,6 +586,9 @@ paths:
                   policies: {type: integer}
                   hits: {type: integer}
                   kicks: {type: integer}
+                  mutes: {type: integer}
+                  cuts: {type: integer}
+                  slates: {type: integer}
                   suppressed: {type: integer}
                   redacted: {type: integer}
                   retained: {type: integer}
@@ -1058,7 +1061,7 @@ paths:
       tags: [subtitles]
       operationId: appendSubtitles
       summary: Append WebVTT subtitle cues
-      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are clipped and segmented into the HLS subtitle rendition.
+      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are clipped and segmented into the HLS subtitle rendition; live HLS and LL-HLS playlists also carry a CLASS="com.liveforge.subtitle" EXT-X-DATERANGE per cue overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME.
       x-liveforge-permission: subtitles:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1112,7 +1115,7 @@ paths:
       tags: [metadata]
       operationId: appendTimedMetadata
       summary: Append fMP4 timed metadata events
-      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg.
+      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg, but live HLS and LL-HLS playlists carry a CLASS="com.liveforge.metadata" EXT-X-DATERANGE per event overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME.
       x-liveforge-permission: metadata:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -2310,8 +2313,12 @@ components:
         event_type: {type: string}
         confidence: {type: number}
         text: {type: string, description: Bounded matched event text.}
-        action: {type: string, enum: [event, kick]}
+        action: {type: string, enum: [event, kick, mute, cut, slate]}
         kicked: {type: boolean}
+        applied: {type: boolean, description: True when mute, cut, or slate took effect on the live stream.}
+        window_start_ms: {type: integer, format: int64, description: First media DTS millisecond covered by a mute or cut directive.}
+        window_end_ms: {type: integer, format: int64, description: Exclusive media DTS boundary covered by a mute or cut directive.}
+        slate_stream: {type: string, description: Backup stream key played by a slate action.}
         policy: {type: string, description: Stream pattern of the matched per-room policy.}
         status: {type: string, enum: [open, acknowledged, resolved]}
         reviewer: {type: string}

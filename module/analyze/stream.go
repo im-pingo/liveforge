@@ -288,7 +288,7 @@ func (s *streamSession) handleMessage(data []byte) {
 		Protocol:            "analyze",
 		Extra: map[string]any{
 			"job_id":     message.JobID,
-			"window":     window,
+			"window":     core.AnalysisWindow{StartMS: window.StartMS, EndMS: window.EndMS},
 			"events":     events,
 			"session_id": s.session.id,
 		},

@@ -129,22 +129,26 @@ type transcodeOutput struct {
 // It is attached to a Stream and creates TranscodedTracks lazily when a subscriber
 // requests conversion or needs to follow same-generation source codec epochs.
 type TranscodeManager struct {
-	mu          sync.Mutex
-	tracks      map[avframe.CodecType]*TranscodedTrack // legacy audio + video tracks
-	audioTracks map[avframe.CodecType]*TranscodedTrack // WebRTC audio-only tracks
-	stream      *Stream
-	registry    *audiocodec.Registry
-	bufSize     int
+	mu                 sync.Mutex
+	tracks             map[avframe.CodecType]*TranscodedTrack // legacy audio + video tracks
+	audioTracks        map[avframe.CodecType]*TranscodedTrack // WebRTC audio-only tracks
+	viewerTracks       map[avframe.CodecType]*TranscodedTrack // viewer tracks (output delay + directives)
+	viewerAudioTracks  map[avframe.CodecType]*TranscodedTrack // viewer audio-only tracks
+	stream             *Stream
+	registry           *audiocodec.Registry
+	bufSize            int
 }
 
 // NewTranscodeManager creates a TranscodeManager for the given stream.
 func NewTranscodeManager(stream *Stream, registry *audiocodec.Registry, bufSize int) *TranscodeManager {
 	return &TranscodeManager{
-		tracks:      make(map[avframe.CodecType]*TranscodedTrack),
-		audioTracks: make(map[avframe.CodecType]*TranscodedTrack),
-		stream:      stream,
-		registry:    registry,
-		bufSize:     bufSize,
+		tracks:            make(map[avframe.CodecType]*TranscodedTrack),
+		audioTracks:       make(map[avframe.CodecType]*TranscodedTrack),
+		viewerTracks:      make(map[avframe.CodecType]*TranscodedTrack),
+		viewerAudioTracks: make(map[avframe.CodecType]*TranscodedTrack),
+		stream:            stream,
+		registry:          registry,
+		bufSize:           bufSize,
 	}
 }
 
@@ -168,11 +172,17 @@ func (tm *TranscodeManager) TranscodeTasks() []TranscodeTaskSnapshot {
 		track       *TranscodedTrack
 		subscribers int
 	}
-	entries := make([]taskEntry, 0, len(tm.tracks)+len(tm.audioTracks))
+	entries := make([]taskEntry, 0, len(tm.tracks)+len(tm.audioTracks)+len(tm.viewerTracks)+len(tm.viewerAudioTracks))
 	for codec, track := range tm.tracks {
 		entries = append(entries, taskEntry{codec: codec, track: track, subscribers: track.subCount})
 	}
 	for codec, track := range tm.audioTracks {
+		entries = append(entries, taskEntry{codec: codec, audioOnly: true, track: track, subscribers: track.subCount})
+	}
+	for codec, track := range tm.viewerTracks {
+		entries = append(entries, taskEntry{codec: codec, track: track, subscribers: track.subCount})
+	}
+	for codec, track := range tm.viewerAudioTracks {
 		entries = append(entries, taskEntry{codec: codec, audioOnly: true, track: track, subscribers: track.subCount})
 	}
 	tm.mu.Unlock()
@@ -313,18 +323,21 @@ func (tm *TranscodeManager) getOrCreateReaderAt(
 	}
 
 	// Zero-overhead path: target matches source, no transcoding needed.
+	// Viewer snapshots still apply output delay and moderation directives.
 	if targetCodec == sourceCodec && !forceTrack {
+		if snapshot != nil && snapshot.Viewer {
+			reader := tm.stream.ViewerReaderAt(sourceStart)
+			return reader, func() {}, nil
+		}
 		reader := tm.stream.ringBuffer.NewReaderAt(sourceStart)
 		return reader, func() {}, nil
 	}
 
 	// Transcode path: create or reuse a shared TranscodedTrack.
+	viewer := snapshot != nil && snapshot.Viewer
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-	tracks := tm.tracks
-	if audioOnly {
-		tracks = tm.audioTracks
-	}
+	tracks := tm.trackMapLocked(audioOnly, viewer)
 
 	if track, ok := tracks[targetCodec]; ok {
 		track.subCount++
@@ -337,7 +350,7 @@ func (tm *TranscodeManager) getOrCreateReaderAt(
 		release := func() {
 			once.Do(func() {
 				stopReader()
-				tm.releaseTrack(targetCodec, audioOnly, track)
+				tm.releaseTrack(targetCodec, audioOnly, viewer, track)
 			})
 		}
 		return reader, release, nil
@@ -366,15 +379,28 @@ func (tm *TranscodeManager) getOrCreateReaderAt(
 		sourceFloor = snapshot.SourceCursor
 	}
 	reader, stopReader := tm.newTrackReader(track, fromHistory, audioEpochFloor, sourceFloor)
-	go tm.transcodeLoop(ctx, track, sourceStart, audioEpochFloor, audioOnly)
+	go tm.transcodeLoop(ctx, track, sourceStart, audioEpochFloor, audioOnly, viewer)
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
 			stopReader()
-			tm.releaseTrack(targetCodec, audioOnly, track)
+			tm.releaseTrack(targetCodec, audioOnly, viewer, track)
 		})
 	}
 	return reader, release, nil
+}
+
+func (tm *TranscodeManager) trackMapLocked(audioOnly, viewer bool) map[avframe.CodecType]*TranscodedTrack {
+	switch {
+	case viewer && audioOnly:
+		return tm.viewerAudioTracks
+	case viewer:
+		return tm.viewerTracks
+	case audioOnly:
+		return tm.audioTracks
+	default:
+		return tm.tracks
+	}
 }
 
 // WaitForSourceCursor waits until a combined transcode track has consumed all
@@ -517,14 +543,11 @@ func (tm *TranscodeManager) bridgeTrackReader(
 }
 
 // releaseTrack decrements the subscriber count for a track and cleans it up when empty.
-func (tm *TranscodeManager) releaseTrack(targetCodec avframe.CodecType, audioOnly bool, acquired *TranscodedTrack) {
+func (tm *TranscodeManager) releaseTrack(targetCodec avframe.CodecType, audioOnly, viewer bool, acquired *TranscodedTrack) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	tracks := tm.tracks
-	if audioOnly {
-		tracks = tm.audioTracks
-	}
+	tracks := tm.trackMapLocked(audioOnly, viewer)
 	track, ok := tracks[targetCodec]
 	if !ok || track != acquired {
 		return
@@ -874,6 +897,7 @@ func (tm *TranscodeManager) transcodeLoop(
 	sourceStart int64,
 	audioEpochFloor uint64,
 	audioOnly bool,
+	viewer bool,
 ) {
 	var pipeline *audioTranscodePipeline
 	var sourceCodec avframe.CodecType
@@ -886,7 +910,12 @@ func (tm *TranscodeManager) transcodeLoop(
 	}()
 	defer track.ringBuffer.Close()
 
-	reader := tm.stream.RingBuffer().NewReaderAt(sourceStart)
+	var reader *util.RingReader[*avframe.AVFrame]
+	if viewer {
+		reader = tm.stream.ViewerReaderAt(sourceStart)
+	} else {
+		reader = tm.stream.RingBuffer().NewReaderAt(sourceStart)
+	}
 	// RingBuffer.Signal is a single legacy notification channel shared by all
 	// readers. The transcoder must not consume it, or a live playback reader
 	// can miss wakeups and emit video in bursts. RingReader.Read blocks on the
@@ -1029,18 +1058,18 @@ func (tm *TranscodeManager) transcodeLoop(
 func (tm *TranscodeManager) Reset() {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-	for codec, track := range tm.tracks {
-		if _, ended := track.generationBoundary.end(); !ended && track.cancel != nil {
-			track.cancel(errTranscodeManagerReset)
+	resetTracks := func(tracks map[avframe.CodecType]*TranscodedTrack) {
+		for codec, track := range tracks {
+			if _, ended := track.generationBoundary.end(); !ended && track.cancel != nil {
+				track.cancel(errTranscodeManagerReset)
+			}
+			delete(tracks, codec)
 		}
-		delete(tm.tracks, codec)
 	}
-	for codec, track := range tm.audioTracks {
-		if _, ended := track.generationBoundary.end(); !ended && track.cancel != nil {
-			track.cancel(errTranscodeManagerReset)
-		}
-		delete(tm.audioTracks, codec)
-	}
+	resetTracks(tm.tracks)
+	resetTracks(tm.audioTracks)
+	resetTracks(tm.viewerTracks)
+	resetTracks(tm.viewerAudioTracks)
 }
 
 // SetTranscodeManagerForTest sets the TranscodeManager on a Stream (for integration tests).
