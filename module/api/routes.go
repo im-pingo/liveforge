@@ -2,7 +2,7 @@ package api
 
 import (
 	"net/http"
-	"net/http/pprof"
+	"net/http/pprof" // #nosec G108 -- pprof handlers are mounted only on the authenticated management mux, never on http.DefaultServeMux
 
 	"github.com/im-pingo/liveforge/core"
 )

@@ -131,7 +131,7 @@
     }
   },
   "runtime": {
-    "go": ">=1.26",
+    "go": ">=1.26.12",
     "startup_failure": "report the original listener or module error and roll back only modules whose initialization was attempted; uninitialized later modules are not closed",
     "shutdown": "idempotent; stop and join alive events, close attempted modules in reverse order, then drain all accepted asynchronous hooks up to server.drain_timeout (30s fallback)",
     "lifecycle_admission": "bounded per stream/client/consumer; Stream frame/generation state and RingBuffer publication use a dedicated write sequence lock, lifecycle mutations use fixed writeMu -> mu ordering, subscriber totals are atomic, start reserves the complete matching terminal-hook capacity, rejected starts roll back protocol resources, generation-bound subscribers cannot attach to a replacement publisher, each non-empty publisher ID is generation-unique within one Stream lifetime, and a Destroying stream cannot be revived by late publisher cleanup or admission",
