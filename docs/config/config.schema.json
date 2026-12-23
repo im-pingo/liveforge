@@ -2274,7 +2274,7 @@
     "voiceai": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Duplex voice bridge for inbound and outbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket; returned PCM is encoded into the negotiated codec and played back into the call.",
+      "description": "Duplex voice bridge for inbound and outbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket either as native binary PCM16 (liveforge) or as Twilio Media Streams compatible JSON base64 mu-law (twilio); returned audio is encoded into the negotiated codec and played back into the call.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -2283,6 +2283,27 @@
         "endpoint": {
           "type": "string",
           "description": "Absolute ws or wss endpoint. Keep credentials in headers, not in the URL.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "liveforge",
+            "twilio"
+          ],
+          "default": "liveforge",
+          "description": "Backend wire protocol: liveforge keeps the native binary PCM16 protocol; twilio speaks Twilio Media Streams JSON events (connected, start, media, mark, clear, dtmf, stop) for Pipecat and other Twilio-compatible backends.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [
+            8000,
+            16000,
+            24000
+          ],
+          "default": 8000,
+          "description": "PCM16 sample rate exchanged with the backend: 8000, 16000, or 24000 Hz. Twilio mode always uses 8000 Hz; call codecs are resampled to this rate.",
           "x-liveforge-reload": "hot_reload"
         },
         "stream_pattern": {
@@ -2336,6 +2357,28 @@
             "stream_prefix": {
               "type": "string",
               "description": "Prefix for generated stream keys; one stream per outbound call.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "allowlist": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "description": "Case-insensitive glob patterns matched against outbound SIP targets. An empty list denies every target; \"*\" allows all. Required when outbound calls are enabled.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Accepted outbound dials per rate_window; zero disables the limit.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_window": {
+              "$ref": "#/$defs/duration",
+              "description": "Rolling window for outbound dial rate limiting, 1s-24h. Defaults to 1m.",
               "x-liveforge-reload": "hot_reload"
             }
           }
@@ -2406,6 +2449,11 @@
               "$ref": "#/$defs/duration",
               "description": "Recording duration cap, 1m-6h.",
               "x-liveforge-reload": "hot_reload"
+            },
+            "duplex": {
+              "type": "boolean",
+              "description": "Record a stereo WAV with the caller in the left channel and backend playback in the right channel. When false the recording is mono caller audio.",
+              "x-liveforge-reload": "hot_reload"
             }
           }
         },
@@ -2446,7 +2494,7 @@
         "aigc_notice": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Opening AI notice for bridged calls. The notice text is forwarded to the voice backend in the start message; an optional pre-recorded WAV (16-bit mono PCM at 8 kHz, up to 30s) is played to the caller before the backend is dialed.",
+          "description": "Opening AI notice for bridged calls. The notice text is forwarded to the voice backend in the start message; an optional pre-recorded WAV (16-bit mono PCM at 8, 16, or 24 kHz, up to 30s) is resampled to the bridge rate and played to the caller before the backend is dialed.",
           "x-liveforge-reload": "hot_reload",
           "properties": {
             "enabled": {
@@ -2462,7 +2510,75 @@
             "audio": {
               "type": "string",
               "maxLength": 1024,
-              "description": "Path to a 16-bit mono PCM WAV file at 8 kHz played to the caller at call opening.",
+              "description": "Path to a 16-bit mono PCM WAV file at 8, 16, or 24 kHz played to the caller at call opening.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "transfer": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Backend-initiated in-dialog REFER transfers. An empty allowlist denies every target; rate_limit bounds accepted transfers per rate_window.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "allowlist": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "description": "Case-insensitive glob patterns matched against transfer targets; \"*\" allows all.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Accepted transfers per rate_window; zero disables the limit.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_window": {
+              "$ref": "#/$defs/duration",
+              "description": "Rolling window for transfer rate limiting, 1s-24h. Defaults to 1m.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "twilio": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Twilio Media Streams compatibility credentials. When auth_token is set, liveforge serves a Basic-authenticated Twilio-compatible hang-up endpoint at POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} for Pipecat's Twilio serializer; when empty the endpoint returns 404.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "account_sid": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_]+$"
+                }
+              ],
+              "description": "Twilio account SID reported in start events and accepted by the hang-up endpoint. Letters, digits, and underscores only; empty disables the default account SID.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "auth_token": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 256,
+                  "pattern": "^\\S+$"
+                }
+              ],
+              "description": "Twilio auth token checked with HTTP Basic authentication on the hang-up endpoint. Keep it in an environment variable, never in source; empty disables the endpoint.",
               "x-liveforge-reload": "hot_reload"
             }
           }

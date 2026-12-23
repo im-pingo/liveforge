@@ -337,6 +337,8 @@ func defaults() *Config {
 			MaxRecentEvents: 5,
 		},
 		VoiceAI: VoiceAIConfig{
+			Protocol:        "liveforge",
+			SampleRate:      8000,
 			StreamPattern:   "*",
 			QueueSize:       32,
 			MaxMessageBytes: 64 << 10,
@@ -345,6 +347,10 @@ func defaults() *Config {
 			ReconnectMax:    30 * time.Second,
 			Outbound: VoiceAIOutboundConfig{
 				StreamPrefix: "sip/voiceai",
+				RateWindow:   time.Minute,
+			},
+			Transfer: VoiceAITransferConfig{
+				RateWindow: time.Minute,
 			},
 			VAD: VoiceAIVADConfig{
 				ThresholdDB: -35,

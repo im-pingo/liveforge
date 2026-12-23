@@ -10,22 +10,20 @@ import (
 )
 
 const (
-	// aigcNoticeChunkBytes is one 20 ms PCM16 mono frame at 8 kHz.
-	aigcNoticeChunkBytes    = voiceSampleRate * 2 / 50
 	aigcNoticeFrameDuration = 20 * time.Millisecond
-	// maxAIGCNoticeBytes caps the opening notice audio at 30 seconds.
-	maxAIGCNoticeBytes = voiceSampleRate * 2 * 30
+	// aigcNoticeMaxDuration caps the opening notice audio at 30 seconds.
+	aigcNoticeMaxDuration = 30 * time.Second
 	// aigcNoticeRetryLimit bounds how long PlayAudio may reject a frame
 	// before the notice is abandoned (2 seconds of 20 ms ticks).
 	aigcNoticeRetryLimit = 100
 )
 
-var errInvalidNoticeWAV = errors.New("voiceai: aigc notice audio must be 16-bit mono PCM WAV at 8 kHz")
+var errInvalidNoticeWAV = errors.New("voiceai: aigc notice audio must be 16-bit mono PCM WAV at 8, 16, or 24 kHz")
 
-// loadNoticeWAV reads an opening AI notice WAV. Only uncompressed 16-bit mono
-// PCM at 8 kHz is accepted, matching the recorder output format and the call
-// bridge PCM rate.
-func loadNoticeWAV(path string) ([]byte, error) {
+// loadNoticeWAV reads an opening AI notice WAV and resamples it to the bridge
+// sample rate. Only uncompressed 16-bit mono PCM at 8, 16, or 24 kHz is
+// accepted.
+func loadNoticeWAV(path string, targetRate int) ([]byte, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // the path comes from operator configuration
 	if err != nil {
 		return nil, fmt.Errorf("read aigc notice audio: %w", err)
@@ -34,8 +32,9 @@ func loadNoticeWAV(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%w: not a RIFF/WAVE file", errInvalidNoticeWAV)
 	}
 	var (
-		formatOK bool
-		data     []byte
+		formatOK   bool
+		data       []byte
+		sampleRate int
 	)
 	for offset := 12; offset+8 <= len(raw); {
 		id := string(raw[offset : offset+4])
@@ -51,12 +50,13 @@ func loadNoticeWAV(path string) ([]byte, error) {
 			}
 			audioFormat := binary.LittleEndian.Uint16(raw[body : body+2])
 			channels := binary.LittleEndian.Uint16(raw[body+2 : body+4])
-			sampleRate := binary.LittleEndian.Uint32(raw[body+4 : body+8])
+			rate := binary.LittleEndian.Uint32(raw[body+4 : body+8])
 			bits := binary.LittleEndian.Uint16(raw[body+14 : body+16])
-			if audioFormat != 1 || channels != 1 || sampleRate != voiceSampleRate || bits != 16 {
+			if audioFormat != 1 || channels != 1 || bits != 16 || !supportedSampleRate(int(rate)) {
 				return nil, fmt.Errorf("%w: got format %d channels %d rate %d bits %d",
-					errInvalidNoticeWAV, audioFormat, channels, sampleRate, bits)
+					errInvalidNoticeWAV, audioFormat, channels, rate, bits)
 			}
+			sampleRate = int(rate)
 			formatOK = true
 		case "data":
 			data = raw[body : body+size]
@@ -72,10 +72,30 @@ func loadNoticeWAV(path string) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("%w: empty audio", errInvalidNoticeWAV)
 	}
-	if len(data) > maxAIGCNoticeBytes {
+	data = data[:len(data)&^1]
+	duration := time.Duration(len(data)/2) * time.Second / time.Duration(sampleRate)
+	if duration > aigcNoticeMaxDuration {
 		return nil, fmt.Errorf("%w: audio exceeds 30s", errInvalidNoticeWAV)
 	}
-	return data[:len(data)&^1], nil
+	rate := normalizeSampleRate(targetRate)
+	if sampleRate == rate {
+		return data, nil
+	}
+	samples, _ := pcmBytesToSamples(data)
+	resampler := newPCMResampler(sampleRate, rate)
+	pcm := pcmSamplesToBytes(resampler.process(samples))
+	return pcm, nil
+}
+
+// supportedSampleRate reports whether a WAV sample rate is one of the PCM
+// rates the voice bridge accepts.
+func supportedSampleRate(rate int) bool {
+	switch rate {
+	case 8000, 16000, 24000:
+		return true
+	default:
+		return false
+	}
 }
 
 // noticesEnabled reports whether an opening AI notice is configured.
@@ -99,21 +119,27 @@ func (b *bridge) playNotice(encoder callEncoder) {
 	if !b.noticeEnabled() || strings.TrimSpace(b.cfg.AIGCNotice.Audio) == "" || b.module.gateway == nil {
 		return
 	}
-	pcm, err := loadNoticeWAV(b.cfg.AIGCNotice.Audio)
+	rate := normalizeSampleRate(b.sampleRate)
+	pcm, err := loadNoticeWAV(b.cfg.AIGCNotice.Audio, rate)
 	if err != nil {
 		b.module.setLastError("voiceai aigc_notice: " + err.Error())
 		return
 	}
+	chunkBytes := rate * 2 / 50 // one 20 ms PCM16 mono frame
+	if chunkBytes < 2 {
+		chunkBytes = 2
+	}
 	rejected := 0
-	for offset := 0; offset < len(pcm); offset += aigcNoticeChunkBytes {
+	for offset := 0; offset < len(pcm); offset += chunkBytes {
 		if b.ctx.Err() != nil {
 			return
 		}
-		end := offset + aigcNoticeChunkBytes
+		end := offset + chunkBytes
 		if end > len(pcm) {
 			end = len(pcm)
 		}
-		payloads, encErr := encoder.Encode(pcm[offset:end])
+		chunk := pcm[offset:end]
+		payloads, encErr := encoder.Encode(chunk)
 		if encErr != nil {
 			b.module.setLastError("voiceai aigc_notice: " + encErr.Error())
 			return
@@ -130,6 +156,7 @@ func (b *bridge) playNotice(encoder callEncoder) {
 				}
 			}
 		}
+		b.recorder.writeAgent(chunk)
 		if !b.waitNoticeTick() {
 			return
 		}

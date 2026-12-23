@@ -197,7 +197,7 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-type managementPermissionResolver func(*http.Request) (permission string, registered bool)
+type managementPermissionResolver func(*http.Request) (permission string, registered bool, selfAuthenticated bool)
 
 func newManagementPermissionResolver(next http.Handler, server *core.Server) managementPermissionResolver {
 	registeredHandlers := server.APIHandlers()
@@ -210,12 +210,12 @@ func newManagementPermissionResolver(next http.Handler, server *core.Server) man
 	if mux, ok := next.(*http.ServeMux); ok {
 		registered = mux
 	}
-	return func(r *http.Request) (string, bool) {
+	return func(r *http.Request) (string, bool, bool) {
 		_, pattern := registered.Handler(r)
 		if handler, ok := registeredHandlers[pattern]; ok {
-			return registeredAPIPermission(handler, r), true
+			return registeredAPIPermission(handler, r), true, core.IsSelfAuthenticatedAPI(handler)
 		}
-		return permissionForRequest(r), false
+		return permissionForRequest(r), false, false
 	}
 }
 
@@ -227,7 +227,11 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := server.Config().API
-		permission, customAPI := permissionFor(r)
+		permission, customAPI, selfAuthenticated := permissionFor(r)
+		if customAPI && selfAuthenticated {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !customAPI && r.URL.Path == "/console/login" {
 			secure := server.HasTLS() && (cfg.TLS == nil || *cfg.TLS)
 			handleSecuredLogin(w, r, cfg.Console, secure, audit, counters)

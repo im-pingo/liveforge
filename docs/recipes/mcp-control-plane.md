@@ -49,8 +49,8 @@ Controlled actions are advertised only when the module exists and the authentica
 | `liveforge_start_analysis_session` | `analyze:write` | operator, admin | Start a manual analysis session for a publishing stream. Fails when the stream is missing, not publishing, already analyzed, or the tenant quota is exhausted. |
 | `liveforge_stop_analysis_session` | `analyze:write` | operator, admin | Stop one analysis session by session ID. |
 | `liveforge_review_moderation_hit` | `moderation:review` | operator, admin | Move a hit through the review queue. The authenticated principal is recorded as the reviewer; reopening clears review fields, and resolving without a note keeps an earlier note. |
-| `liveforge_dial_voice_call` | `voiceai:call` | operator, admin | Start an outbound SIP call and attach a voice bridge. Omit `stream_key` to generate one from the outbound prefix. |
-| `liveforge_hangup_voice_call` | `voiceai:call` | operator, admin | Hang up an active voice call by call ID. |
+| `liveforge_dial_voice_call` | `voiceai:call` | operator, admin | Start an outbound SIP call and attach a voice bridge. Omit `stream_key` to generate one from the outbound prefix. Requires `confirm: true`; the target must match `voiceai.outbound.allowlist` and the outbound rate limit and tenant quota still apply. |
+| `liveforge_hangup_voice_call` | `voiceai:call` | operator, admin | Hang up an active voice call by call ID. Requires `confirm: true`. |
 
 The tool list is built from the authenticated principal. A viewer never sees mutating tools, and a disabled module contributes no tools at all.
 
@@ -88,7 +88,7 @@ Point the client at `http://HOST:8090/mcp` with an `Authorization: Bearer <token
 
 - `/mcp` uses the same authentication as `/api/v1/*`. Unauthenticated requests return `401` and are audited.
 - Tool authorization uses the existing viewer/operator/admin roles and permissions.
-- Mutating tools record their permission (`streams:kick`, `analyze:write`, `moderation:review`, or `voiceai:call`) in the bounded audit store with the principal, role, resource, result, and remote address.
+- Mutating tools record their permission (`streams:kick`, `analyze:write`, `moderation:review`, or `voiceai:call`) in the bounded audit store with the principal, role, resource, result, and remote address. A call rejected before execution (for example a voice tool without `confirm: true`) returns a tool error and is not audited as an executed action.
 - The submitter identity for `liveforge_review_moderation_hit` is the authenticated token name, matching `POST /api/v1/moderation/reviews/{hit_id}`.
 - The endpoint obeys the API listener's rate limiting and TLS settings.
 

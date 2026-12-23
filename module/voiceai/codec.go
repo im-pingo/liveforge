@@ -16,14 +16,15 @@ var ErrCodecUnsupported = errors.New("voiceai: unsupported call codec")
 var errInvalidPCM = errors.New("voiceai: backend audio is not PCM16")
 
 // callDecoder converts call audio payloads into PCM16 little-endian mono at
-// voiceSampleRate. For G.711 this is a direct sample conversion; G.722 and
-// Opus are decoded at their native rate and resampled.
+// the bridge sample rate. For G.711 this is a direct sample conversion when
+// the bridge runs at 8 kHz; wider bridge rates resample the decoded samples.
+// G.722 and Opus are decoded at their native rate and resampled.
 type callDecoder interface {
 	Decode(payload []byte) ([]byte, error)
 	Close()
 }
 
-// callEncoder converts PCM16 little-endian mono at voiceSampleRate into
+// callEncoder converts PCM16 little-endian mono at the bridge sample rate into
 // payloads for the negotiated call codec. Framed codecs buffer input until a
 // whole frame is available and may return several payloads for one chunk.
 type callEncoder interface {
@@ -34,7 +35,8 @@ type callEncoder interface {
 // g711CallDecoder decodes G.711 with the pure-Go helpers used by the bridge
 // before general codec support existed.
 type g711CallDecoder struct {
-	codec avframe.CodecType
+	codec     avframe.CodecType
+	resampler *pcmResampler
 }
 
 func (d *g711CallDecoder) Decode(payload []byte) ([]byte, error) {
@@ -45,20 +47,35 @@ func (d *g711CallDecoder) Decode(payload []byte) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrCodecUnsupported, d.codec)
 	}
-	return pcm, nil
+	if d.resampler == nil {
+		return pcm, nil
+	}
+	samples, _ := pcmBytesToSamples(pcm)
+	return pcmSamplesToBytes(d.resampler.process(samples)), nil
 }
 
 func (d *g711CallDecoder) Close() {}
 
 type g711CallEncoder struct {
-	codec avframe.CodecType
+	codec     avframe.CodecType
+	resampler *pcmResampler
 }
 
 func (e *g711CallEncoder) Encode(pcm []byte) ([][]byte, error) {
 	if len(pcm) == 0 {
 		return nil, nil
 	}
-	payload, ok := encodeFromPCM(e.codec, pcm)
+	samples, ok := pcmBytesToSamples(pcm)
+	if !ok {
+		return nil, errInvalidPCM
+	}
+	if e.resampler != nil {
+		samples = e.resampler.process(samples)
+	}
+	if len(samples) == 0 {
+		return nil, nil
+	}
+	payload, ok := encodeSamples(e.codec, samples)
 	if !ok {
 		return nil, errInvalidPCM
 	}
@@ -67,23 +84,42 @@ func (e *g711CallEncoder) Encode(pcm []byte) ([][]byte, error) {
 
 func (e *g711CallEncoder) Close() {}
 
-// newG711Decoder returns a pure-Go decoder for G.711 codecs.
-func newG711Decoder(codec avframe.CodecType) (callDecoder, bool) {
+// newG711Decoder returns a pure-Go decoder for G.711 codecs. sampleRate is
+// the bridge PCM rate; call audio is always 8 kHz G.711.
+func newG711Decoder(codec avframe.CodecType, sampleRate int) (callDecoder, bool) {
 	switch codec {
 	case avframe.CodecG711U, avframe.CodecG711A:
-		return &g711CallDecoder{codec: codec}, true
+		decoder := &g711CallDecoder{codec: codec}
+		if rate := normalizeSampleRate(sampleRate); rate != voiceSampleRate {
+			decoder.resampler = newPCMResampler(voiceSampleRate, rate)
+		}
+		return decoder, true
 	default:
 		return nil, false
 	}
 }
 
 // newG711Encoder returns a pure-Go encoder for G.711 codecs.
-func newG711Encoder(codec avframe.CodecType) (callEncoder, bool) {
+func newG711Encoder(codec avframe.CodecType, sampleRate int) (callEncoder, bool) {
 	switch codec {
 	case avframe.CodecG711U, avframe.CodecG711A:
-		return &g711CallEncoder{codec: codec}, true
+		encoder := &g711CallEncoder{codec: codec}
+		if rate := normalizeSampleRate(sampleRate); rate != voiceSampleRate {
+			encoder.resampler = newPCMResampler(rate, voiceSampleRate)
+		}
+		return encoder, true
 	default:
 		return nil, false
+	}
+}
+
+// normalizeSampleRate maps unset or unsupported rates to the 8 kHz default.
+func normalizeSampleRate(sampleRate int) int {
+	switch sampleRate {
+	case 8000, 16000, 24000:
+		return sampleRate
+	default:
+		return voiceSampleRate
 	}
 }
 

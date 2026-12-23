@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -296,7 +297,8 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 	}
 
 	dial := decodeToolOutput[mcpDialVoiceCallOutput](t, callTool(t, session, "liveforge_dial_voice_call", map[string]any{
-		"target": "sip:1001@example.com",
+		"target":  "sip:1001@example.com",
+		"confirm": true,
 	}))
 	if dial.CallID != "call-2" || dial.StreamKey != "outbound/abc" {
 		t.Fatalf("unexpected dial result: %+v", dial)
@@ -305,7 +307,7 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 		t.Fatalf("unexpected dial request: %+v", voice.dialed)
 	}
 
-	hangup := decodeToolOutput[mcpHangupVoiceCallOutput](t, callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"}))
+	hangup := decodeToolOutput[mcpHangupVoiceCallOutput](t, callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2", "confirm": true}))
 	if !hangup.HungUp || len(voice.hungUp) != 1 || voice.hungUp[0] != "call-2" {
 		t.Fatalf("unexpected hangup result: %+v", voice.hungUp)
 	}
@@ -331,7 +333,7 @@ func TestMCPActionErrorsReturnToolErrorAndAudit(t *testing.T) {
 	}{
 		{"liveforge_start_analysis_session", map[string]any{"stream_key": "live/missing"}},
 		{"liveforge_review_moderation_hit", map[string]any{"hit_id": "nope", "status": "resolved"}},
-		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"}},
+		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com", "confirm": true}},
 	}
 	for _, tc := range cases {
 		res := callTool(t, session, tc.name, tc.args)
@@ -345,4 +347,46 @@ func TestMCPActionErrorsReturnToolErrorAndAudit(t *testing.T) {
 			t.Errorf("missing failed %s audit entry", permission)
 		}
 	}
+}
+
+func TestMCPVoiceCallToolsRequireConfirmation(t *testing.T) {
+	ts, s, audit := newMCPTestServer(t, mcpTestAuthConfig())
+	_, _, voice := registerMCPViewModules(s)
+	session := connectMCP(t, ts.URL, "operator-token")
+
+	dialRes := callTool(t, session, "liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"})
+	if !dialRes.IsError {
+		t.Fatal("dial without confirm: expected a tool error")
+	}
+	if !strings.Contains(toolResultText(dialRes), errMCPConfirmationRequired.Error()) {
+		t.Fatalf("dial error = %q, want confirmation required", toolResultText(dialRes))
+	}
+	hangupRes := callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"})
+	if !hangupRes.IsError {
+		t.Fatal("hangup without confirm: expected a tool error")
+	}
+	if !strings.Contains(toolResultText(hangupRes), errMCPConfirmationRequired.Error()) {
+		t.Fatalf("hangup error = %q, want confirmation required", toolResultText(hangupRes))
+	}
+	if len(voice.dialed) != 0 || len(voice.hungUp) != 0 {
+		t.Fatalf("unconfirmed tools reached the voice controller: dialed=%v hungUp=%v", voice.dialed, voice.hungUp)
+	}
+	if mcpAuditHas(audit, mcpPermissionVoiceAICall, "success") || mcpAuditHas(audit, mcpPermissionVoiceAICall, "error") {
+		t.Fatal("unconfirmed tools must not be audited as executed actions")
+	}
+
+	// Explicit confirm=false is also rejected; confirmation must be true.
+	if res := callTool(t, session, "liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com", "confirm": false}); !res.IsError {
+		t.Fatal("dial with confirm=false: expected a tool error")
+	}
+}
+
+func toolResultText(res *mcp.CallToolResult) string {
+	var parts []string
+	for _, content := range res.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	return strings.Join(parts, " ")
 }

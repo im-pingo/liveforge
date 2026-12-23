@@ -48,7 +48,14 @@ const (
 	voiceSampleRate = 8000
 	minReconnect    = time.Second
 	maxReconnect    = 30 * time.Second
+	// playbackTick is how often the estimated playback clock advances toward
+	// queued audio so mark receipts fire close to real time.
+	playbackTick = 10 * time.Millisecond
+	// maxPendingMarks bounds outstanding mark receipts per bridge.
+	maxPendingMarks = 128
 )
+
+var errInvalidTwilioPayload = errors.New("voiceai: invalid Twilio media payload")
 
 // bridge taps one publishing call and keeps one duplex WebSocket to the voice
 // backend for its lifetime. The WebSocket is re-established with bounded
@@ -67,15 +74,17 @@ type bridge struct {
 	done   chan struct{}
 	onDone func()
 
-	startedAt time.Time
-	codec     avframe.CodecType
-	decoder   callDecoder
-	encoder   callEncoder
-	vad       *vadState
-	recorder  *callRecorder
-	audio     chan []byte
-	control   chan []byte
-	writeMu   sync.Mutex
+	startedAt  time.Time
+	sampleRate int
+	codec      avframe.CodecType
+	decoder    callDecoder
+	encoder    callEncoder
+	vad        *vadState
+	recorder   *callRecorder
+	marks      *playbackTracker
+	audio      chan []byte
+	control    chan controlMessage
+	writeMu    sync.Mutex
 
 	connected  atomic.Bool
 	reconnects atomic.Uint64
@@ -100,6 +109,9 @@ type controlMessage struct {
 	Digit      string `json:"digit,omitempty"`
 	DurationMS int    `json:"duration_ms,omitempty"`
 	Target     string `json:"target,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Played     *bool  `json:"played,omitempty"`
+	BargeIn    *bool  `json:"barge_in,omitempty"`
 }
 
 func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg config.VoiceAIConfig) *bridge {
@@ -115,8 +127,10 @@ func newBridge(m *Module, stream *core.Stream, key, publisherID string, cfg conf
 		cancel:      cancel,
 		done:        make(chan struct{}),
 		startedAt:   time.Now().UTC(),
+		sampleRate:  effectiveSampleRate(cfg),
+		marks:       newPlaybackTracker(),
 		audio:       make(chan []byte, cfg.QueueSize),
-		control:     make(chan []byte, 16),
+		control:     make(chan controlMessage, 16),
 	}
 }
 
@@ -137,13 +151,14 @@ func (b *bridge) run() {
 		return
 	}
 	codec := snapshot.MediaInfo.AudioCodec
-	decoder, err := newCallDecoder(codec)
+	b.sampleRate = effectiveSampleRate(b.cfg)
+	decoder, err := newCallDecoder(codec, b.sampleRate)
 	if err != nil {
 		b.module.setLastError(err.Error())
 		return
 	}
 	defer decoder.Close()
-	encoder, err := newCallEncoder(codec)
+	encoder, err := newCallEncoder(codec, b.sampleRate)
 	if err != nil {
 		b.module.setLastError(err.Error())
 		return
@@ -157,7 +172,7 @@ func (b *bridge) run() {
 	}
 	if b.cfg.Recording.Enabled {
 		if b.module.recordingAllowed(b.key) {
-			recorder, err := newCallRecorder(b.cfg.Recording.Dir, b.cfg.Recording.MaxDuration, b.cfg.Recording.Retention)
+			recorder, err := newCallRecorder(b.cfg.Recording.Dir, b.cfg.Recording.MaxDuration, b.cfg.Recording.Retention, b.sampleRate, b.cfg.Recording.Duplex)
 			if err != nil {
 				b.module.setLastError("voiceai recording: " + err.Error())
 			} else {
@@ -168,6 +183,7 @@ func (b *bridge) run() {
 		}
 	}
 	defer b.finishRecording()
+	go b.playbackClock(b.ctx)
 
 	reader := b.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
@@ -237,26 +253,164 @@ func (b *bridge) detectSpeech(pcm []byte) {
 		b.module.speechStarts.Add(1)
 		bargeIn := b.cfg.VAD.BargeIn
 		if bargeIn && b.module.gateway != nil {
-			b.module.gateway.ClearPlayback(b.key)
+			b.stopPlayback()
 			b.module.bargeIns.Add(1)
 		}
-		b.sendControl(map[string]any{"type": "speech_start", "barge_in": bargeIn})
+		b.sendControl(controlMessage{Type: "speech_start", BargeIn: &bargeIn})
 	}
 	if ended {
-		b.sendControl(map[string]any{"type": "speech_end"})
+		b.sendControl(controlMessage{Type: "speech_end"})
 	}
 }
 
-// sendControl queues one backend text message. Control messages are dropped
-// when no connection is draining them instead of delaying call audio.
-func (b *bridge) sendControl(value any) {
-	data, err := json.Marshal(value)
-	if err != nil {
+// sendControl queues one backend control message. Control messages are
+// dropped when no connection is draining them instead of delaying call audio.
+func (b *bridge) sendControl(message controlMessage) {
+	select {
+	case b.control <- message:
+	default:
+	}
+}
+
+// stopPlayback clears queued call playback and settles pending mark receipts:
+// audio dropped by a clear can no longer reach the listener.
+func (b *bridge) stopPlayback() {
+	if b.module.gateway != nil {
+		b.module.gateway.ClearPlayback(b.key)
+	}
+	for _, name := range b.marks.clear() {
+		b.emitMark(name)
+	}
+}
+
+// requestMark tracks a backend mark and emits its receipt once the audio
+// queued ahead of it has played out.
+func (b *bridge) requestMark(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
 		return
 	}
-	select {
-	case b.control <- data:
+	for _, ready := range b.marks.mark(name) {
+		b.emitMark(ready)
+	}
+}
+
+func (b *bridge) emitMark(name string) {
+	played := true
+	b.sendControl(controlMessage{Type: "mark", Name: name, Played: &played})
+	b.module.marks.Add(1)
+}
+
+// playbackClock advances the estimated playback position while queued audio
+// drains and emits due mark receipts.
+func (b *bridge) playbackClock(ctx context.Context) {
+	ticker := time.NewTicker(playbackTick)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			for _, name := range b.marks.advance(playbackTick) {
+				b.emitMark(name)
+			}
+		}
+	}
+}
+
+// playbackTracker estimates how much queued playback has drained and fires
+// mark receipts when their queued audio has played. Audio duration is added
+// only when the gateway accepted the payload; clear settles every pending
+// mark immediately.
+type playbackTracker struct {
+	mu     sync.Mutex
+	queued time.Duration
+	played time.Duration
+	marks  []playbackMark
+}
+
+type playbackMark struct {
+	name   string
+	target time.Duration
+}
+
+func newPlaybackTracker() *playbackTracker {
+	return &playbackTracker{}
+}
+
+// add accounts for audio accepted by the call playback queue.
+func (t *playbackTracker) add(duration time.Duration) {
+	if t == nil || duration <= 0 {
+		return
+	}
+	t.mu.Lock()
+	t.queued += duration
+	t.mu.Unlock()
+}
+
+// mark registers a receipt and returns names that are already due because no
+// audio is queued ahead of them.
+func (t *playbackTracker) mark(name string) []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.queued <= t.played {
+		return []string{name}
+	}
+	if len(t.marks) >= maxPendingMarks {
+		t.marks = t.marks[1:]
+	}
+	t.marks = append(t.marks, playbackMark{name: name, target: t.queued})
+	return nil
+}
+
+// advance moves the played clock forward and returns due mark names.
+func (t *playbackTracker) advance(duration time.Duration) []string {
+	if t == nil || duration <= 0 {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.played += duration
+	if t.played > t.queued {
+		t.played = t.queued
+	}
+	var ready []string
+	for len(t.marks) > 0 && t.marks[0].target <= t.played {
+		ready = append(ready, t.marks[0].name)
+		t.marks = t.marks[1:]
+	}
+	return ready
+}
+
+// clear resets the queued audio bound and returns every pending mark.
+func (t *playbackTracker) clear() []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queued = t.played
+	ready := make([]string, 0, len(t.marks))
+	for _, pending := range t.marks {
+		ready = append(ready, pending.name)
+	}
+	t.marks = nil
+	return ready
+}
+
+// payloadDuration estimates how long one encoded call payload plays.
+func payloadDuration(codec avframe.CodecType, payload []byte) time.Duration {
+	switch codec {
+	case avframe.CodecG711U, avframe.CodecG711A, avframe.CodecG722:
+		// G.711 and G.722 carry 8 kHz samples at 8 bits each.
+		return time.Duration(len(payload)) * time.Second / 8000
+	case avframe.CodecOpus:
+		return 20 * time.Millisecond
 	default:
+		return 20 * time.Millisecond
 	}
 }
 
@@ -303,9 +457,42 @@ func (b *bridge) sessions() {
 	}
 }
 
+// sessionConn owns the teardown of one backend WebSocket. Closing sends the
+// protocol's stop message when the call has ended and then closes the socket,
+// which unblocks the session's read loop.
+type sessionConn struct {
+	b    *bridge
+	conn *websocket.Conn
+	once sync.Once
+}
+
+func (s *sessionConn) close() {
+	s.once.Do(func() { s.b.closeConn(s.conn) })
+}
+
+// watch closes the connection when the call ends so the read loop returns
+// promptly. The read context must not be derived from the call context:
+// coder/websocket closes the socket as soon as a canceled context is observed
+// by an active Read, which would drop the stop message. watch returns a
+// function that stops the watcher once the session has finished.
+func (s *sessionConn) watch() func() {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-s.b.ctx.Done():
+			s.close()
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
+}
+
 // session runs one backend connection until it fails or the call ends. It
 // reports whether the connection was established.
 func (b *bridge) session(resume bool) bool {
+	if b.twilioProtocol() {
+		return b.twilioSession(resume)
+	}
 	dialCtx, cancelDial := context.WithTimeout(b.ctx, b.cfg.Timeout)
 	conn, _, err := websocket.Dial(dialCtx, b.cfg.Endpoint, &websocket.DialOptions{HTTPHeader: headerFromMap(b.cfg.Headers)}) //nolint:bodyclose // the websocket library owns the upgrade response body
 	cancelDial()
@@ -316,7 +503,8 @@ func (b *bridge) session(resume bool) bool {
 		}
 		return false
 	}
-	defer b.closeConn(conn)
+	guard := &sessionConn{b: b, conn: conn}
+	defer guard.close()
 	conn.SetReadLimit(b.cfg.MaxMessageBytes)
 
 	if err := b.writeJSON(conn, startMessage{
@@ -325,7 +513,7 @@ func (b *bridge) session(resume bool) bool {
 		CallID:     b.callID,
 		Direction:  b.direction,
 		Codec:      b.codec.String(),
-		SampleRate: voiceSampleRate,
+		SampleRate: b.sampleRate,
 		Channels:   1,
 		Format:     "pcm_s16le",
 		Resume:     resume,
@@ -340,13 +528,19 @@ func (b *bridge) session(resume bool) bool {
 	b.connected.Store(true)
 	defer b.connected.Store(false)
 
-	sessCtx, sessCancel := context.WithCancel(b.ctx)
-	defer sessCancel()
+	readCtx, readCancel := context.WithCancel(context.Background())
+	defer readCancel()
+	writeCtx, writeCancel := context.WithCancel(context.Background())
+	defer writeCancel()
+	stopWatch := guard.watch()
+	defer stopWatch()
+
 	go func() {
-		defer sessCancel()
-		b.writeLoop(sessCtx, conn)
+		defer readCancel()
+		defer writeCancel()
+		b.writeLoop(writeCtx, conn)
 	}()
-	b.readLoop(sessCtx, conn)
+	b.readLoop(readCtx, conn)
 	return true
 }
 
@@ -378,9 +572,13 @@ func (b *bridge) writeLoop(ctx context.Context, conn *websocket.Conn) {
 			b.module.framesSent.Add(1)
 			b.framesSent.Add(1)
 			b.module.bytesSent.Add(uint64(len(pcm)))
-		case data := <-b.control:
+		case message := <-b.control:
+			data, err := json.Marshal(message)
+			if err != nil {
+				continue
+			}
 			writeCtx, cancel := context.WithTimeout(ctx, b.cfg.Timeout)
-			err := b.write(writeCtx, conn, websocket.MessageText, data)
+			err = b.write(writeCtx, conn, websocket.MessageText, data)
 			cancel()
 			if err != nil {
 				if ctx.Err() == nil {
@@ -405,12 +603,14 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 				b.module.dropped.Add(1)
 				continue
 			}
+			b.recorder.writeAgent(data)
 			for _, payload := range payloads {
 				if b.module.gateway == nil || !b.module.gateway.PlayAudio(b.key, payload) {
 					b.module.dropped.Add(1)
 					continue
 				}
 				b.module.playback.Add(1)
+				b.marks.add(payloadDuration(b.codec, payload))
 			}
 		case websocket.MessageText:
 			var message controlMessage
@@ -419,14 +619,14 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 			switch message.Type {
 			case "clear":
-				if b.module.gateway != nil {
-					b.module.gateway.ClearPlayback(b.key)
-				}
+				b.stopPlayback()
 				b.module.clears.Add(1)
 			case "dtmf":
 				b.sendDTMF(message)
 			case "transfer":
 				b.transferCall(message)
+			case "mark":
+				b.requestMark(message.Name)
 			case "stop":
 				b.cancel()
 				return
@@ -435,15 +635,29 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 	}
 }
 
-// transferCall asks the SIP peer to transfer the call to a new target.
+// transferCall asks the SIP peer to transfer the call to a new target after
+// checking the configured transfer allowlist and rate limit.
 func (b *bridge) transferCall(message controlMessage) {
+	target := strings.TrimSpace(message.Target)
 	sender, ok := b.module.gateway.(transferer)
-	if !ok || sender == nil || b.callID == "" || strings.TrimSpace(message.Target) == "" {
+	if !ok || sender == nil || b.callID == "" || target == "" {
+		b.module.dropped.Add(1)
+		return
+	}
+	if !targetAllowed(b.cfg.Transfer.Allowlist, target) {
+		b.module.transferRejects.Add(1)
+		b.module.setLastError("voiceai transfer target denied")
+		b.module.dropped.Add(1)
+		return
+	}
+	if !b.module.transferLimiter.allow(b.cfg.Transfer.RateLimit, b.cfg.Transfer.RateWindow, time.Now()) {
+		b.module.transferRateLimited.Add(1)
+		b.module.setLastError("voiceai transfer rate limit exceeded")
 		b.module.dropped.Add(1)
 		return
 	}
 	ctx, cancel := context.WithTimeout(b.ctx, 10*time.Second)
-	err := sender.Transfer(ctx, b.callID, message.Target)
+	err := sender.Transfer(ctx, b.callID, target)
 	cancel()
 	if err != nil {
 		b.module.setLastError("voiceai transfer: " + err.Error())
@@ -475,7 +689,11 @@ func (b *bridge) closeConn(conn *websocket.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if b.ctx.Err() != nil {
-		if data, err := json.Marshal(controlMessage{Type: "stop"}); err == nil {
+		var stop any = controlMessage{Type: "stop"}
+		if b.twilioProtocol() {
+			stop = b.twilioStopEvent()
+		}
+		if data, err := json.Marshal(stop); err == nil {
 			_ = b.write(ctx, conn, websocket.MessageText, data)
 		}
 	}

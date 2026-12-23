@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -48,7 +49,7 @@ func TestLoadNoticeWAV(t *testing.T) {
 		pcm[i] = byte(i)
 	}
 	path := writeNoticeWAV(t, 8000, 1, 16, pcm)
-	got, err := loadNoticeWAV(path)
+	got, err := loadNoticeWAV(path, 8000)
 	if err != nil {
 		t.Fatalf("loadNoticeWAV() error = %v", err)
 	}
@@ -56,25 +57,60 @@ func TestLoadNoticeWAV(t *testing.T) {
 		t.Fatalf("loaded %d bytes, want %d", len(got), len(pcm))
 	}
 
-	if _, err := loadNoticeWAV(writeNoticeWAV(t, 16000, 1, 16, pcm)); err == nil || !strings.Contains(err.Error(), "8 kHz") {
-		t.Fatalf("16 kHz WAV accepted: %v", err)
+	// 16 kHz and 24 kHz mono notices are accepted and resampled to the bridge rate.
+	wide := sine16kPCM(320)
+	resampled, err := loadNoticeWAV(writeNoticeWAV(t, 16000, 1, 16, wide), 16000)
+	if err != nil {
+		t.Fatalf("16 kHz WAV rejected: %v", err)
 	}
-	if _, err := loadNoticeWAV(writeNoticeWAV(t, 8000, 2, 16, pcm)); err == nil {
+	if !bytes.Equal(resampled, wide) {
+		t.Fatalf("16 kHz notice at 16 kHz bridge was altered")
+	}
+	narrow, err := loadNoticeWAV(writeNoticeWAV(t, 16000, 1, 16, wide), 8000)
+	if err != nil {
+		t.Fatalf("16 kHz WAV rejected for 8 kHz bridge: %v", err)
+	}
+	if len(narrow) != len(wide)/2 {
+		t.Fatalf("16 kHz -> 8 kHz notice = %d bytes, want %d", len(narrow), len(wide)/2)
+	}
+	if _, err := loadNoticeWAV(writeNoticeWAV(t, 24000, 1, 16, sine24kPCM(480)), 24000); err != nil {
+		t.Fatalf("24 kHz WAV rejected: %v", err)
+	}
+	if _, err := loadNoticeWAV(writeNoticeWAV(t, 11025, 1, 16, pcm), 8000); err == nil || !strings.Contains(err.Error(), "8, 16, or 24 kHz") {
+		t.Fatalf("11.025 kHz WAV accepted: %v", err)
+	}
+	if _, err := loadNoticeWAV(writeNoticeWAV(t, 8000, 2, 16, pcm), 8000); err == nil {
 		t.Fatal("stereo WAV accepted")
 	}
-	if _, err := loadNoticeWAV(writeNoticeWAV(t, 8000, 1, 8, pcm)); err == nil {
+	if _, err := loadNoticeWAV(writeNoticeWAV(t, 8000, 1, 8, pcm), 8000); err == nil {
 		t.Fatal("8-bit WAV accepted")
 	}
-	if _, err := loadNoticeWAV(filepath.Join(t.TempDir(), "missing.wav")); err == nil {
+	if _, err := loadNoticeWAV(filepath.Join(t.TempDir(), "missing.wav"), 8000); err == nil {
 		t.Fatal("missing notice file accepted")
 	}
 	truncated := filepath.Join(t.TempDir(), "truncated.wav")
 	if err := os.WriteFile(truncated, []byte("RIFF\x00\x00\x00\x00WAVEfmt "), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadNoticeWAV(truncated); err == nil {
+	if _, err := loadNoticeWAV(truncated, 8000); err == nil {
 		t.Fatal("truncated WAV accepted")
 	}
+}
+
+func sine16kPCM(samples int) []byte {
+	out := make([]int16, samples)
+	for i := range out {
+		out[i] = int16(8000 * math.Sin(2*math.Pi*440*float64(i)/16000))
+	}
+	return pcmSamplesToBytes(out)
+}
+
+func sine24kPCM(samples int) []byte {
+	out := make([]int16, samples)
+	for i := range out {
+		out[i] = int16(8000 * math.Sin(2*math.Pi*440*float64(i)/24000))
+	}
+	return pcmSamplesToBytes(out)
 }
 
 func TestBridgeSendsAIGCNoticeAndPlaysNoticeAudio(t *testing.T) {
@@ -140,8 +176,9 @@ func TestBridgeSendsAIGCNoticeAndPlaysNoticeAudio(t *testing.T) {
 		t.Fatal("voice backend did not receive the start message")
 	}
 
-	wantFirst, _ := encodeFromPCM(avframe.CodecG711U, noticePCM[:aigcNoticeChunkBytes])
-	wantSecond, _ := encodeFromPCM(avframe.CodecG711U, noticePCM[aigcNoticeChunkBytes:])
+	chunkBytes := voiceSampleRate * 2 / 50
+	wantFirst, _ := encodeFromPCM(avframe.CodecG711U, noticePCM[:chunkBytes])
+	wantSecond, _ := encodeFromPCM(avframe.CodecG711U, noticePCM[chunkBytes:])
 	for i, want := range [][]byte{wantFirst, wantSecond} {
 		select {
 		case got := <-fake.played:

@@ -394,6 +394,19 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	if strings.TrimSpace(cfg.StreamPattern) == "" {
 		return fmt.Errorf("voiceai.stream_pattern must not be blank")
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Protocol)) {
+	case "", "liveforge", "twilio":
+	default:
+		return fmt.Errorf("voiceai.protocol must be liveforge or twilio")
+	}
+	switch cfg.SampleRate {
+	case 0, 8000, 16000, 24000:
+	default:
+		return fmt.Errorf("voiceai.sample_rate must be 8000, 16000, or 24000")
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Protocol), "twilio") && cfg.SampleRate != 0 && cfg.SampleRate != 8000 {
+		return fmt.Errorf("voiceai.sample_rate must be 8000 when voiceai.protocol is twilio")
+	}
 	if cfg.QueueSize < 1 || cfg.QueueSize > 1024 {
 		return fmt.Errorf("voiceai.queue_size must be between 1 and 1024")
 	}
@@ -417,6 +430,33 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	}
 	if len(cfg.Outbound.StreamPrefix) > 128 {
 		return fmt.Errorf("voiceai.outbound.stream_prefix must not exceed 128 characters")
+	}
+	if cfg.Outbound.Enabled && len(cfg.Outbound.Allowlist) == 0 {
+		return fmt.Errorf("voiceai.outbound.allowlist must not be empty when outbound calls are enabled")
+	}
+	if err := validateVoiceAITargetPolicy("voiceai.outbound", cfg.Outbound.Allowlist, cfg.Outbound.RateLimit, cfg.Outbound.RateWindow); err != nil {
+		return err
+	}
+	if err := validateVoiceAITargetPolicy("voiceai.transfer", cfg.Transfer.Allowlist, cfg.Transfer.RateLimit, cfg.Transfer.RateWindow); err != nil {
+		return err
+	}
+	if cfg.Twilio.AccountSID != "" {
+		if len(cfg.Twilio.AccountSID) < 2 || len(cfg.Twilio.AccountSID) > 64 {
+			return fmt.Errorf("voiceai.twilio.account_sid must be between 2 and 64 characters")
+		}
+		for _, char := range cfg.Twilio.AccountSID {
+			if !(char >= 'a' && char <= 'z') && !(char >= 'A' && char <= 'Z') && !(char >= '0' && char <= '9') && char != '_' {
+				return fmt.Errorf("voiceai.twilio.account_sid must contain only letters, digits, and underscores")
+			}
+		}
+	}
+	if cfg.Twilio.AuthToken != "" {
+		if len(cfg.Twilio.AuthToken) < 8 || len(cfg.Twilio.AuthToken) > 256 {
+			return fmt.Errorf("voiceai.twilio.auth_token must be between 8 and 256 characters")
+		}
+		if strings.ContainsAny(cfg.Twilio.AuthToken, " \t\r\n") {
+			return fmt.Errorf("voiceai.twilio.auth_token must not contain whitespace")
+		}
 	}
 	if cfg.VAD.Enabled {
 		if cfg.VAD.ThresholdDB > 0 || cfg.VAD.ThresholdDB < -90 {
@@ -498,6 +538,30 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 // maxVoiceAIGCNoticeTextBytes bounds the opening AI notice forwarded to the
 // voice backend in the start message.
 const maxVoiceAIGCNoticeTextBytes = 512
+
+// validateVoiceAITargetPolicy checks a dial or transfer allowlist and its
+// optional rolling-window rate limit.
+func validateVoiceAITargetPolicy(prefix string, allowlist []string, rateLimit int, rateWindow time.Duration) error {
+	for i, pattern := range allowlist {
+		trimmed := strings.TrimSpace(pattern)
+		if trimmed == "" {
+			return fmt.Errorf("%s.allowlist[%d] must not be blank", prefix, i)
+		}
+		if len(trimmed) > 256 || strings.ContainsAny(trimmed, "\r\n\x00") {
+			return fmt.Errorf("%s.allowlist[%d] is not a valid target pattern", prefix, i)
+		}
+		if _, err := path.Match(strings.ToLower(trimmed), ""); err != nil {
+			return fmt.Errorf("%s.allowlist[%d] is not a valid glob pattern", prefix, i)
+		}
+	}
+	if rateLimit < 0 || rateLimit > 10000 {
+		return fmt.Errorf("%s.rate_limit must be between 0 and 10000", prefix)
+	}
+	if rateWindow != 0 && (rateWindow < time.Second || rateWindow > 24*time.Hour) {
+		return fmt.Errorf("%s.rate_window must be between 1s and 24h", prefix)
+	}
+	return nil
+}
 
 // ValidateVoiceAIRecordingStorage checks the selected call-recording backend.
 func ValidateVoiceAIRecordingStorage(cfg VoiceAIConfig, s3 S3Config) error {

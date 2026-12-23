@@ -744,6 +744,8 @@ type QuotaTenantConfig struct {
 type VoiceAIConfig struct {
 	Enabled         bool                    `yaml:"enabled"`
 	Endpoint        string                  `yaml:"endpoint"`
+	Protocol        string                  `yaml:"protocol"`
+	SampleRate      int                     `yaml:"sample_rate"`
 	StreamPattern   string                  `yaml:"stream_pattern"`
 	Headers         map[string]string       `yaml:"headers"`
 	QueueSize       int                     `yaml:"queue_size"`
@@ -752,10 +754,21 @@ type VoiceAIConfig struct {
 	Reconnect       bool                    `yaml:"reconnect"`
 	ReconnectMax    time.Duration           `yaml:"reconnect_max_delay"`
 	Outbound        VoiceAIOutboundConfig   `yaml:"outbound"`
+	Transfer        VoiceAITransferConfig   `yaml:"transfer"`
+	Twilio          VoiceAITwilioConfig     `yaml:"twilio"`
 	VAD             VoiceAIVADConfig        `yaml:"vad"`
 	Recording       VoiceAIRecordingConfig  `yaml:"recording"`
 	Transcribe      VoiceAITranscribeConfig `yaml:"transcribe"`
 	AIGCNotice      VoiceAIAIGCNoticeConfig `yaml:"aigc_notice"`
+}
+
+// VoiceAITwilioConfig configures Twilio Media Streams compatibility mode and
+// the Twilio-compatible call hang-up endpoint that Pipecat's Twilio serializer
+// calls through base_url. auth_token is required for the hang-up endpoint;
+// when it is empty the endpoint responds 404.
+type VoiceAITwilioConfig struct {
+	AccountSID string `yaml:"account_sid"`
+	AuthToken  string `yaml:"auth_token"`
 }
 
 // VoiceAIAIGCNoticeConfig controls the opening AI notice on bridged calls.
@@ -768,13 +781,16 @@ type VoiceAIAIGCNoticeConfig struct {
 	Audio   string `yaml:"audio"`
 }
 
-// VoiceAIRecordingConfig controls caller-side call recording.
+// VoiceAIRecordingConfig controls call recording. By default the WAV holds
+// the caller side as mono audio; with duplex enabled it is a stereo WAV with
+// the caller in the left channel and backend playback in the right channel.
 type VoiceAIRecordingConfig struct {
 	Enabled     bool          `yaml:"enabled"`
 	Dir         string        `yaml:"dir"`
 	Storage     string        `yaml:"storage"`
 	Retention   time.Duration `yaml:"retention"`
 	MaxDuration time.Duration `yaml:"max_duration"`
+	Duplex      bool          `yaml:"duplex"`
 }
 
 // VoiceAITranscribeConfig posts completed recordings to an HTTP
@@ -796,10 +812,25 @@ type VoiceAIVADConfig struct {
 	BargeIn     bool    `yaml:"barge_in"`
 }
 
-// VoiceAIOutboundConfig controls backend-initiated outbound calls.
+// VoiceAIOutboundConfig controls backend-initiated outbound calls. Allowlist
+// patterns are matched case-insensitively against the normalized SIP target;
+// an empty allowlist denies every target while outbound calls are enabled.
+// RateLimit bounds accepted dials per RateWindow (zero is unlimited).
 type VoiceAIOutboundConfig struct {
-	Enabled      bool   `yaml:"enabled"`
-	StreamPrefix string `yaml:"stream_prefix"`
+	Enabled      bool          `yaml:"enabled"`
+	StreamPrefix string        `yaml:"stream_prefix"`
+	Allowlist    []string      `yaml:"allowlist"`
+	RateLimit    int           `yaml:"rate_limit"`
+	RateWindow   time.Duration `yaml:"rate_window"`
+}
+
+// VoiceAITransferConfig controls backend-initiated REFER transfers. An empty
+// allowlist denies every transfer target. RateLimit bounds accepted transfers
+// per RateWindow (zero is unlimited).
+type VoiceAITransferConfig struct {
+	Allowlist  []string      `yaml:"allowlist"`
+	RateLimit  int           `yaml:"rate_limit"`
+	RateWindow time.Duration `yaml:"rate_window"`
 }
 
 // DVRConfig holds DVR/time-shift playback settings.

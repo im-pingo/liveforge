@@ -110,7 +110,7 @@ func (m *Module) Init(s *core.Server) error {
 func (m *Module) auditRateLimitDenial(r *http.Request) {
 	permission := permissionForRequest(r)
 	if m.permissionFor != nil {
-		permission, _ = m.permissionFor(r)
+		permission, _, _ = m.permissionFor(r)
 	}
 	if m.audit == nil || !isAuditedOperation(permission) {
 		return

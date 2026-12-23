@@ -403,9 +403,16 @@ voiceai:
     # decoded from the negotiated codec to PCM16 and streamed to an external
     # WebSocket backend; returned PCM is encoded back into the call. G.711 is
     # built in; G.722 and Opus need the audiocodec build tag (CGO + FFmpeg)
-    # and are resampled to and from 8 kHz. No ASR, LLM, or TTS runs in-process.
+    # and are resampled to the bridge sample rate. No ASR, LLM, or TTS runs
+    # in-process.
     enabled: false
     endpoint: "ws://127.0.0.1:9100/voice"
+    # Backend wire protocol: liveforge (native binary PCM16) or twilio
+    # (Twilio Media Streams compatible JSON base64 mu-law at 8 kHz).
+    protocol: liveforge
+    # PCM16 rate exchanged with the backend: 8000, 16000, or 24000. Twilio
+    # mode always uses 8000.
+    sample_rate: 8000
     stream_pattern: "*"
     queue_size: 32
     max_message_bytes: 65536
@@ -416,10 +423,26 @@ voiceai:
     headers: {}
     # Operator-initiated calls: POST /api/v1/voiceai/calls dials the target and
     # bridges the call to the same backend. Stream keys are generated under
-    # stream_prefix when the request omits one.
+    # stream_prefix when the request omits one. Targets must match allowlist
+    # (case-insensitive globs; empty denies all) and accepted dials are
+    # bounded by rate_limit per rate_window (zero is unlimited).
     outbound:
         enabled: false
         stream_prefix: "sip/voiceai"
+        allowlist: []
+        rate_limit: 0
+        rate_window: 1m
+    # Backend-initiated REFER transfers: target allowlist and rate limit.
+    transfer:
+        allowlist: []
+        rate_limit: 0
+        rate_window: 1m
+    # Twilio Media Streams compatibility credentials. auth_token enables the
+    # Basic-authenticated hang-up endpoint used by Pipecat's Twilio serializer
+    # at POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}.
+    twilio:
+        account_sid: ""
+        auth_token: ""
     # Energy-based speech detection. speech_start/speech_end are sent to the
     # backend; barge_in clears queued playback when the caller talks over the
     # bot. threshold_db is dBFS (-90..0).
@@ -429,8 +452,9 @@ voiceai:
         min_speech_ms: 200
         hangover_ms: 300
         barge_in: true
-    # Caller-side call recording. The WAV is written under dir; with
-    # storage: s3 it is archived to storage.s3 and the local copy removed.
+    # Call recording. The WAV is written under dir at the bridge sample rate;
+    # with storage: s3 it is archived to storage.s3 and the local copy
+    # removed. duplex records stereo with caller left and agent right.
     # Retention prunes expired local files when a new recording starts.
     recording:
         enabled: false
@@ -438,6 +462,7 @@ voiceai:
         storage: local
         retention: 24h
         max_duration: 1h
+        duplex: false
     # Optional transcription of completed recordings. The endpoint receives
     # the WAV body and returns {"segments":[...]} or {"text":"..."}; results
     # are written into the transcript module under the call's stream key.
@@ -448,8 +473,9 @@ voiceai:
         language: ""
         headers: {}
     # Opening AI notice for calls. When enabled, the notice text is sent to the
-    # voice backend in the start message, and an optional 16-bit mono 8 kHz WAV
-    # (up to 30s) is played to the caller before the backend is dialed.
+    # voice backend in the start message, and an optional 16-bit mono PCM WAV
+    # at 8, 16, or 24 kHz (up to 30s) is resampled and played to the caller
+    # before the backend is dialed.
     aigc_notice:
         enabled: false
         text: "This call is handled by an AI assistant."

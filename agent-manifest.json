@@ -502,7 +502,7 @@
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
     "aigc_status": "GET /api/v1/aigc/status returns enabled, stream_pattern, implicit_sei, sei_interval, publish_params, declared_streams, inbound_streams, injected_total, and per-stream states; server:read; Cache-Control: no-store",
     "aigc_streams": "GET /api/v1/aigc/streams and GET /api/v1/aigc/streams/{stream_key} return stream_key and aigc state (streams:read); PUT declares label, generator, provider, and content_id (aigc:write, operator/admin, audited; unknown fields rejected, 4 KiB body cap) and DELETE clears the declaration; declarations bind to the publishing generation; Cache-Control: no-store",
-    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, aigc_notice_enabled, aigc_notices, and a bounded last error; server:read; Cache-Control: no-store",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, protocol, sample_rate, outbound and transfer configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, dial_rejects, dial_rate_limited, transfer_rejects, transfer_rate_limited, marks, aigc_notice_enabled, aigc_notices, and a bounded last error; server:read; Cache-Control: no-store",
     "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, and per-tenant limits, live usage (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), and lifetime counters (admitted_*, rejected_*), plus totals; server:read; Cache-Control: no-store",
     "privacy_status": "GET /api/v1/privacy/status returns enabled, redaction_enabled, built-in redaction patterns, custom pattern count, consent_default, and consent_records; server:read; Cache-Control: no-store",
     "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial; mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart; Cache-Control: no-store",
@@ -580,13 +580,15 @@
           "name": "liveforge_dial_voice_call",
           "permission": "voiceai:call",
           "module": "voiceai",
-          "audited": true
+          "audited": true,
+          "confirmation": "requires confirm=true in the tool arguments; omitted or false returns an error and is not audited"
         },
         {
           "name": "liveforge_hangup_voice_call",
           "permission": "voiceai:call",
           "module": "voiceai",
-          "audited": true
+          "audited": true,
+          "confirmation": "requires confirm=true in the tool arguments; omitted or false returns an error and is not audited"
         }
       ],
       "tool_list_filtering": "the tool set is built from the authenticated principal; optional module tools appear only when the module is loaded, and viewers never see mutating tools",
@@ -686,7 +688,7 @@
       "gb28181": "protocol-specific device/channel endpoints may return direct JSON",
       "webrtc": "SDP success and plain-text errors; requested WHEP codec mismatch returns 415, internal track setup returns 500, and WHEP session status returns JSON diagnostics"
     },
-    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); JSON responses use Cache-Control: no-store"
+    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled and a target matching voiceai.outbound.allowlist, bounded by voiceai.outbound.rate_limit per rate_window; 403 outside the allowlist, 429 when rate-limited, over quota, or the gateway is at capacity); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} is the Twilio-compatible Basic-authenticated hang-up endpoint used by voiceai.protocol=twilio backends (self-authenticated without a management token; 404 when twilio.auth_token is unset or the call is unknown); JSON responses use Cache-Control: no-store"
   },
   "operations": {
     "media_analysis": {
@@ -771,10 +773,10 @@
       "docs": "docs/recipes/pre-air-moderation.md"
     },
     "voice_ai_bridge": {
-      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint); GET /api/v1/voiceai/calls lists active bridges",
+      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint) reports protocol, sample_rate, outbound and transfer policy, counters, and marks; GET /api/v1/voiceai/calls lists active bridges",
       "requires": "sip.enabled and sip.gateway.enabled; outbound calls additionally require voiceai.outbound.enabled",
-      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, aigc_notice (when voiceai.aigc_notice.enabled), and resume after reconnect",
-      "outbound": "POST /api/v1/voiceai/calls dials a target (Opus/G.722/PCMA/PCMU offer; G.711 only on portable builds), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
+      "transport": "one WebSocket per call; protocol liveforge: binary PCM16 little-endian mono 20 ms chunks at voiceai.sample_rate (8000, 16000, or 24000; 320, 640, or 960 bytes); protocol twilio: Twilio Media Streams JSON events with base64 mu-law 8 kHz 20 ms media (connected/start/media/mark/stop outbound, media/mark/clear/stop inbound); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, aigc_notice (when voiceai.aigc_notice.enabled), and resume after reconnect; backend mark requests return a mark receipt once queued audio plays (immediate when nothing is queued; clear settles pending marks)",
+      "outbound": "POST /api/v1/voiceai/calls dials a target (Opus/G.722/PCMA/PCMU offer; G.711 only on portable builds; the target must match voiceai.outbound.allowlist and dials are bounded by voiceai.outbound.rate_limit per rate_window), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
       "codecs": "G.711 (PCMU/PCMA) in every build; G.722 and Opus require the audiocodec build (CGO + FFmpeg) and are resampled to and from the 8 kHz PCM the backend exchanges; unsupported call codecs leave the call published and set an unsupported call codec status error",
       "uplink": "caller audio is decoded with the negotiated codec to PCM16 at 8 kHz and streamed to the backend; ring overwrites skip the gap",
       "downlink": "backend PCM is encoded with the negotiated codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
@@ -782,8 +784,10 @@
       "docs": "docs/recipes/voice-ai-bridge.md",
       "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
       "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
-      "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs",
-      "aigc_notice": "voiceai.aigc_notice.enabled sends a single-line notice text (up to 512 bytes) in the start message and, when audio is set, plays a 16-bit mono 8 kHz WAV (up to 30s) encoded with the call codec in paced 20 ms frames before the backend is dialed; status reports aigc_notice_enabled and aigc_notices"
+      "recording": "voiceai.recording writes a 16-bit WAV at the bridge sample rate (dir, retention, max_duration); duplex records stereo with caller left and agent right; can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs",
+      "aigc_notice": "voiceai.aigc_notice.enabled sends a single-line notice text (up to 512 bytes) in the start message and, when audio is set, plays a 16-bit mono PCM WAV at 8, 16, or 24 kHz (up to 30s, resampled to the bridge rate) encoded with the call codec in paced 20 ms frames before the backend is dialed; status reports aigc_notice_enabled and aigc_notices",
+      "transfer": "backend transfer control messages send REFER only when the target matches voiceai.transfer.allowlist and fits voiceai.transfer.rate_limit per rate_window; denied targets increment transfer_rejects and rate-limited ones transfer_rate_limited",
+      "twilio": "voiceai.protocol=twilio speaks Twilio Media Streams to the backend at 8 kHz mu-law; voiceai.twilio.account_sid and auth_token enable POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} for Twilio-compatible hang-up callbacks (Basic auth, self-authenticated, constant-time credential checks)"
     },
     "tenant_quotas": {
       "status": "GET /api/v1/quota/status (server:read, Cache-Control: no-store)",

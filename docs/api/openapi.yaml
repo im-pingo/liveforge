@@ -676,6 +676,8 @@ paths:
                 properties:
                   enabled: {type: boolean}
                   endpoint: {type: string}
+                  protocol: {type: string, enum: [liveforge, twilio]}
+                  sample_rate: {type: integer, description: 'PCM16 sample rate exchanged with the backend in Hz (8000, 16000, or 24000; twilio always 8000).'}
                   stream_pattern: {type: string}
                   outbound_enabled: {type: boolean}
                   outbound_stream_prefix: {type: string}
@@ -690,6 +692,11 @@ paths:
                   dtmf_received: {type: integer}
                   dtmf_sent: {type: integer}
                   transfers: {type: integer}
+                  transfer_rejects: {type: integer}
+                  transfer_rate_limited: {type: integer}
+                  dial_rejects: {type: integer}
+                  dial_rate_limited: {type: integer}
+                  marks: {type: integer}
                   recordings: {type: integer}
                   recording_ms: {type: integer}
                   transcriptions: {type: integer}
@@ -897,7 +904,7 @@ paths:
       tags: [voiceai]
       operationId: dialVoiceAICall
       summary: Place an outbound SIP call and bridge it to the voice backend
-      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. The offer lists the configured Opus, G.722, PCMA, and PCMU codecs in that order; portable builds offer G.711 only. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
+      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. The target is matched case-insensitively against voiceai.outbound.allowlist (an empty list denies every target); accepted dials are bounded by voiceai.outbound.rate_limit per rate_window. The offer lists the configured Opus, G.722, PCMA, and PCMU codecs in that order; portable builds offer G.711 only. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
       x-liveforge-permission: voiceai:call
       requestBody:
         required: true
@@ -922,9 +929,9 @@ paths:
                   stream_key: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {description: The principal lacks voiceai:call, or the target is outside voiceai.outbound.allowlist.}
         '409': {description: Outbound calls are disabled or the stream already has a publisher.}
-        '429': {description: The SIP gateway call limit was reached.}
+        '429': {description: The outbound dial rate limit, the tenant voice quota, or the SIP gateway call limit was reached.}
         '502': {description: The SIP peer rejected or failed the call.}
         '503': {$ref: '#/components/responses/Unavailable'}
         '504': {description: The SIP INVITE timed out.}
@@ -945,6 +952,39 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}:
+    post:
+      tags: [voiceai]
+      operationId: twilioHangupVoiceAICall
+      summary: Twilio-compatible hang-up webhook for voice AI bridges
+      description: Self-authenticated endpoint compatible with the Twilio Calls update API used by Pipecat's Twilio serializer (point its base_url at this server). It does not accept liveforge bearer tokens or console sessions; authenticate with HTTP Basic using voiceai.twilio.account_sid and voiceai.twilio.auth_token. The form field Status may be empty, completed, or canceled. Every bridge matching the call SID is stopped and its SIP call is hung up. The endpoint is available only when voiceai.protocol is twilio and voiceai.twilio.auth_token is set; otherwise it returns 404 with code 20404.
+      parameters:
+        - {name: account_sid, in: path, required: true, schema: {type: string}}
+        - {name: call_sid, in: path, required: true, schema: {type: string}, description: 'Twilio call SID; a trailing .json suffix is accepted.'}
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                Status: {type: string, enum: [completed, canceled], description: Optional Twilio call status update.}
+      responses:
+        '200':
+          description: Call hung up; Twilio-shaped call resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sid: {type: string}
+                  account_sid: {type: string}
+                  status: {type: string, enum: [completed]}
+                  uri: {type: string}
+        '400': {description: Invalid form body (code 20001) or invalid Status value (code 21220)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
+        '401': {description: Missing or invalid Basic credentials (code 20003)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
+        '404': {description: Endpoint disabled or call SID not found (code 20404)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
   /api/v1/captures/snapshot/{streamKey}:
     post:
       tags: [capture]
@@ -2170,6 +2210,13 @@ components:
     GBSessionStart: {type: object, required: [stream_key, session_id], properties: {stream_key: {type: string}, session_id: {type: string}}}
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
+    TwilioError:
+      type: object
+      description: Twilio-shaped error returned by the voice AI Twilio compatibility endpoint.
+      properties:
+        code: {type: integer}
+        message: {type: string}
+        status: {type: integer}
     VoiceAICall:
       type: object
       description: One active voice bridge.

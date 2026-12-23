@@ -42,7 +42,7 @@ func (f *fakeTranscriptWriter) snapshot() (string, []core.TranscriptSegment) {
 
 func TestCallRecorderFinalizesWAV(t *testing.T) {
 	dir := t.TempDir()
-	recorder, err := newCallRecorder(dir, time.Minute, time.Hour)
+	recorder, err := newCallRecorder(dir, time.Minute, time.Hour, 8000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +75,14 @@ func TestCallRecorderFinalizesWAV(t *testing.T) {
 
 func TestCallRecorderClampsToMaxDuration(t *testing.T) {
 	dir := t.TempDir()
-	recorder, err := newCallRecorder(dir, 100*time.Millisecond, time.Hour)
+	recorder, err := newCallRecorder(dir, 100*time.Millisecond, time.Hour, 8000, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 10; i++ {
 		recorder.write(make([]byte, 320))
 	}
-	if size := recorder.size(); size != int64(100*time.Millisecond.Seconds()*wavByteRate) {
+	if size := recorder.size(); size != int64(100*time.Millisecond)*voiceSampleRate*2/int64(time.Second) {
 		t.Fatalf("recorded bytes = %d, want the 100ms budget", size)
 	}
 	if _, _, err := recorder.finalize(); err != nil {
@@ -204,5 +204,84 @@ func TestBridgeRecordsAndTranscribesCall(t *testing.T) {
 	}
 	if m.status().Recordings != 1 || m.status().Transcriptions != 1 || m.status().RecordingMS == 0 {
 		t.Fatalf("status = %+v", m.status())
+	}
+}
+
+func TestCallRecorderDuplexWritesStereoWAV(t *testing.T) {
+	dir := t.TempDir()
+	recorder, err := newCallRecorder(dir, time.Minute, time.Hour, 16000, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := make([]byte, 640) // one 20 ms frame at 16 kHz mono
+	for i := 0; i < 320; i++ {
+		binary.LittleEndian.PutUint16(left[i*2:], uint16(int16(1000+i))) //nolint:gosec // test tone is reinterpreted as raw PCM bytes
+	}
+	right := make([]byte, 640)
+	for i := 0; i < 320; i++ {
+		binary.LittleEndian.PutUint16(right[i*2:], uint16(int16(-1000-i))) //nolint:gosec // test tone is reinterpreted as raw PCM bytes
+	}
+	recorder.write(left)
+	recorder.writeAgent(right)
+	if size := recorder.size(); size != 1280 {
+		t.Fatalf("duplex size after full frame = %d, want 1280 interleaved bytes", size)
+	}
+	// A one-sided trailing frame is zero-padded on the missing side.
+	trailing := make([]byte, 320) // 160 samples on the agent side
+	binary.LittleEndian.PutUint16(trailing[0:2], 500)
+	recorder.writeAgent(trailing)
+	path, duration, err := recorder.finalize()
+	if err != nil {
+		t.Fatalf("finalize: %v", err)
+	}
+	if duration < 30*time.Millisecond || duration > 45*time.Millisecond {
+		t.Fatalf("duration = %v, want about 40ms", duration)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channels := binary.LittleEndian.Uint16(data[22:24]); channels != 2 {
+		t.Fatalf("channels = %d, want 2", channels)
+	}
+	if rate := binary.LittleEndian.Uint32(data[24:28]); rate != 16000 {
+		t.Fatalf("sample rate = %d, want 16000", rate)
+	}
+	if byteRate := binary.LittleEndian.Uint32(data[28:32]); byteRate != 16000*4 {
+		t.Fatalf("byte rate = %d, want %d", byteRate, 16000*4)
+	}
+	if align := binary.LittleEndian.Uint16(data[32:34]); align != 4 {
+		t.Fatalf("block align = %d, want 4", align)
+	}
+	payload := data[wavHeaderSize:]
+	if len(payload) != 1280+640 {
+		t.Fatalf("payload = %d bytes, want %d", len(payload), 1280+640)
+	}
+	if l := int16(binary.LittleEndian.Uint16(payload[0:2])); l != 1000 {
+		t.Fatalf("left sample 0 = %d, want 1000", l)
+	}
+	if r := int16(binary.LittleEndian.Uint16(payload[2:4])); r != -1000 {
+		t.Fatalf("right sample 0 = %d, want -1000", r)
+	}
+	// Trailing 160 samples: caller side is silent, agent side carries audio.
+	offset := 1280
+	if l := int16(binary.LittleEndian.Uint16(payload[offset : offset+2])); l != 0 {
+		t.Fatalf("padded left sample = %d, want 0", l)
+	}
+	if r := int16(binary.LittleEndian.Uint16(payload[offset+2 : offset+4])); r != 500 {
+		t.Fatalf("trailing right sample = %d, want 500", r)
+	}
+}
+
+func TestWAVHeaderWidebandMono(t *testing.T) {
+	header := wavHeader(3200, 16000, 1)
+	if rate := binary.LittleEndian.Uint32(header[24:28]); rate != 16000 {
+		t.Fatalf("rate = %d, want 16000", rate)
+	}
+	if rate := binary.LittleEndian.Uint32(header[28:32]); rate != 32000 {
+		t.Fatalf("byte rate = %d, want 32000", rate)
+	}
+	if channels := binary.LittleEndian.Uint16(header[22:24]); channels != 1 {
+		t.Fatalf("channels = %d, want 1", channels)
 	}
 }
