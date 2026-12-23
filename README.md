@@ -82,7 +82,7 @@ Backend or app ── POST /api/v1/subtitles, /api/v1/metadata ──▶ HLS Web
                                                                 fMP4 emsg, WebRTC DataChannel
 ```
 
-A publish enters `core.StreamHub` once. AI modules attach consumers to that stream or to the event bus; none of them changes how frames are ingested, cached, or delivered to protocol subscribers. Viewer-facing subtitle and metadata tracks are written through their own APIs; the transcript store does not populate them automatically.
+A publish enters `core.StreamHub` once. AI modules attach consumers to that stream or to the event bus; only the optional `aigc` label can append an SEI message to keyframes at the stream write path, and no module changes how frames are ingested, cached, or delivered to protocol subscribers. Viewer-facing subtitle and metadata tracks are written through their own APIs; the transcript store does not populate them automatically.
 
 ### Module Map
 
@@ -96,6 +96,7 @@ A publish enters `core.StreamHub` once. AI modules attach consumers to that stre
 | `voiceai` | Duplex voice bridge for SIP calls: outbound dial, VAD barge-in, DTMF, REFER transfer, recording, ASR write-back | SIP gateway and a WebSocket backend; `audiocodec` for G.722/Opus | `voiceai.*` | [voice AI](docs/recipes/voice-ai-bridge.md) |
 | `quota` | Ordered tenant limits and rolling cost metrics | none | `quota.*` | [tenant quotas](docs/recipes/tenant-quotas.md) |
 | `privacy` | PII redaction and per-stream AI consent | none | `privacy.*` | [privacy controls](docs/recipes/privacy-controls.md) |
+| `aigc` | Stream-level AIGC labels: publish-parameter or API declaration, keyframe SEI injection, inbound SEI parsing, HLS/fMP4 metadata, burn-in cue | none | `aigc.*` | [AIGC labeling](docs/recipes/aigc-labeling.md) |
 
 ### Analysis Paths
 
@@ -143,6 +144,7 @@ Management: `GET /api/v1/moderation/events`, `GET /api/v1/moderation/reviews`, a
 - **Codecs**: G.711 is pure Go; G.722 (16 kHz) and Opus (48 kHz) decode and encode through `pkg/audiocodec` on `audiocodec` builds, with resampling to and from the 8 kHz PCM the backend exchanges. Portable builds report `unsupported call codec` instead of silently degrading.
 - **Controls**: energy VAD reports `speech_start`/`speech_end` and clears bot playback on barge-in; SIP INFO DTMF digits flow both ways; the backend can request an in-dialog REFER transfer; dropped backend sockets reconnect with bounded backoff and `"resume": true` while the call stays up.
 - **Recording and transcription**: caller-side 16-bit mono 8 kHz WAV is written locally or archived to S3, then posted to an HTTP ASR endpoint. Returned segments are written into the transcript module with stable `call-<call_id>-<n>` IDs.
+- **AI notice**: `voiceai.aigc_notice` forwards notice text in the backend `start` message and optionally plays a pre-recorded 8 kHz WAV to the caller before the backend is dialed.
 
 ### Control Plane: REST And MCP
 
@@ -157,6 +159,7 @@ Every AI capability is manageable without touching the media plane.
 | Voice AI | `POST, GET /api/v1/voiceai/calls`, `DELETE /{call_id}`, `GET /api/v1/voiceai/status` | `voiceai:call`, `server:read` |
 | Quota | `GET /api/v1/quota/status` | `server:read` |
 | Privacy | `GET /api/v1/privacy/status`, `GET, PUT, DELETE /api/v1/privacy/consent/{stream_key}` | `server:read`, `streams:read`, `privacy:manage` |
+| AIGC | `GET /api/v1/aigc/status`, `GET /api/v1/aigc/streams`, `GET, PUT, DELETE /api/v1/aigc/streams/{stream_key}` | `server:read`, `streams:read`, `aigc:write` |
 
 The MCP control plane at `POST /mcp` reuses the same bearer tokens and console sessions. Its tool set is built per request from the authenticated principal:
 
@@ -181,6 +184,15 @@ Modules are advertised only when they are loaded; viewers never see mutating too
 - **Consent** is recorded per stream for `analyze`, `transcript`, and `recording`. A grant with an empty purpose list covers all purposes; a denial stores none; streams without a record follow `privacy.consent.default` (`allow` by default). Denied analysis skips automatic sessions and returns `403` on manual starts; denied transcript drops analysis segments and returns `403` on ingest; denied recording skips the voice recorder while the call continues.
 - Records are bounded to 4096 streams, survive a configuration reload, and reset on restart. Redaction is pattern-based best effort, not named-entity recognition. See [privacy controls](docs/recipes/privacy-controls.md).
 
+### AIGC Labeling
+
+`aigc` labels AI-generated streams without decoding media:
+
+- **Declaration**: publish parameters (`aigc=1` plus optional `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id`) or `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, audited). Declarations are bound to the publishing generation and clear when that publisher stops.
+- **Implicit SEI**: keyframes receive an H.264/H.265 `user_data_unregistered` SEI message (UUID `liveforgeAIGC\x00\x00\x01`, JSON envelope) at most once per `aigc.sei_interval`, reaching every remuxed output. Inbound keyframe SEI with the same UUID is parsed and exposed as `inbound` state and `on_aigc` events.
+- **Manifests and metadata**: HLS playlists carry `#EXT-X-PROGRAM-DATE-TIME` and `CLASS="com.liveforge.aigc"` `EXT-X-DATERANGE` tags; the master playlist carries `EXT-X-SESSION-DATA`; fMP4 outputs carry `emsg` events with scheme `urn:liveforge:aigc:2026`. The `burn_in` HLS variant prepends an AIGC label cue.
+- **Artifacts**: capture artifacts and recording metadata include the stream's `aigc` state at creation. See [AIGC labeling](docs/recipes/aigc-labeling.md).
+
 ### Cluster Behavior
 
 AI coordination in a cluster is deliberately narrow. `analyze` dedup uses an HMAC relay marker on RTMP publishes: the forwarding node appends the marker to the publish query, and the receiving node skips analysis for that publish. The token is configured by `cluster.relay_token`, never appears in URLs or status output, and is hot-reloadable. RTSP, SRT, RTP, and GB28181 relay paths do not propagate publish query parameters, so the marker applies to RTMP only. Quotas and consent are enforced per node; analysis events are not aggregated across nodes.
@@ -204,6 +216,9 @@ privacy:
     patterns: [email, credit_card, phone]
   consent:
     default: allow
+aigc:
+  enabled: true
+  implicit_sei: true
 ```
 
 FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts and voice recordings.

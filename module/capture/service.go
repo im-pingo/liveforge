@@ -41,6 +41,7 @@ func (m *Module) Snapshot(ctx context.Context, streamKey string) (core.CaptureAr
 	if err != nil {
 		return core.CaptureArtifact{}, err
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	if err := m.captureSnapshot(ctx, stream, artifact); err != nil {
 		m.failArtifact(artifact.ID, err)
 		failed, _ := m.store.get(artifact.ID)
@@ -75,6 +76,7 @@ func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Durat
 	if err != nil {
 		return core.CaptureArtifact{}, err
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
 	select {
 	case m.clips <- request:
@@ -116,6 +118,7 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 		SizeBytes:   artifact.SizeBytes,
 		DurationMS:  artifact.DurationMS,
 		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
+		AIGC:        artifact.AIGC,
 		Error:       artifact.Error,
 	}
 }

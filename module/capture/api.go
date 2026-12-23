@@ -77,6 +77,7 @@ func (m *Module) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	if err := m.captureSnapshot(r.Context(), stream, artifact); err != nil {
 		m.failArtifact(artifact.ID, err)
 		failed, _ := m.store.get(artifact.ID)
@@ -115,6 +116,7 @@ func (m *Module) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
 	select {
 	case m.clips <- request:

@@ -46,6 +46,10 @@ func TestValidateVoiceAIConfigRejectsInvalidValues(t *testing.T) {
 		{"zero timeout", func(c *VoiceAIConfig) { c.Timeout = 0 }, "voiceai.timeout"},
 		{"bad header name", func(c *VoiceAIConfig) { c.Headers = map[string]string{"": "x"} }, "invalid header name"},
 		{"header newline", func(c *VoiceAIConfig) { c.Headers = map[string]string{"X-Token": "a\r\nb"} }, "newline"},
+		{"aigc notice without content", func(c *VoiceAIConfig) { c.AIGCNotice = VoiceAIAIGCNoticeConfig{Enabled: true} }, "requires text or audio"},
+		{"aigc notice long text", func(c *VoiceAIConfig) { c.AIGCNotice = VoiceAIAIGCNoticeConfig{Enabled: true, Text: strings.Repeat("a", 513)} }, "aigc_notice.text"},
+		{"aigc notice multiline text", func(c *VoiceAIConfig) { c.AIGCNotice = VoiceAIAIGCNoticeConfig{Enabled: true, Text: "a\nb"} }, "single line"},
+		{"aigc notice long audio path", func(c *VoiceAIConfig) { c.AIGCNotice = VoiceAIAIGCNoticeConfig{Enabled: true, Audio: strings.Repeat("a", 1025)} }, "aigc_notice.audio"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,6 +60,25 @@ func TestValidateVoiceAIConfigRejectsInvalidValues(t *testing.T) {
 				t.Fatalf("ValidateVoiceAIConfig() error = %v, want containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestValidateVoiceAIConfigAcceptsAIGCNotice(t *testing.T) {
+	cfg := VoiceAIConfig{
+		Enabled:         true,
+		Endpoint:        "wss://example.com/voice",
+		StreamPattern:   "*",
+		QueueSize:       4,
+		MaxMessageBytes: 1024,
+		Timeout:         time.Second,
+		AIGCNotice:      VoiceAIAIGCNoticeConfig{Enabled: true, Text: "AI call", Audio: "/tmp/notice.wav"},
+	}
+	if err := ValidateVoiceAIConfig(cfg); err != nil {
+		t.Fatalf("valid aigc notice rejected: %v", err)
+	}
+	cfg.AIGCNotice = VoiceAIAIGCNoticeConfig{Enabled: true, Audio: "/tmp/notice.wav"}
+	if err := ValidateVoiceAIConfig(cfg); err != nil {
+		t.Fatalf("audio-only aigc notice rejected: %v", err)
 	}
 }
 

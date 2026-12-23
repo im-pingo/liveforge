@@ -107,6 +107,9 @@
     },
     "privacy": {
       "$ref": "#/$defs/privacy"
+    },
+    "aigc": {
+      "$ref": "#/$defs/aigc"
     }
   },
   "$defs": {
@@ -139,7 +142,12 @@
               "x-liveforge-reload": "hot_reload",
               "items": {
                 "type": "string",
-                "enum": ["email", "credit_card", "ipv4", "phone"]
+                "enum": [
+                  "email",
+                  "credit_card",
+                  "ipv4",
+                  "phone"
+                ]
               }
             },
             "custom": {
@@ -150,7 +158,10 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "pattern"],
+                "required": [
+                  "name",
+                  "pattern"
+                ],
                 "properties": {
                   "name": {
                     "type": "string",
@@ -176,7 +187,10 @@
           "properties": {
             "default": {
               "type": "string",
-              "enum": ["allow", "deny"],
+              "enum": [
+                "allow",
+                "deny"
+              ],
               "description": "Decision for streams without an explicit record. Defaults to allow."
             }
           }
@@ -185,12 +199,12 @@
     },
     "duration": {
       "type": "string",
-      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
+      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
       "description": "Go time.Duration, for example 200ms, 30s, or 1h30m."
     },
     "nonnegative_duration": {
       "type": "string",
-      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
+      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
       "description": "Non-negative Go time.Duration."
     },
     "nullable_boolean": {
@@ -2389,6 +2403,30 @@
               "x-liveforge-reload": "hot_reload"
             }
           }
+        },
+        "aigc_notice": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Opening AI notice for bridged calls. The notice text is forwarded to the voice backend in the start message; an optional pre-recorded WAV (16-bit mono PCM at 8 kHz, up to 30s) is played to the caller before the backend is dialed.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Single-line notice text sent to the voice backend.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "audio": {
+              "type": "string",
+              "maxLength": 1024,
+              "description": "Path to a 16-bit mono PCM WAV file at 8 kHz played to the caller at call opening.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },
@@ -2568,6 +2606,38 @@
               "stream_pattern"
             ]
           }
+        }
+      }
+    },
+    "aigc": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Inbound labels published by the broadcaster are always parsed and exposed.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the AIGC labeling module. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "implicit_sei": {
+          "type": "boolean",
+          "description": "Inject the implicit label as SEI user_data_unregistered into video keyframes.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sei_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Minimum interval between injected SEI labels. Defaults to 2s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "publish_params": {
+          "type": "boolean",
+          "description": "Accept stream-level declarations from publish parameters such as aigc=1.",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     }

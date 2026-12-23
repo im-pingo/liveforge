@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
@@ -16,10 +17,11 @@ import (
 // HLSSegment holds a single TS segment with metadata.
 type HLSSegment struct {
 	SeqNum        int
-	Duration      float64 // seconds
-	StartDTS      int64   // first media DTS in milliseconds
-	EndDTS        int64   // exclusive media DTS boundary in milliseconds
-	Data          []byte  // complete TS segment bytes
+	Duration      float64   // seconds
+	StartDTS      int64     // first media DTS in milliseconds
+	EndDTS        int64     // exclusive media DTS boundary in milliseconds
+	ProgramTime   time.Time // wall-clock start, exposed as EXT-X-PROGRAM-DATE-TIME
+	Data          []byte    // complete TS segment bytes
 	Discontinuity bool
 }
 
@@ -31,6 +33,8 @@ type HLSManager struct {
 	nextSeqNum  int
 	targetDur   float64 // target segment duration in seconds
 	maxSegments int     // max segments in sliding window
+	programEnd  time.Time
+	aigcSource  func() *core.AIGCState
 
 	streamKey           string
 	basePath            string // e.g., "/live/stream1"
@@ -58,6 +62,14 @@ func NewHLSManager(streamKey, basePath string, targetDur float64, maxSegments in
 		maxSegments: maxSegments,
 		done:        make(chan struct{}),
 	}
+}
+
+// SetAIGCStateSource wires the per-stream AIGC state lookup used to emit
+// EXT-X-DATERANGE attributes beside the media segments.
+func (h *HLSManager) SetAIGCStateSource(source func() *core.AIGCState) {
+	h.mu.Lock()
+	h.aigcSource = source
+	h.mu.Unlock()
 }
 
 // Run starts the segment accumulation loop. It reads frames from the stream's
@@ -140,6 +152,13 @@ func (h *HLSManager) Run(stream *core.Stream) {
 			Discontinuity: recoveryPending,
 		}
 		h.mu.Lock()
+		segmentDuration := time.Duration(dur * float64(time.Second))
+		if h.programEnd.IsZero() {
+			seg.ProgramTime = time.Now().UTC().Add(-segmentDuration)
+		} else {
+			seg.ProgramTime = h.programEnd
+		}
+		h.programEnd = seg.ProgramTime.Add(segmentDuration)
 		h.segments = append(h.segments, seg)
 		h.nextSeqNum++
 		// Trim sliding window
@@ -307,10 +326,18 @@ func (h *HLSManager) GenerateM3U8() string {
 	} else {
 		sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
 	}
+	if h.aigcSource != nil {
+		if line := formatAIGCDateRanges(h.aigcSource()); line != "" {
+			sb.WriteString(line)
+		}
+	}
 
 	for _, seg := range h.segments {
 		if seg.Discontinuity {
 			sb.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
+		if !seg.ProgramTime.IsZero() {
+			fmt.Fprintf(&sb, "#EXT-X-PROGRAM-DATE-TIME:%s\n", formatHLSProgramDateTime(seg.ProgramTime))
 		}
 		fmt.Fprintf(&sb, "#EXTINF:%.3f,\n", seg.Duration)
 		fmt.Fprintf(&sb, "%s/%d.ts\n", h.basePath, seg.SeqNum)

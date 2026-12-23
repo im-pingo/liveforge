@@ -410,6 +410,9 @@ func findSubtitleSegment(segments []subtitleSegment, seq int) (subtitleSegment, 
 // renderBurnedSegment returns the rendered bytes for one segment, using the
 // cache and coalescing concurrent renders of the same segment.
 func (m *Module) renderBurnedSegment(ctx context.Context, streamKey string, generation uint64, source burnInSegment, cues []SubtitleCue, cfg config.HLSBurnInConfig) ([]byte, error) {
+	if cue, ok := m.aigcBurnInCue(streamKey, source.startMS, source.endMS); ok {
+		cues = append(append([]SubtitleCue(nil), cues...), cue)
+	}
 	cues = cuesForWindow(cues, source.startMS, source.endMS)
 	if !source.mustEncode && len(cues) == 0 {
 		return source.data, nil

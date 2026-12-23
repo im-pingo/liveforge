@@ -76,6 +76,7 @@ type Module struct {
 	dropped          atomic.Uint64
 	quotaRejects     atomic.Uint64
 	consentSkips     atomic.Uint64
+	aigcNotices      atomic.Uint64
 	lastError        atomic.Value
 }
 
@@ -105,6 +106,8 @@ type Status struct {
 	Dropped              uint64 `json:"dropped"`
 	QuotaRejects         uint64 `json:"quota_rejects"`
 	ConsentSkips         uint64 `json:"consent_skips"`
+	AIGCNoticeEnabled    bool   `json:"aigc_notice_enabled"`
+	AIGCNotices          uint64 `json:"aigc_notices"`
 	LastError            string `json:"last_error,omitempty"`
 }
 
@@ -517,6 +520,7 @@ func (m *Module) status() Status {
 		st.StreamPattern = cfg.StreamPattern
 		st.OutboundEnabled = cfg.Outbound.Enabled
 		st.OutboundStreamPrefix = cfg.Outbound.StreamPrefix
+		st.AIGCNoticeEnabled = cfg.AIGCNotice.Enabled
 	}
 	st.ActiveCalls = int(m.active.Load())
 	st.FramesSent = m.framesSent.Load()
@@ -537,6 +541,7 @@ func (m *Module) status() Status {
 	st.Dropped = m.dropped.Load()
 	st.QuotaRejects = m.quotaRejects.Load()
 	st.ConsentSkips = m.consentSkips.Load()
+	st.AIGCNotices = m.aigcNotices.Load()
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}

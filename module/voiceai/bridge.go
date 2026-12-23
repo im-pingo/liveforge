@@ -92,6 +92,7 @@ type startMessage struct {
 	Channels   int    `json:"channels"`
 	Format     string `json:"format"`
 	Resume     bool   `json:"resume,omitempty"`
+	AIGCNotice string `json:"aigc_notice,omitempty"`
 }
 
 type controlMessage struct {
@@ -176,6 +177,8 @@ func (b *bridge) run() {
 		defer close(pumpDone)
 		b.pump(reader, codec)
 	}()
+	b.playNotice(encoder)
+	b.drainAudio()
 	sessionDone := make(chan struct{})
 	go func() {
 		defer close(sessionDone)
@@ -326,6 +329,7 @@ func (b *bridge) session(resume bool) bool {
 		Channels:   1,
 		Format:     "pcm_s16le",
 		Resume:     resume,
+		AIGCNotice: b.noticeText(),
 	}); err != nil {
 		if b.ctx.Err() == nil {
 			b.module.setLastError("voiceai start: " + err.Error())

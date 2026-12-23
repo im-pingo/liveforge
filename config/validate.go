@@ -96,6 +96,9 @@ func Validate(cfg *Config) error {
 	if err := ValidatePrivacyConfig(cfg.Privacy); err != nil {
 		return err
 	}
+	if err := ValidateAIGCConfig(cfg.AIGC); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
@@ -309,6 +312,22 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	return nil
 }
 
+// ValidateAIGCConfig checks the optional stream-level AIGC labeling module.
+// Disabled AIGC accepts any staged values; enabling it requires a stream
+// pattern and a bounded implicit SEI injection interval.
+func ValidateAIGCConfig(cfg AIGCConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("aigc.stream_pattern must not be blank")
+	}
+	if cfg.ImplicitSEI && (cfg.SEIInterval < 100*time.Millisecond || cfg.SEIInterval > time.Minute) {
+		return fmt.Errorf("aigc.sei_interval must be between 100ms and 1m")
+	}
+	return nil
+}
+
 // ValidateAlarmEnrichConfig checks the optional GB28181 alarm enrichment.
 // Disabled enrichment accepts any staged values; enabling it requires a
 // usable capture action and bounded queues.
@@ -430,6 +449,24 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 			}
 		}
 	}
+	if cfg.AIGCNotice.Enabled {
+		text := strings.TrimSpace(cfg.AIGCNotice.Text)
+		if len(cfg.AIGCNotice.Text) > maxVoiceAIGCNoticeTextBytes {
+			return fmt.Errorf("voiceai.aigc_notice.text must not exceed %d bytes", maxVoiceAIGCNoticeTextBytes)
+		}
+		if strings.ContainsAny(cfg.AIGCNotice.Text, "\r\n") {
+			return fmt.Errorf("voiceai.aigc_notice.text must be a single line")
+		}
+		if text == "" && strings.TrimSpace(cfg.AIGCNotice.Audio) == "" {
+			return fmt.Errorf("voiceai.aigc_notice requires text or audio")
+		}
+		if len(cfg.AIGCNotice.Audio) > 1024 {
+			return fmt.Errorf("voiceai.aigc_notice.audio path must not exceed 1024 bytes")
+		}
+		if strings.ContainsAny(cfg.AIGCNotice.Audio, "\x00") {
+			return fmt.Errorf("voiceai.aigc_notice.audio contains an invalid character")
+		}
+	}
 	for name, value := range cfg.Headers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
 			return fmt.Errorf("voiceai.headers contains an invalid header name")
@@ -440,6 +477,10 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	}
 	return nil
 }
+
+// maxVoiceAIGCNoticeTextBytes bounds the opening AI notice forwarded to the
+// voice backend in the start message.
+const maxVoiceAIGCNoticeTextBytes = 512
 
 // ValidateVoiceAIRecordingStorage checks the selected call-recording backend.
 func ValidateVoiceAIRecordingStorage(cfg VoiceAIConfig, s3 S3Config) error {

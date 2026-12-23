@@ -439,6 +439,13 @@ voiceai:
         timeout: 60s
         language: ""
         headers: {}
+    # Opening AI notice for calls. When enabled, the notice text is sent to the
+    # voice backend in the start message, and an optional 16-bit mono 8 kHz WAV
+    # (up to 30s) is played to the caller before the backend is dialed.
+    aigc_notice:
+        enabled: false
+        text: "This call is handled by an AI assistant."
+        audio: ""
 # Per-tenant limits for media and AI work. Tenants match stream keys by
 # ordered glob; the first match wins and unmatched streams are unmanaged.
 # Zero limits are unlimited. Concurrent limits reject new publishers,
@@ -467,6 +474,18 @@ privacy:
         #   pattern: '\b\d{3}-\d{2}-\d{4}\b'
     consent:
         default: allow
+# AIGC labeling for AI-generated streams. Declarations come from publish
+# parameters or PUT /api/v1/aigc/streams/{stream_key}; declared labels are
+# injected as keyframe H.264/H.265 user_data_unregistered SEI, carried in HLS
+# (EXT-X-PROGRAM-DATE-TIME, EXT-X-DATERANGE, EXT-X-SESSION-DATA) and fMP4 emsg,
+# and copied into capture and recording metadata. enabled requires a restart;
+# the remaining fields are hot.
+aigc:
+    enabled: false
+    stream_pattern: "*"
+    implicit_sei: true
+    sei_interval: 2s
+    publish_params: true
 dvr:
     enabled: false
     listen: ":8070"

@@ -246,10 +246,12 @@ func escapeVTTCueText(text string) string {
 }
 
 // buildHLSMasterPlaylist advertises the source media-playlist variant, the
-// optional WebVTT rendition, and the optional burned-in variant.
-func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles, burned bool) string {
+// optional WebVTT rendition, the optional burned-in variant, and any AIGC
+// session data for the stream.
+func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles, burned bool, aigc *core.AIGCState) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
+	b.WriteString(buildAIGCSessionData(aigc))
 	if subtitles {
 		b.WriteString(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Subtitles",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,LANGUAGE="und",URI="subtitles.m3u8"` + "\n")
 	}
@@ -465,7 +467,7 @@ func (m *Module) serveHLSMaster(w http.ResponseWriter, _ *http.Request, streamKe
 	if _, enabled := m.burnInConfig(); enabled {
 		burned = streamHasVideo(stream)
 	}
-	body := buildHLSMasterPlaylist(streamKey, stream.Stats().BitrateKbps, cfg.Enabled, burned)
+	body := buildHLSMasterPlaylist(streamKey, stream.Stats().BitrateKbps, cfg.Enabled, burned, stream.AIGCState())
 	m.setCORSHeaders(w)
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache, no-store")

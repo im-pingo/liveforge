@@ -134,6 +134,8 @@ type Stream struct {
 	destroyCallback          func()
 	destroyOnce              sync.Once
 	simulcast                *SimulcastFamily
+	aigcMu                   sync.Mutex
+	aigc                     *AIGCState
 }
 
 var streamInstanceSequence atomic.Uint64
@@ -668,6 +670,8 @@ func (s *Stream) WithActivePublisher(pub Publisher, activity func()) bool {
 }
 
 func (s *Stream) writeFrameLocked(frame *avframe.AVFrame) bool {
+	frame = s.applyAIGCLocked(frame)
+
 	// Enforce max_bitrate_per_stream: reject non-header frames when over limit
 	if maxKbps := s.limits.MaxBitratePerStream; maxKbps > 0 {
 		if frame.FrameType != avframe.FrameTypeSequenceHeader {

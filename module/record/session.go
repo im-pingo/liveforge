@@ -38,16 +38,29 @@ type RecordSession struct {
 
 // NewRecordSession creates a recording session for the given stream.
 func NewRecordSession(streamKey string, stream *core.Stream, cfg config.RecordConfig) (*RecordSession, error) {
-	writer, err := NewFileWriter(streamKey, cfg)
+	storage, template, err := newStorageForConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
-
+	var aigcSource func() *core.AIGCState
+	if stream != nil {
+		aigcSource = stream.AIGCState
+	}
+	writer, err := newFileWriterWithAIGCSource(streamKey, cfg, storage, template, nil, aigcSource)
+	if err != nil {
+		_ = storage.Close()
+		return nil, err
+	}
+	writer.ownsStorage = true
 	return newRecordSessionWithWriter(streamKey, stream, cfg, writer), nil
 }
 
 func newRecordSession(streamKey string, stream *core.Stream, cfg config.RecordConfig, storage Storage, pathTemplate string, metrics *RecordingMetrics) (*RecordSession, error) {
-	writer, err := newFileWriterWithStorage(streamKey, cfg, storage, pathTemplate, metrics)
+	var aigcSource func() *core.AIGCState
+	if stream != nil {
+		aigcSource = stream.AIGCState
+	}
+	writer, err := newFileWriterWithAIGCSource(streamKey, cfg, storage, pathTemplate, metrics, aigcSource)
 	if err != nil {
 		return nil, err
 	}
@@ -55,6 +68,9 @@ func newRecordSession(streamKey string, stream *core.Stream, cfg config.RecordCo
 }
 
 func newRecordSessionWithWriter(streamKey string, stream *core.Stream, cfg config.RecordConfig, writer *FileWriter) *RecordSession {
+	if stream != nil && writer.aigcSource == nil {
+		writer.aigcSource = stream.AIGCState
+	}
 	session := &RecordSession{
 		streamKey: streamKey,
 		stream:    stream,

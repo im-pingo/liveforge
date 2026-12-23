@@ -2,7 +2,7 @@
 
 > Source-aligned project status. Update this file only after implementation and a passing verification path exist.
 >
-> Last updated: 2026-09-04
+> Last updated: 2026-12-23
 
 ## Current Status
 
@@ -130,6 +130,15 @@ Release artifacts remain conditional: source builds are available from the repos
 - `GET /api/v1/transcripts/{stream_key}` requires `streams:read`, filters by `since_ms`, `until_ms`, `q`, and `limit` (latest matches in chronological order), and renders WebVTT with `format=vtt`, rebased to the earliest returned segment. `DELETE` clears one stream; `GET /api/v1/transcripts/status` requires `server:read`. JSON responses use `Cache-Control: no-store`.
 - Bounds: `max_segments`, `max_bytes`, `max_text_bytes`, `max_segments_per_request`, `retention`, and `max_streams` (least-recently-used eviction). Transcripts survive publisher replacement and are not persisted across restarts. The `liveforge_get_transcript` MCP tool exposes the same query.
 
+### AIGC Labeling (Optional)
+
+- The optional `aigc` module adds stream-level labels for AI-generated content. `aigc.enabled` is a restart setting; `stream_pattern`, `implicit_sei`, `sei_interval`, and `publish_params` are hot.
+- Declarations come from publish parameters matched case-insensitively (`aigc=1|true|yes|on` activates, `aigc=0|false|no|off` suppresses, and `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id` each declare on their own) or from `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, operator/admin, audited; body `label`, `generator`, `provider`, `content_id`, unknown fields rejected, 4 KiB cap). `DELETE` clears the declaration. Declarations bind to the publishing generation and clear on publish stop.
+- Implicit SEI: when a declaration is active and `implicit_sei` is true, `core.Stream` clones due keyframes (never sequence headers or interframes) and appends an H.264 type-6 or H.265 type-39 `user_data_unregistered` SEI with UUID `liveforgeAIGC\x00\x00\x01` and JSON envelope `{"v":1,"label","generator","provider","content_id"}` at most once per `sei_interval`. Because injection runs at the stream write path, the label reaches HTTP-FLV, HLS, DASH, fMP4, WebRTC, RTSP, and SRT outputs.
+- Inbound SEI with the same UUID is parsed from keyframes before injection and exposed as `inbound` (`inbound_at`, `inbound_dts_ms`); label changes emit `EventAIGC` (notify `on_aigc`, with `aigc_state` and `aigc_change` = `publish`/`api`/`inbound`). `GET /api/v1/streams` includes `aigc` when present.
+- API: `GET /api/v1/aigc/status` (`server:read`), `GET /api/v1/aigc/streams` and `GET /api/v1/aigc/streams/{stream_key}` (`streams:read`), `PUT` and `DELETE /api/v1/aigc/streams/{stream_key}` (`aigc:write`). JSON uses `Cache-Control: no-store`.
+- HLS media playlists emit `#EXT-X-PROGRAM-DATE-TIME` before each segment and open-ended `#EXT-X-DATERANGE` tags (`CLASS="com.liveforge.aigc"`); master playlists emit `#EXT-X-SESSION-DATA` entries (`com.liveforge.aigc.*`); fMP4 outputs carry `emsg` events with scheme `urn:liveforge:aigc:2026`; the `burn_in` variant prepends an AIGC cue to each rendered segment. Capture artifacts and recording `.liveforge.json` metadata include the stream's `aigc` state at creation.
+
 ### Voice AI Bridge (Optional)
 
 - The optional `voiceai` module bridges supported SIP calls to an external duplex WebSocket backend. G.711 is built in; G.722 and Opus are decoded and encoded with FFmpeg on `audiocodec` builds and resampled to and from the 8 kHz PCM the backend exchanges. LiveForge streams bounded 20 ms chunks and encodes returned PCM with the negotiated codec.
@@ -140,7 +149,8 @@ Release artifacts remain conditional: source builds are available from the repos
 - Barge-in controls: energy VAD (`voiceai.vad`: `threshold_db`, `min_speech_ms`, `hangover_ms`, `barge_in`) emits `speech_start`/`speech_end` text messages and clears queued playback when the caller speaks over the bot.
 - DTMF: in-dialog SIP INFO `application/dtmf-relay` digits are forwarded to the backend and emitted as `on_dtmf` (`call_id`, `digit`, `duration_ms`); backend `{"type":"dtmf","digit","duration_ms"}` sends a SIP INFO to the call's remote target.
 - Playback uses a bounded queue of about two seconds, 20 ms RTP pacing, and a `clear` control message for barge-in.
-- `GET /api/v1/voiceai/status` reports a credential-redacted endpoint and bounded counters under `server:read` with `Cache-Control: no-store`.
+- AI notice: `voiceai.aigc_notice.enabled` sends a single-line notice `text` (up to 512 bytes, default `This call is handled by an AI assistant.`) in the start message, and an optional 16-bit mono 8 kHz WAV `audio` (up to 30s) is encoded with the call codec and played in paced 20 ms frames before the backend is dialed.
+- `GET /api/v1/voiceai/status` reports a credential-redacted endpoint, bounded counters, `aigc_notice_enabled`, and `aigc_notices` under `server:read` with `Cache-Control: no-store`.
 
 ### Tenant Quotas (Optional)
 

@@ -39,6 +39,10 @@ const (
 	EventMetadata
 	// EventCallDTMF carries an in-dialog DTMF digit from a SIP call.
 	EventCallDTMF
+	// EventAIGC carries an AIGC label change: a stream declaration set or
+	// cleared through the API or publish parameters, or an implicit label parsed
+	// from a publisher's SEI.
+	EventAIGC
 	// EventAlarmEnriched carries a GB28181 alarm enriched with capture
 	// artifacts and recent analysis context.
 	EventAlarmEnriched

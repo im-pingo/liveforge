@@ -491,6 +491,12 @@ func (m *Module) getOrCreateHLS(streamKey string, stream *core.Stream) *HLSManag
 	// basePath is the URL prefix for segment references in the m3u8
 	basePath := "/" + escapeStreamKeyPath(streamKey)
 	mgr := NewHLSManager(streamKey, basePath, targetDur, playlistSize)
+	mgr.SetAIGCStateSource(func() *core.AIGCState {
+		if current, ok := m.server.StreamHub().Find(streamKey); ok {
+			return current.AIGCState()
+		}
+		return nil
+	})
 	mgr.streamInstanceID = identity.streamInstanceID
 	mgr.publisherGeneration = snapshot.Generation
 	mgr.publisherID = publisherID

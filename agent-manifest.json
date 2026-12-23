@@ -500,7 +500,9 @@
     "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits with review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits",
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
-    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, and a bounded last error; server:read; Cache-Control: no-store",
+    "aigc_status": "GET /api/v1/aigc/status returns enabled, stream_pattern, implicit_sei, sei_interval, publish_params, declared_streams, inbound_streams, injected_total, and per-stream states; server:read; Cache-Control: no-store",
+    "aigc_streams": "GET /api/v1/aigc/streams and GET /api/v1/aigc/streams/{stream_key} return stream_key and aigc state (streams:read); PUT declares label, generator, provider, and content_id (aigc:write, operator/admin, audited; unknown fields rejected, 4 KiB body cap) and DELETE clears the declaration; declarations bind to the publishing generation; Cache-Control: no-store",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, aigc_notice_enabled, aigc_notices, and a bounded last error; server:read; Cache-Control: no-store",
     "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, and per-tenant limits, live usage (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), and lifetime counters (admitted_*, rejected_*), plus totals; server:read; Cache-Control: no-store",
     "privacy_status": "GET /api/v1/privacy/status returns enabled, redaction_enabled, built-in redaction patterns, custom pattern count, consent_default, and consent_records; server:read; Cache-Control: no-store",
     "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial; mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart; Cache-Control: no-store",
@@ -761,7 +763,7 @@
     "voice_ai_bridge": {
       "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint); GET /api/v1/voiceai/calls lists active bridges",
       "requires": "sip.enabled and sip.gateway.enabled; outbound calls additionally require voiceai.outbound.enabled",
-      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, and resume after reconnect",
+      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, aigc_notice (when voiceai.aigc_notice.enabled), and resume after reconnect",
       "outbound": "POST /api/v1/voiceai/calls dials a target (Opus/G.722/PCMA/PCMU offer; G.711 only on portable builds), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
       "codecs": "G.711 (PCMU/PCMA) in every build; G.722 and Opus require the audiocodec build (CGO + FFmpeg) and are resampled to and from the 8 kHz PCM the backend exchanges; unsupported call codecs leave the call published and set an unsupported call codec status error",
       "uplink": "caller audio is decoded with the negotiated codec to PCM16 at 8 kHz and streamed to the backend; ring overwrites skip the gap",
@@ -770,7 +772,8 @@
       "docs": "docs/recipes/voice-ai-bridge.md",
       "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
       "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
-      "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs"
+      "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs",
+      "aigc_notice": "voiceai.aigc_notice.enabled sends a single-line notice text (up to 512 bytes) in the start message and, when audio is set, plays a 16-bit mono 8 kHz WAV (up to 30s) encoded with the call codec in paced 20 ms frames before the backend is dialed; status reports aigc_notice_enabled and aigc_notices"
     },
     "tenant_quotas": {
       "status": "GET /api/v1/quota/status (server:read, Cache-Control: no-store)",
@@ -958,6 +961,17 @@
         "legacy SSRC SIM, alternative or initially paused SDP encodings"
       ],
       "docs": "docs/recipes/whip-simulcast.md"
+    },
+    "aigc_labeling": {
+      "status": "GET /api/v1/aigc/status (server:read), GET /api/v1/aigc/streams and GET /api/v1/aigc/streams/{stream_key} (streams:read), PUT/DELETE /api/v1/aigc/streams/{stream_key} (aigc:write, audited); Cache-Control: no-store",
+      "config": "aigc.enabled (restart), aigc.stream_pattern, aigc.implicit_sei, aigc.sei_interval, aigc.publish_params (hot)",
+      "declaration": "publish parameters matched case-insensitively (aigc=1|true|yes|on activates, aigc=0|false|no|off suppresses, aigc_label/aigc_generator/aigc_provider/aigc_content_id each up to 256 bytes also declare on their own) or PUT /api/v1/aigc/streams/{stream_key} with label, generator, provider, content_id; declarations bind to the publishing generation and clear on publish stop",
+      "implicit_sei": "core.Stream clones due keyframes (never sequence headers or interframes) and appends an H.264 type-6 or H.265 type-39 user_data_unregistered SEI with UUID liveforgeAIGC\\x00\\x00\\x01 and JSON envelope {\"v\":1,\"label\",\"generator\",\"provider\",\"content_id\"} at most once per sei_interval; injection at the write path reaches HTTP-FLV, HLS, DASH, fMP4, WebRTC, RTSP, and SRT outputs",
+      "inbound": "keyframe SEI with the same UUID is parsed before injection and exposed as inbound (inbound_at, inbound_dts_ms); label changes emit EventAIGC (notify on_aigc) with aigc_state and aigc_change (publish/api/inbound)",
+      "hls": "media playlists emit EXT-X-PROGRAM-DATE-TIME before each segment and open-ended EXT-X-DATERANGE tags (CLASS=com.liveforge.aigc); master playlists emit EXT-X-SESSION-DATA entries (com.liveforge.aigc.*); the burn_in variant prepends an AIGC cue",
+      "fmp4": "emsg events with scheme urn:liveforge:aigc:2026 and JSON data for labels whose DTS falls in the window",
+      "metadata": "capture artifacts and recording .liveforge.json metadata include the stream's aigc state at creation; GET /api/v1/streams includes aigc when present",
+      "docs": "docs/recipes/aigc-labeling.md"
     }
   },
   "review_hardening": {
@@ -1081,6 +1095,7 @@
     "docs/recipes/webrtc-datachannel-metadata.md",
     "docs/recipes/analyze-streaming.md",
     "docs/recipes/tenant-quotas.md",
-    "docs/recipes/privacy-controls.md"
+    "docs/recipes/privacy-controls.md",
+    "docs/recipes/aigc-labeling.md"
   ]
 }

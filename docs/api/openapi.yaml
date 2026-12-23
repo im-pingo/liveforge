@@ -695,6 +695,8 @@ paths:
                   dropped: {type: integer}
                   quota_rejects: {type: integer}
                   consent_skips: {type: integer}
+                  aigc_notice_enabled: {type: boolean}
+                  aigc_notices: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -782,6 +784,90 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/status:
+    get:
+      tags: [aigc]
+      operationId: getAIGCStatus
+      summary: Read AIGC labeling status
+      description: Requires aigc.enabled. Reports the labeling configuration, declared and inbound stream counts, injected SEI total, and per-stream AIGC state.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: AIGC labeling status., content: {application/json: {schema: {$ref: '#/components/schemas/AIGCStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/streams:
+    get:
+      tags: [aigc]
+      operationId: listAIGCStreams
+      summary: List streams carrying AIGC state
+      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label.
+      x-liveforge-permission: streams:read
+      responses:
+        '200':
+          description: Streams with AIGC state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items: {$ref: '#/components/schemas/StreamAIGC'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/streams/{streamKey}:
+    get:
+      tags: [aigc]
+      operationId: getStreamAIGC
+      summary: Read one stream's AIGC state
+      description: Requires aigc.enabled.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    put:
+      tags: [aigc]
+      operationId: setStreamAIGC
+      summary: Declare an AIGC label for one stream
+      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. Recorded in the audit log.
+      x-liveforge-permission: aigc:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AIGCDeclaration'}
+      responses:
+        '200': {description: Updated stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [aigc]
+      operationId: clearStreamAIGC
+      summary: Clear a stream's AIGC declaration
+      description: Clears the declared label while keeping any inbound label. Recorded in the audit log.
+      x-liveforge-permission: aigc:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Updated stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/voiceai/calls:
     get:
@@ -1984,7 +2070,7 @@ components:
     StreamInfo:
       type: object
       required: [key, state, publisher, video_codec, audio_codec, gop_cache_len, gop_video_frames, gop_audio_frames, gop_duration_ms, gop_generation, subscribers]
-      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}}
+      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}}
     TranscodeTask:
       type: object
       required: [source_codec, target_codec, audio_only, state, subscribers]
@@ -2093,6 +2179,52 @@ components:
         started_at: {type: string, format: date-time}
         reconnects: {type: integer}
         frames_sent: {type: integer}
+    AIGCMetadata:
+      type: object
+      description: Bounded AIGC label fields (256 bytes each). An empty label defaults to AIGC.
+      properties:
+        label: {type: string, maxLength: 256}
+        generator: {type: string, maxLength: 256}
+        provider: {type: string, maxLength: 256}
+        content_id: {type: string, maxLength: 256}
+    AIGCState:
+      type: object
+      description: Declared and inbound AIGC label state for one stream.
+      properties:
+        declared: {$ref: '#/components/schemas/AIGCMetadata'}
+        declared_by: {type: string, enum: [api, publish]}
+        declared_at: {type: string, format: date-time}
+        implicit: {type: boolean}
+        injected: {type: integer}
+        last_injected_dts_ms: {type: integer, format: int64}
+        inbound: {$ref: '#/components/schemas/AIGCMetadata'}
+        inbound_at: {type: string, format: date-time}
+        inbound_dts_ms: {type: integer, format: int64}
+    StreamAIGC:
+      type: object
+      properties:
+        stream_key: {type: string}
+        aigc: {$ref: '#/components/schemas/AIGCState'}
+    AIGCStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        implicit_sei: {type: boolean}
+        sei_interval: {type: string}
+        publish_params: {type: boolean}
+        declared_streams: {type: integer}
+        inbound_streams: {type: integer}
+        injected_total: {type: integer, format: int64}
+        streams: {type: array, items: {$ref: '#/components/schemas/StreamAIGC'}}
+    AIGCDeclaration:
+      type: object
+      additionalProperties: false
+      properties:
+        label: {type: string, maxLength: 256}
+        generator: {type: string, maxLength: 256}
+        provider: {type: string, maxLength: 256}
+        content_id: {type: string, maxLength: 256}
     PrivacyStatus:
       type: object
       properties:

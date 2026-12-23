@@ -104,7 +104,7 @@ func TestHLSVideoOverwriteRecoversAtKeyframeWithDiscontinuity(t *testing.T) {
 	if strings.Count(playlist, "#EXT-X-DISCONTINUITY\n") != 1 {
 		t.Fatalf("HLS discontinuity count = %d, playlist:\n%s", strings.Count(playlist, "#EXT-X-DISCONTINUITY\n"), playlist)
 	}
-	if !strings.Contains(playlist, "/0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:") || !strings.Contains(playlist, "/1.ts\n") {
+	if !strings.Contains(playlist, "/0.ts\n#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:") || !strings.Contains(playlist, "/1.ts\n") {
 		t.Fatalf("HLS recovered sequence/discontinuity ordering is wrong:\n%s", playlist)
 	}
 	logText := logs.String()

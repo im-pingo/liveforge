@@ -33,6 +33,7 @@ type Config struct {
 	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
 	Quota       QuotaConfig       `yaml:"quota"`
 	Privacy     PrivacyConfig     `yaml:"privacy"`
+	AIGC        AIGCConfig        `yaml:"aigc"`
 	DVR         DVRConfig         `yaml:"dvr"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
@@ -689,6 +690,18 @@ type AlarmEnrichConfig struct {
 	MaxRecentEvents int           `yaml:"max_recent_events"`
 }
 
+// AIGCConfig controls stream-level AIGC (AI-generated content) labeling. A
+// declaration on a stream injects an implicit label into video keyframe SEI
+// and is advertised through the API, HLS playlists and webhooks. Inbound
+// labels published by the broadcaster are always parsed and exposed.
+type AIGCConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	ImplicitSEI   bool          `yaml:"implicit_sei"`
+	SEIInterval   time.Duration `yaml:"sei_interval"`
+	PublishParams bool          `yaml:"publish_params"`
+}
+
 // QuotaConfig applies per-tenant limits to media and AI work. Tenants match
 // stream keys by glob; the first matching tenant wins and streams without a
 // match are unmanaged. Zero limits are unlimited. Cost metrics cover a rolling
@@ -730,6 +743,17 @@ type VoiceAIConfig struct {
 	VAD             VoiceAIVADConfig        `yaml:"vad"`
 	Recording       VoiceAIRecordingConfig  `yaml:"recording"`
 	Transcribe      VoiceAITranscribeConfig `yaml:"transcribe"`
+	AIGCNotice      VoiceAIAIGCNoticeConfig `yaml:"aigc_notice"`
+}
+
+// VoiceAIAIGCNoticeConfig controls the opening AI notice on bridged calls.
+// When enabled, the start message carries the notice text for the backend and
+// an optional pre-recorded WAV (16-bit mono PCM at 8 kHz) is played to the
+// caller before the voice backend is dialed.
+type VoiceAIAIGCNoticeConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Text    string `yaml:"text"`
+	Audio   string `yaml:"audio"`
 }
 
 // VoiceAIRecordingConfig controls caller-side call recording.

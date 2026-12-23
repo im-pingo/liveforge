@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/internal/localfs"
 	"golang.org/x/sys/unix"
 )
@@ -36,15 +37,16 @@ const (
 // RecordingInfo is the stable management representation of one recording.
 // ID is a slash-separated path relative to the configured local storage root.
 type RecordingInfo struct {
-	ID          string         `json:"id"`
-	StreamKey   string         `json:"stream_key,omitempty"`
-	Format      string         `json:"format,omitempty"`
-	State       RecordingState `json:"state"`
-	Size        int64          `json:"size_bytes"`
-	StartedAt   time.Time      `json:"started_at,omitempty"`
-	CompletedAt time.Time      `json:"completed_at,omitempty"`
-	DurationSec float64        `json:"duration_sec,omitempty"`
-	Error       string         `json:"error,omitempty"`
+	ID          string          `json:"id"`
+	StreamKey   string          `json:"stream_key,omitempty"`
+	Format      string          `json:"format,omitempty"`
+	State       RecordingState  `json:"state"`
+	Size        int64           `json:"size_bytes"`
+	StartedAt   time.Time       `json:"started_at,omitempty"`
+	CompletedAt time.Time       `json:"completed_at,omitempty"`
+	DurationSec float64         `json:"duration_sec,omitempty"`
+	AIGC        *core.AIGCState `json:"aigc,omitempty"`
+	Error       string          `json:"error,omitempty"`
 }
 
 type StorageHealth struct {

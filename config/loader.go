@@ -361,6 +361,9 @@ func defaults() *Config {
 			Transcribe: VoiceAITranscribeConfig{
 				Timeout: 60 * time.Second,
 			},
+			AIGCNotice: VoiceAIAIGCNoticeConfig{
+				Text: "This call is handled by an AI assistant.",
+			},
 		},
 		Quota: QuotaConfig{
 			Window: time.Hour,
@@ -371,6 +374,12 @@ func defaults() *Config {
 				Patterns: []string{"email", "credit_card", "phone"},
 			},
 			Consent: PrivacyConsentConfig{Default: "allow"},
+		},
+		AIGC: AIGCConfig{
+			StreamPattern: "*",
+			ImplicitSEI:   true,
+			SEIInterval:   2 * time.Second,
+			PublishParams: true,
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
