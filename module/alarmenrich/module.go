@@ -260,18 +260,22 @@ func (m *Module) runJob(job alarmJob) {
 		extra["recent_events"] = events
 	}
 
+	// Count the enrichment before publishing the event: subscribers receive the
+	// event asynchronously and may read status immediately, so the counter must
+	// already reflect this enrichment when they observe the event.
+	m.enriched.Add(1)
 	if err := m.server.GetEventBus().EmitAsync(core.EventAlarmEnriched, &core.EventContext{
 		StreamKey: streamKey,
 		Protocol:  "alarm-enrich",
 		Extra:     extra,
 	}); err != nil {
+		m.enriched.Add(^uint64(0))
 		m.failed.Add(1)
 		m.setLastError("emit alarm enriched: " + err.Error())
 		slog.Warn("alarm enrichment event admission failed", "module", "alarm-enrich",
 			"stream", streamKey, "error", err)
 		return
 	}
-	m.enriched.Add(1)
 }
 
 func (m *Module) resolveStream(cfg *config.AlarmEnrichConfig, deviceID string) (string, bool) {
