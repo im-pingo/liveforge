@@ -8,7 +8,7 @@
 
 LiveForge is a Go 1.26+ modular streaming server with multi-protocol ingest/playback, protocol bridging, management operations, optional FFmpeg audio transcoding, runtime configuration refresh, and multi-node relay.
 
-Previously identified incomplete or unclosed runtime features are implemented and documented except Simulcast layer selection. `stream.simulcast` remains configuration-only, restart-required, explicitly deferred, and unsupported by the WebRTC runtime. SIP and GB28181 persistent fake-device publish/receive signaling and RTP/RTCP loopback are implemented and verified at their providers. Record now matches ordinary GB28181 prefixed stream keys, resolves user-home recording paths, waits for zero-codec generations to expose startup media headers, and preserves the legacy declared-codec startup path. The Console WHEP H.264 regression is fixed and browser-verified; PERF-001 Stream ingress and PERF-007 Prometheus cardinality now have bounded concurrent regression evidence and remain subject only to deployment-specific capacity testing, leaving Simulcast as the only deferred runtime feature.
+Previously identified incomplete or unclosed runtime features are implemented and documented. WHIP Simulcast ingest (up to three isolated RID layers with local pause of unused noncanonical video processing) and WHEP session-time layer selection are implemented and documented in `docs/recipes/whip-simulcast.md`; `stream.simulcast` settings remain restart-required, and mid-session adaptive layer switching is not implemented. SIP and GB28181 persistent fake-device publish/receive signaling and RTP/RTCP loopback are implemented and verified at their providers. Record now matches ordinary GB28181 prefixed stream keys, resolves user-home recording paths, waits for zero-codec generations to expose startup media headers, and preserves the legacy declared-codec startup path. The Console WHEP H.264 regression is fixed and browser-verified; PERF-001 Stream ingress and PERF-007 Prometheus cardinality now have bounded concurrent regression evidence and remain subject only to deployment-specific capacity testing, leaving no deferred runtime feature.
 
 ## Review Items
 
@@ -234,13 +234,13 @@ Every operations recipe uses loopback-safe examples, authenticated requests, exp
 
 The final review synchronization records accepted-only HTTP validators, strict HTTP/HTTPS scheme matching with redirects disabled, serialized writable/read-only Config source semantics, raw complete redacted Config documents plus embedded schema, pre-allocation RTSP SETUP validation, synchronous-only DVR authorization, TLS-bound secure console cookies, the 1 MiB WHIP/WHEP offer limit, local SIP/GB28181 signaling/media labs, unified fMP4 recording defaults, and the canonical seven-tab console contract across the manifest, Agent summaries, user READMEs, schema, OpenAPI, and operations recipes.
 
-The 2026-09-03 closure loop passed `go test ./... -count=1`, `go test -race ./... -count=1`, `go vet ./...`, portable and `audiocodec` builds, embedded schema/doc checks, and the tagged race/coverage suite. The 60-second Chromium protocol matrix passed all three SIP/GB28181/WHIP scenarios; bounded production, RTP, metrics, and transcode benchmarks also passed. Only WebRTC Simulcast remains deferred.
+The 2026-09-03 closure loop passed `go test ./... -count=1`, `go test -race ./... -count=1`, `go vet ./...`, portable and `audiocodec` builds, embedded schema/doc checks, and the tagged race/coverage suite. The 60-second Chromium protocol matrix passed all three SIP/GB28181/WHIP scenarios; bounded production, RTP, metrics, and transcode benchmarks also passed. WebRTC Simulcast was deferred at that time and was later implemented (WHIP RID ingest and WHEP session-time layer selection; see `docs/recipes/whip-simulcast.md`).
 
 ## Deferred Work
 
 | Feature | Configuration | Status |
 | --- | --- | --- |
-| Simulcast layer selection and automatic layer pausing | `stream.simulcast.*` | Deferred and unsupported; all fields are restart-required until a runtime implementation exists |
+| Simulcast layer selection and automatic layer pausing | `stream.simulcast.*` | Implemented for WHIP RID ingest (up to three isolated layers, local pause of unused noncanonical video processing) and WHEP session-time layer selection; all fields are restart-required. Mid-session adaptive layer switching is not implemented |
 
 AI media analysis, semantic search, and other AI adaptations are roadmap opportunities, not incomplete claims against the current streaming runtime.
 
@@ -264,6 +264,6 @@ go test -run '^$' -bench '^BenchmarkStreamIngressMatrix$' -benchtime=100ms -benc
 go test ./module/metrics -run '^$' -bench '^BenchmarkMetricsCardinalityMatrix$' -benchtime=100ms -benchmem -count=3
 ```
 
-Do not claim Docker images, release assets, optional audio transcoding, or deferred Simulcast behavior without the corresponding artifact/build/runtime verification.
+Do not claim Docker images, release assets, optional audio transcoding, or Simulcast behavior beyond `docs/recipes/whip-simulcast.md` without the corresponding artifact/build/runtime verification.
 
 Ring-buffer overwrite tests assert exact lost-position counts only when the reader cannot consume concurrently: before it starts, or while it is paused inside the overwrite observer. A running reader may consume a frame between writes, so those tests assert ordering and the recovery restart instead.
