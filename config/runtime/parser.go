@@ -312,7 +312,7 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
-	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."):
+	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."), strings.HasPrefix(path, "api.oauth."):
 		return ChangeHot
 	case strings.HasPrefix(path, "api."):
 		return ChangeRestart

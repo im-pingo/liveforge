@@ -549,9 +549,21 @@ api:
         # - name: monitoring
         #   token: "${MONITORING_API_TOKEN}"
         #   role: viewer
+        # - name: mcp-agent
+        #   token: "${MCP_AGENT_TOKEN}"
+        #   role: operator
+        #   resources: ["https://mcp.example.com/mcp"]
     console:
         username: "admin"
         password: admin
         role: admin
     audit:
         max_entries: 1000
+    # OAuth 2.1 protected-resource metadata (RFC 9728) for MCP clients. LiveForge
+    # stays a resource server: api.auth tokens remain the credentials, and token
+    # entries may bind an audience with resources. Hot reloadable.
+    oauth:
+        enabled: false
+        resource: ""
+        authorization_servers: []
+        scopes_supported: []

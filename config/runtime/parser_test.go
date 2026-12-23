@@ -198,6 +198,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
 		"stream.gop_cache_num", "auth.subscribe.callback.url", "notify.http.endpoints",
 		"dvr.window", "api.auth.tokens", "api.console.role",
+		"api.oauth.enabled", "api.oauth.resource", "api.oauth.authorization_servers", "api.oauth.scopes_supported",
 		"quota.tenants",
 		"http_stream.hls.segment_duration", "http_stream.dash.playlist_size", "http_stream.llhls.container",
 		"http_stream.llhls.segment_duration",

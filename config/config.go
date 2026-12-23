@@ -427,11 +427,14 @@ type APIAuthConfig struct {
 	Tokens      []APIAuthToken `yaml:"tokens"`
 }
 
-// APIAuthToken binds a named management token to a fixed RBAC role.
+// APIAuthToken binds a named management token to a fixed RBAC role. Optional
+// Resources lists RFC 8707 resource identifiers the token is restricted to; an
+// empty list accepts the token on every management surface.
 type APIAuthToken struct {
-	Name  string `yaml:"name"`
-	Token string `yaml:"token"`
-	Role  string `yaml:"role"`
+	Name      string   `yaml:"name"`
+	Token     string   `yaml:"token"`
+	Role      string   `yaml:"role"`
+	Resources []string `yaml:"resources"`
 }
 
 // NotifyConfig holds notification settings.
@@ -856,12 +859,25 @@ type MetricsConfig struct {
 
 // APIConfig holds the management API settings.
 type APIConfig struct {
-	Enabled bool          `yaml:"enabled"`
-	Listen  string        `yaml:"listen"`
-	TLS     *bool         `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
-	Auth    APIAuthConfig `yaml:"auth"`
-	Console ConsoleConfig `yaml:"console"`
-	Audit   AuditConfig   `yaml:"audit"`
+	Enabled bool           `yaml:"enabled"`
+	Listen  string         `yaml:"listen"`
+	TLS     *bool          `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
+	Auth    APIAuthConfig  `yaml:"auth"`
+	OAuth   APIOAuthConfig `yaml:"oauth"`
+	Console ConsoleConfig  `yaml:"console"`
+	Audit   AuditConfig    `yaml:"audit"`
+}
+
+// APIOAuthConfig configures the OAuth 2.1 protected-resource metadata published
+// for MCP clients (RFC 9728). The management API does not issue tokens: clients
+// authorize at the listed authorization servers, which must issue tokens that
+// this server accepts through api.auth.tokens (for example through an identity
+// provider that pre-registers a static credential).
+type APIOAuthConfig struct {
+	Enabled              bool     `yaml:"enabled"`
+	Resource             string   `yaml:"resource"`
+	AuthorizationServers []string `yaml:"authorization_servers"`
+	ScopesSupported      []string `yaml:"scopes_supported"`
 }
 
 // ConsoleConfig holds console login credentials.

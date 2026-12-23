@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"errors"
+	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -254,7 +254,6 @@ func addMCPReviewModerationTool(srv *mcp.Server, queue core.ModerationQueue, p p
 type mcpDialVoiceCallInput struct {
 	Target    string `json:"target" jsonschema:"SIP destination URI or number, matched against voiceai.outbound.allowlist."`
 	StreamKey string `json:"stream_key,omitempty" jsonschema:"Stream key for the call. Omit to generate one from the configured outbound prefix."`
-	Confirm   bool   `json:"confirm,omitempty" jsonschema:"Must be true to place the call. Outbound calls dial a real destination and consume quota, so agents must confirm with the operator before setting this."`
 }
 
 type mcpDialVoiceCallOutput struct {
@@ -263,11 +262,8 @@ type mcpDialVoiceCallOutput struct {
 }
 
 type mcpHangupVoiceCallInput struct {
-	CallID  string `json:"call_id" jsonschema:"Call ID returned by liveforge_dial_voice_call or liveforge_list_voice_calls."`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"Must be true to hang up the call. Confirms that dropping the call was intended."`
+	CallID string `json:"call_id" jsonschema:"Call ID returned by liveforge_dial_voice_call or liveforge_list_voice_calls."`
 }
-
-var errMCPConfirmationRequired = errors.New("confirmation required: set confirm=true to run this tool")
 
 type mcpHangupVoiceCallOutput struct {
 	CallID string `json:"call_id"`
@@ -277,16 +273,21 @@ type mcpHangupVoiceCallOutput struct {
 func addMCPVoiceCallTools(srv *mcp.Server, ctrl core.VoiceCallController, p principal, remoteAddr string, audit *AuditStore) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "liveforge_dial_voice_call",
-		Description: "Start an outbound SIP call and attach a voice AI bridge. Requires confirm=true because it dials a real destination; also fails when the target is outside voiceai.outbound.allowlist, the rate limit is hit, outbound calling or the gateway is disabled, or the tenant voice quota is exhausted. Requires voiceai:call and is recorded in the audit log.",
+		Description: "Start an outbound SIP call and attach a voice AI bridge. Asks the user to confirm before dialing because it places a real call and consumes quota; also fails when the target is outside voiceai.outbound.allowlist, the rate limit is hit, outbound calling or the gateway is disabled, or the tenant voice quota is exhausted. Requires voiceai:call and is recorded in the audit log.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: mcpBoolPtr(false),
 			IdempotentHint:  false,
 			OpenWorldHint:   mcpBoolPtr(true),
 		},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpDialVoiceCallInput) (*mcp.CallToolResult, mcpDialVoiceCallOutput, error) {
-		if !in.Confirm {
-			return nil, mcpDialVoiceCallOutput{}, errMCPConfirmationRequired
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in mcpDialVoiceCallInput) (*mcp.CallToolResult, mcpDialVoiceCallOutput, error) {
+		proceed, pending, err := mcpAwaitConfirmation(req, "liveforge_dial_voice_call", in.Target+"\x00"+in.StreamKey,
+			fmt.Sprintf("Confirm outbound SIP call to %q (liveforge_dial_voice_call). This dials a real destination and consumes quota.", in.Target))
+		if err != nil {
+			return nil, mcpDialVoiceCallOutput{}, err
+		}
+		if !proceed {
+			return pending, mcpDialVoiceCallOutput{}, nil
 		}
 		callID, streamKey, err := ctrl.DialVoiceCall(ctx, in.Target, in.StreamKey)
 		if err != nil {
@@ -299,18 +300,23 @@ func addMCPVoiceCallTools(srv *mcp.Server, ctrl core.VoiceCallController, p prin
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "liveforge_hangup_voice_call",
-		Description: "Hang up an active voice call by call ID. Requires confirm=true because it drops an active call. Requires voiceai:call and is recorded in the audit log.",
+		Description: "Hang up an active voice call by call ID. Asks the user to confirm before dropping the call. Requires voiceai:call and is recorded in the audit log.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: mcpBoolPtr(true),
 			IdempotentHint:  true,
 			OpenWorldHint:   mcpBoolPtr(true),
 		},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpHangupVoiceCallInput) (*mcp.CallToolResult, mcpHangupVoiceCallOutput, error) {
-		if !in.Confirm {
-			return nil, mcpHangupVoiceCallOutput{CallID: in.CallID}, errMCPConfirmationRequired
-		}
+	}, func(_ context.Context, req *mcp.CallToolRequest, in mcpHangupVoiceCallInput) (*mcp.CallToolResult, mcpHangupVoiceCallOutput, error) {
 		out := mcpHangupVoiceCallOutput{CallID: in.CallID}
+		proceed, pending, err := mcpAwaitConfirmation(req, "liveforge_hangup_voice_call", in.CallID,
+			fmt.Sprintf("Confirm hanging up call %q (liveforge_hangup_voice_call).", in.CallID))
+		if err != nil {
+			return nil, out, err
+		}
+		if !proceed {
+			return pending, out, nil
+		}
 		resource := "/mcp voiceai/calls/" + in.CallID
 		if err := ctrl.HangupVoiceCall(in.CallID); err != nil {
 			recordMCPAudit(audit, p, remoteAddr, mcpPermissionVoiceAICall, resource, "error")

@@ -155,7 +155,7 @@ func resolvePrincipal(r *http.Request, cfg config.APIConfig) (principal, bool) {
 			return principal{Name: "legacy-bearer", Role: "admin"}, true
 		}
 		for _, binding := range cfg.Auth.Tokens {
-			if binding.Token != "" && secureEqual(token, binding.Token) {
+			if binding.Token != "" && secureEqual(token, binding.Token) && tokenAllowedForRequest(binding.Resources, r, cfg) {
 				name := binding.Name
 				if name == "" {
 					name = "bearer"
@@ -280,6 +280,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 				counters.authenticationFailures.Add(1)
 			}
 			audit.Record(AuditEntry{RequestID: requestID, Principal: "unknown", Action: permission, Resource: r.URL.Path, Result: "unauthorized", RemoteAddr: r.RemoteAddr})
+			setMCPAuthChallenge(w, r, cfg, false)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -288,6 +289,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 				counters.authorizationFailures.Add(1)
 			}
 			audit.Record(AuditEntry{RequestID: requestID, Principal: p.Name, Role: p.Role, Action: permission, Resource: r.URL.Path, Result: "denied", RemoteAddr: r.RemoteAddr})
+			setMCPAuthChallenge(w, r, cfg, true)
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}

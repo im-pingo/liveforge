@@ -32,3 +32,15 @@ type CaptureService interface {
 type CaptureCatalog interface {
 	CaptureArtifacts(limit int) []CaptureArtifact
 }
+
+// CaptureContentReader reads stored bytes for a ready capture artifact on
+// behalf of an in-process consumer such as the MCP control plane. The reader
+// must refuse to return more than maxBytes and report the artifact metadata.
+type CaptureContentReader interface {
+	CaptureContent(ctx context.Context, id string, maxBytes int64) ([]byte, CaptureArtifact, error)
+}
+
+// CaptureLookup resolves one retained capture artifact by ID.
+type CaptureLookup interface {
+	CaptureArtifact(id string) (CaptureArtifact, bool)
+}

@@ -32,6 +32,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAuditConfig(cfg.API.Audit); err != nil {
 		return err
 	}
+	if err := ValidateAPIOAuthConfig(cfg.API.OAuth); err != nil {
+		return err
+	}
 	if err := ValidateSimulcastConfig(cfg.Stream.Simulcast); err != nil {
 		return err
 	}
@@ -135,8 +138,88 @@ func Validate(cfg *Config) error {
 			return fmt.Errorf("api.auth.tokens contains a duplicate token")
 		}
 		seenTokens[binding.Token] = struct{}{}
+		seenResources := make(map[string]struct{}, len(binding.Resources))
+		for j, resource := range binding.Resources {
+			if err := validateResourceIdentifier(resource); err != nil {
+				return fmt.Errorf("api.auth.tokens[%d].resources[%d]: %w", i, j, err)
+			}
+			if _, exists := seenResources[resource]; exists {
+				return fmt.Errorf("api.auth.tokens[%d].resources contains a duplicate resource", i)
+			}
+			seenResources[resource] = struct{}{}
+		}
 	}
 	return nil
+}
+
+// ValidateAPIOAuthConfig checks the OAuth protected-resource metadata settings
+// published for MCP clients. Disabled OAuth still validates configured values so
+// a staged configuration stays loadable only when it can be enabled safely.
+func ValidateAPIOAuthConfig(cfg APIOAuthConfig) error {
+	if strings.TrimSpace(cfg.Resource) != "" {
+		if err := validateResourceIdentifier(cfg.Resource); err != nil {
+			return fmt.Errorf("api.oauth.resource: %w", err)
+		}
+	}
+	if cfg.Enabled && len(cfg.AuthorizationServers) == 0 {
+		return fmt.Errorf("api.oauth.authorization_servers must list at least one authorization server when api.oauth.enabled is true")
+	}
+	seenServers := make(map[string]struct{}, len(cfg.AuthorizationServers))
+	for i, raw := range cfg.AuthorizationServers {
+		server := strings.TrimSpace(raw)
+		if server == "" {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must not be empty", i)
+		}
+		u, err := url.Parse(server)
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must be an absolute issuer URL without query, fragment, or user info", i)
+		}
+		https := strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if !https && !loopbackHTTP {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must use https (http is allowed only for loopback development hosts)", i)
+		}
+		if _, exists := seenServers[server]; exists {
+			return fmt.Errorf("api.oauth.authorization_servers contains a duplicate issuer")
+		}
+		seenServers[server] = struct{}{}
+	}
+	for i, raw := range cfg.ScopesSupported {
+		scope := strings.TrimSpace(raw)
+		if scope == "" || scope != raw || !validScopeToken(scope) {
+			return fmt.Errorf("api.oauth.scopes_supported[%d] must be a non-empty OAuth scope token", i)
+		}
+	}
+	return nil
+}
+
+func validateResourceIdentifier(resource string) error {
+	u, err := url.Parse(resource)
+	if err != nil || (!strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")) || u.Host == "" {
+		return fmt.Errorf("must be an absolute http or https URL")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return fmt.Errorf("must not include query, fragment, or user info")
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
+func validScopeToken(scope string) bool {
+	for _, r := range scope {
+		if r == ' ' || r == '"' || r == '\\' || r < 0x21 || r > 0x7e {
+			return false
+		}
+	}
+	return scope != ""
 }
 
 func ValidateAuditConfig(cfg AuditConfig) error {

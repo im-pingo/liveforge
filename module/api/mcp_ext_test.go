@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -68,12 +69,93 @@ func (f *mcpFakeModeration) ReviewModerationHit(hitID, status, note, reviewer st
 
 type mcpFakeCapture struct {
 	mcpFakeModule
-	limit int
+	limit       int
+	content     []byte
+	contentMax  int64
+	snapshotErr error
+	contentErr  error
+	snapshots   []string
+	artifacts   map[string]core.CaptureArtifact
+	last        core.CaptureArtifact
 }
 
 func (f *mcpFakeCapture) CaptureArtifacts(limit int) []core.CaptureArtifact {
 	f.limit = limit
 	return []core.CaptureArtifact{{ID: "cap_1", Kind: "snapshot", StreamKey: "live/test", State: "ready"}}
+}
+
+func (f *mcpFakeCapture) Snapshot(_ context.Context, streamKey string) (core.CaptureArtifact, error) {
+	f.snapshots = append(f.snapshots, streamKey)
+	if f.snapshotErr != nil {
+		return core.CaptureArtifact{}, f.snapshotErr
+	}
+	f.last = core.CaptureArtifact{
+		ID: "cap_snap", Kind: "snapshot", StreamKey: streamKey, State: "ready",
+		ContentType: "image/jpeg", SizeBytes: int64(len(f.content)),
+		ContentPath: "/api/v1/captures/cap_snap/content",
+	}
+	return f.last, nil
+}
+
+func (f *mcpFakeCapture) Clip(_ context.Context, _ string, _ time.Duration) (core.CaptureArtifact, error) {
+	return core.CaptureArtifact{}, errors.New("clip not supported in fake")
+}
+
+func (f *mcpFakeCapture) CaptureContent(_ context.Context, id string, maxBytes int64) ([]byte, core.CaptureArtifact, error) {
+	f.contentMax = maxBytes
+	if f.contentErr != nil {
+		return nil, core.CaptureArtifact{}, f.contentErr
+	}
+	if int64(len(f.content)) > maxBytes {
+		return nil, core.CaptureArtifact{}, errors.New("capture content exceeds limit")
+	}
+	artifact := f.last
+	if artifact.ID == "" {
+		artifact = core.CaptureArtifact{
+			ID: id, Kind: "snapshot", State: "ready", ContentType: "image/jpeg",
+			SizeBytes: int64(len(f.content)),
+		}
+	}
+	return f.content, artifact, nil
+}
+
+func (f *mcpFakeCapture) CaptureArtifact(id string) (core.CaptureArtifact, bool) {
+	artifact, ok := f.artifacts[id]
+	return artifact, ok
+}
+
+type mcpFakePrivacy struct {
+	mcpFakeModule
+	allowed   bool
+	lastCheck string
+}
+
+func (f *mcpFakePrivacy) ConsentAllowed(streamKey string, purpose core.ConsentPurpose) bool {
+	f.lastCheck = streamKey + "|" + string(purpose)
+	return f.allowed
+}
+
+func (f *mcpFakePrivacy) ConsentRecord(streamKey string) core.ConsentRecord {
+	status := core.ConsentStatusDenied
+	if f.allowed {
+		status = core.ConsentStatusGranted
+	}
+	return core.ConsentRecord{StreamKey: streamKey, Status: status}
+}
+
+type mcpFakeTranscript struct {
+	mcpFakeModule
+	result core.TranscriptResult
+	err    error
+}
+
+func (f *mcpFakeTranscript) Transcript(streamKey string, _, _ int64, _ string, _ int) (core.TranscriptResult, error) {
+	if f.err != nil {
+		return core.TranscriptResult{}, f.err
+	}
+	out := f.result
+	out.StreamKey = streamKey
+	return out, nil
 }
 
 type mcpFakeVoice struct {
@@ -297,8 +379,7 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 	}
 
 	dial := decodeToolOutput[mcpDialVoiceCallOutput](t, callTool(t, session, "liveforge_dial_voice_call", map[string]any{
-		"target":  "sip:1001@example.com",
-		"confirm": true,
+		"target": "sip:1001@example.com",
 	}))
 	if dial.CallID != "call-2" || dial.StreamKey != "outbound/abc" {
 		t.Fatalf("unexpected dial result: %+v", dial)
@@ -307,7 +388,7 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 		t.Fatalf("unexpected dial request: %+v", voice.dialed)
 	}
 
-	hangup := decodeToolOutput[mcpHangupVoiceCallOutput](t, callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2", "confirm": true}))
+	hangup := decodeToolOutput[mcpHangupVoiceCallOutput](t, callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"}))
 	if !hangup.HungUp || len(voice.hungUp) != 1 || voice.hungUp[0] != "call-2" {
 		t.Fatalf("unexpected hangup result: %+v", voice.hungUp)
 	}
@@ -333,7 +414,7 @@ func TestMCPActionErrorsReturnToolErrorAndAudit(t *testing.T) {
 	}{
 		{"liveforge_start_analysis_session", map[string]any{"stream_key": "live/missing"}},
 		{"liveforge_review_moderation_hit", map[string]any{"hit_id": "nope", "status": "resolved"}},
-		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com", "confirm": true}},
+		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"}},
 	}
 	for _, tc := range cases {
 		res := callTool(t, session, tc.name, tc.args)
@@ -349,35 +430,35 @@ func TestMCPActionErrorsReturnToolErrorAndAudit(t *testing.T) {
 	}
 }
 
-func TestMCPVoiceCallToolsRequireConfirmation(t *testing.T) {
+func TestMCPVoiceCallToolsDeclineConfirmation(t *testing.T) {
 	ts, s, audit := newMCPTestServer(t, mcpTestAuthConfig())
 	_, _, voice := registerMCPViewModules(s)
-	session := connectMCP(t, ts.URL, "operator-token")
+	session := connectMCPWithOptions(t, ts.URL, "operator-token", &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		},
+	})
 
-	dialRes := callTool(t, session, "liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"})
-	if !dialRes.IsError {
-		t.Fatal("dial without confirm: expected a tool error")
-	}
-	if !strings.Contains(toolResultText(dialRes), errMCPConfirmationRequired.Error()) {
-		t.Fatalf("dial error = %q, want confirmation required", toolResultText(dialRes))
-	}
-	hangupRes := callTool(t, session, "liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"})
-	if !hangupRes.IsError {
-		t.Fatal("hangup without confirm: expected a tool error")
-	}
-	if !strings.Contains(toolResultText(hangupRes), errMCPConfirmationRequired.Error()) {
-		t.Fatalf("hangup error = %q, want confirmation required", toolResultText(hangupRes))
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"}},
+		{"liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"}},
+	} {
+		res := callTool(t, session, tc.name, tc.args)
+		if !res.IsError {
+			t.Errorf("%s: declined confirmation: expected a tool error", tc.name)
+		}
+		if !strings.Contains(toolResultText(res), errMCPConfirmationDeclined.Error()) {
+			t.Errorf("%s: error = %q, want confirmation declined", tc.name, toolResultText(res))
+		}
 	}
 	if len(voice.dialed) != 0 || len(voice.hungUp) != 0 {
-		t.Fatalf("unconfirmed tools reached the voice controller: dialed=%v hungUp=%v", voice.dialed, voice.hungUp)
+		t.Fatalf("declined tools reached the voice controller: dialed=%v hungUp=%v", voice.dialed, voice.hungUp)
 	}
 	if mcpAuditHas(audit, mcpPermissionVoiceAICall, "success") || mcpAuditHas(audit, mcpPermissionVoiceAICall, "error") {
-		t.Fatal("unconfirmed tools must not be audited as executed actions")
-	}
-
-	// Explicit confirm=false is also rejected; confirmation must be true.
-	if res := callTool(t, session, "liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com", "confirm": false}); !res.IsError {
-		t.Fatal("dial with confirm=false: expected a tool error")
+		t.Fatal("declined tools must not be audited as executed actions")
 	}
 }
 

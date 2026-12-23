@@ -508,8 +508,8 @@
     "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial; mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart; Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
-      "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
-      "authentication": "same management bearer token or console session as /api/v1/*; per-tool viewer/operator/admin authorization",
+      "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405; protocol 2026-07-28 via go-sdk v1.9.1",
+      "authentication": "same management bearer token or console session as /api/v1/*; per-tool viewer/operator/admin authorization; optional RFC 8707 token audience binding through api.auth.tokens[].resources",
       "tools": [
         {
           "name": "liveforge_list_streams",
@@ -526,12 +526,21 @@
         {
           "name": "liveforge_kick_publisher",
           "permission": "streams:kick",
-          "audited": true
+          "audited": true,
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and stream key); annotation destructiveHint=true is a hint only; the first call performs no action and writes no audit entry"
         },
         {
           "name": "liveforge_get_transcript",
           "permission": "streams:read",
           "module": "transcript"
+        },
+        {
+          "name": "liveforge_snapshot",
+          "permission": "streams:read",
+          "module": "capture",
+          "audited": true,
+          "media": true,
+          "description": "Capture the current frame of a publishing stream and return one bounded image content item (JPEG by default, at most 2 MiB, 15 second operation timeout) plus JSON artifact metadata. Requires capture snapshot capture and content reading; obeys privacy consent for the analyze purpose, capture quota, and fails when the stream is missing or not publishing. The only tool that returns media; audio clips stay on the REST capture endpoints."
         },
         {
           "name": "liveforge_list_analyze_sessions",
@@ -581,19 +590,85 @@
           "permission": "voiceai:call",
           "module": "voiceai",
           "audited": true,
-          "confirmation": "requires confirm=true in the tool arguments; omitted or false returns an error and is not audited"
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and target); no confirm argument; the first call performs no action and writes no audit entry"
         },
         {
           "name": "liveforge_hangup_voice_call",
           "permission": "voiceai:call",
           "module": "voiceai",
           "audited": true,
-          "confirmation": "requires confirm=true in the tool arguments; omitted or false returns an error and is not audited"
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and target); no confirm argument; the first call performs no action and writes no audit entry"
         }
       ],
       "tool_list_filtering": "the tool set is built from the authenticated principal; optional module tools appear only when the module is loaded, and viewers never see mutating tools",
       "media_transport": false,
-      "docs": "docs/recipes/mcp-control-plane.md"
+      "docs": "docs/recipes/mcp-control-plane.md",
+      "resources": [
+        {
+          "uri": "liveforge://streams",
+          "kind": "static",
+          "description": "Stream list, same fields as liveforge_list_streams, capped at 50 streams."
+        },
+        {
+          "uri": "liveforge://streams/{+key}",
+          "kind": "template",
+          "description": "One stream detail, same fields as liveforge_get_stream; missing or destroying stream is resource-not-found."
+        },
+        {
+          "uri": "liveforge://transcripts/{+stream_key}",
+          "kind": "template",
+          "module": "transcript",
+          "description": "Rolling transcript with default limits, same fields as liveforge_get_transcript."
+        },
+        {
+          "uri": "liveforge://captures",
+          "kind": "static",
+          "module": "capture",
+          "description": "Retained snapshot and clip artifacts newest-first, same fields as liveforge_list_captures with the default limit."
+        },
+        {
+          "uri": "liveforge://captures/{id}",
+          "kind": "template",
+          "module": "capture",
+          "description": "One capture artifact by ID; resource-not-found when missing."
+        }
+      ],
+      "subscriptions": {
+        "listen_method": "subscriptions/listen",
+        "notification": "notifications/resources/updated",
+        "subscribable": "liveforge://streams, liveforge://captures, and template URIs under liveforge://streams/, liveforge://transcripts/, and liveforge://captures/",
+        "events": "stream create/destroy/publish/publish stop notify streams list and stream detail; capture artifact completion notifies captures list and capture detail; transcript updates notify the stream transcript",
+        "limits": "per-notification write timeout 5s; stateless per-request listener hub"
+      },
+      "prompts": [
+        {
+          "name": "liveforge_diagnose_stream",
+          "arguments": [
+            "stream_key"
+          ],
+          "description": "Guide a read-only investigation of one stream across stream state, transcript, analysis sessions, quota, moderation queue, captures, and server info."
+        },
+        {
+          "name": "liveforge_moderation_review",
+          "arguments": [
+            "stream_key",
+            "hit_id"
+          ],
+          "description": "Guide a moderation review queue pass with evidence and liveforge_review_moderation_hit decisions."
+        }
+      ],
+      "oauth": {
+        "metadata_paths": [
+          "/.well-known/oauth-protected-resource",
+          "/.well-known/oauth-protected-resource/mcp"
+        ],
+        "standard": "RFC 9728 protected resource metadata plus RFC 8707 token audience binding; 401/403 WWW-Authenticate challenges with resource_metadata, invalid_token, insufficient_scope",
+        "config": "api.oauth (enabled, resource, authorization_servers, scopes_supported; hot reloadable) and api.auth.tokens[].resources",
+        "resource_server_only": "LiveForge validates configured api.auth tokens; it does not run an authorization server. Client ID Metadata Documents are supported by compatible authorization servers, not by LiveForge."
+      },
+      "media_content": "liveforge_snapshot is the only tool that returns media: one bounded image content item (JPEG by default, <= 2 MiB). Other tools and resources return management metadata only; clips stay on REST capture endpoints.",
+      "long_running_tasks": "MCP Tasks extension is not supported (go-sdk v1.9.1 has no Tasks API); slow operations are bounded and synchronous or return a session ID.",
+      "confirmation": "destructive or open-world tools (liveforge_kick_publisher, liveforge_dial_voice_call, liveforge_hangup_voice_call) use the multi-round-trip input-required flow with an elicitation input id \"confirm\" and a stateless requestState; annotations are hints only and never authorization"
     },
     "authentication": "Management accepts api.auth.bearer_token, named viewer/operator/admin tokens, or a console session when configured; GET /api/v1/server/health remains public; publish and subscribe auth are configured under auth.",
     "runtime_config_status": "GET /api/v1/server/config returns redacted source/version/failure/callback/restart state; GET /api/v1/server/config/document and /schema expose complete redacted configuration, raw desired source document, and embedded versioned JSON Schema with Cache-Control: no-store; POST /api/v1/server/config/validate is read-only; POST /api/v1/server/config/apply serializes source write with loads/close, returns 202 with status=written_and_refresh_scheduled only after the write, and schedules refresh; POST /api/v1/server/config/refresh returns 202 with status=scheduled and schedules asynchronous refresh.",

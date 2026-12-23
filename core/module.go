@@ -46,6 +46,12 @@ const (
 	// EventAlarmEnriched carries a GB28181 alarm enriched with capture
 	// artifacts and recent analysis context.
 	EventAlarmEnriched
+	// EventCapture fires when a snapshot or clip artifact becomes ready.
+	// Extra["capture_id"] and Extra["kind"] identify the artifact.
+	EventCapture
+	// EventTranscript fires when transcript segments are appended to a stream.
+	// Extra["segments"] carries the accepted segment count.
+	EventTranscript
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

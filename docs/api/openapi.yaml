@@ -25,9 +25,14 @@ info:
     these internal paths.
 
     The same management listener also serves the Model Context Protocol control
-    plane at `POST /mcp` over stateless Streamable HTTP. It reuses this
-    document's bearer/console authentication and RBAC roles, but it is a
-    JSON-RPC surface and is not part of this OpenAPI contract. See
+    plane at `POST /mcp` (protocol 2026-07-28) over stateless Streamable HTTP.
+    It reuses this document's bearer/console authentication and RBAC roles, but
+    it is a JSON-RPC surface and is not part of this OpenAPI contract. When
+    `api.oauth.enabled` is true it publishes RFC 9728 protected-resource
+    metadata at `/.well-known/oauth-protected-resource` (and the path-scoped
+    `/.well-known/oauth-protected-resource/mcp`), and 401/403 responses for
+    `/mcp` carry `WWW-Authenticate: Bearer` challenges; `api.auth.tokens[].resources`
+    optionally binds a token to a resource audience (RFC 8707). See
     `docs/recipes/mcp-control-plane.md`.
 servers:
   - url: http://127.0.0.1:8090
@@ -47,6 +52,57 @@ tags:
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
 paths:
+  /.well-known/oauth-protected-resource:
+    get:
+      tags: [security]
+      operationId: getOAuthProtectedResourceMetadata
+      summary: Read OAuth 2.1 protected-resource metadata for MCP (RFC 9728)
+      description: |
+        Mounted always and public. Returns 404 while `api.oauth.enabled` is
+        false; 405 for methods other than GET and OPTIONS. The root document
+        names the configured `api.oauth.resource` when it has no path, or the
+        request origin otherwise.
+      security: []
+      responses:
+        '200':
+          description: Protected-resource metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OAuthProtectedResourceMetadata'}
+        '404': {description: OAuth protected-resource metadata is disabled or not served}
+    options:
+      tags: [security]
+      operationId: optionsOAuthProtectedResourceMetadata
+      summary: CORS preflight for OAuth protected-resource metadata
+      security: []
+      responses:
+        '204': {description: CORS preflight accepted}
+        '404': {description: OAuth protected-resource metadata is disabled or not served}
+  /.well-known/oauth-protected-resource/mcp:
+    get:
+      tags: [security]
+      operationId: getOAuthProtectedResourceMetadataForMCP
+      summary: Read path-scoped OAuth 2.1 protected-resource metadata for the MCP endpoint
+      description: |
+        Path-scoped RFC 9728 metadata for the MCP resource identifier
+        (`api.oauth.resource` when its path matches `/mcp`, otherwise
+        `scheme://host/mcp`). Returns 404 while `api.oauth.enabled` is false.
+      security: []
+      responses:
+        '200':
+          description: Protected-resource metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OAuthProtectedResourceMetadata'}
+        '404': {description: OAuth protected-resource metadata is disabled or the resource is not served}
+    options:
+      tags: [security]
+      operationId: optionsOAuthProtectedResourceMetadataForMCP
+      summary: CORS preflight for path-scoped OAuth protected-resource metadata
+      security: []
+      responses:
+        '204': {description: CORS preflight accepted}
+        '404': {description: OAuth protected-resource metadata is disabled or the resource is not served}
   /api/v1/server/health:
     get:
       tags: [server]
@@ -2025,6 +2081,15 @@ components:
     MediaInternalError: {description: Peer connection or SDP answer failure, content: {text/plain: {schema: {type: string}}}}
     MediaUnavailable: {description: Server draining, connection limit reached, or session setup aborted, content: {text/plain: {schema: {type: string}}}}
   schemas:
+    OAuthProtectedResourceMetadata:
+      type: object
+      required: [resource, authorization_servers, bearer_methods_supported]
+      properties:
+        resource: {type: string, description: Protected resource identifier audited by token `resources` binding}
+        authorization_servers: {type: array, items: {type: string}, description: Authorization servers that issue tokens for this resource}
+        scopes_supported: {type: array, items: {type: string}, description: Scopes advertised for step-up authorization}
+        bearer_methods_supported: {type: array, items: {type: string}, description: "Always [header]"}
+        resource_name: {type: string, description: Human-readable resource name}
     ApiResponse:
       type: object
       required: [code, message]

@@ -186,7 +186,22 @@ func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSe
 	}
 	m.store.add(streamKey, accepted, *cfg)
 	m.accepted.Add(uint64(len(accepted)))
+	m.emitTranscriptEvent(streamKey, len(accepted))
 	return len(accepted), nil
+}
+
+// emitTranscriptEvent publishes the transcript change for subscription
+// consumers such as the MCP control plane.
+func (m *Module) emitTranscriptEvent(streamKey string, segments int) {
+	if m.server == nil {
+		return
+	}
+	if err := m.server.GetEventBus().Emit(core.EventTranscript, &core.EventContext{
+		StreamKey: streamKey,
+		Extra:     map[string]any{"segments": segments},
+	}); err != nil {
+		slog.Error("transcript event admission failed", "module", "transcript", "stream", streamKey, "error", err)
+	}
 }
 
 func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
@@ -224,6 +239,7 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 	}
 	m.store.add(ctx.StreamKey, segments, *cfg)
 	m.accepted.Add(uint64(len(segments)))
+	m.emitTranscriptEvent(ctx.StreamKey, len(segments))
 	return nil
 }
 

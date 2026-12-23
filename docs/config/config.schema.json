@@ -1939,6 +1939,13 @@
                       "operator",
                       "admin"
                     ]
+                  },
+                  "resources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional RFC 8707 resource identifiers this token may access. Empty allows every management endpoint; a non-empty list restricts the token to requests whose resource identifier (api.oauth.resource for MCP, otherwise the server origin) matches one entry."
                   }
                 }
               }
@@ -1995,6 +2002,38 @@
                 }
               ],
               "description": "Maximum bytes per audit data file. Zero selects8MiB; retains at most two data files. Existing files above a tightened limit fail startup. Restart required."
+            }
+          }
+        },
+        "oauth": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-liveforge-reload": "hot_reload",
+          "description": "OAuth 2.1 protected-resource metadata (RFC 9728) published for MCP clients at /.well-known/oauth-protected-resource. LiveForge remains a resource server: token validation stays with api.auth tokens, and tokens may be bound to a resource audience through their resources list.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Publish protected-resource metadata and WWW-Authenticate challenges for the MCP endpoint."
+            },
+            "resource": {
+              "type": "string",
+              "default": "",
+              "description": "Protected resource identifier for the MCP control plane, for example https://mcp.example.com/mcp. Empty derives scheme://host/mcp from the request."
+            },
+            "authorization_servers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Authorization server issuer URLs that issue tokens for this resource. Required when enabled; must use https except for loopback development hosts."
+            },
+            "scopes_supported": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "OAuth scope tokens advertised in the metadata and in insufficient_scope challenges."
             }
           }
         }
