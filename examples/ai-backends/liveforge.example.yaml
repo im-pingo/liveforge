@@ -1,0 +1,182 @@
+# Example configuration for the reference AI backend stack in
+# examples/ai-backends. It wires LiveForge to the example analysis backend,
+# voice backend, moderation, transcript, capture, quota, privacy consent and
+# AIGC labeling services in docker-compose.yaml.
+#
+# Local development only: API authentication and TLS are disabled and the
+# console uses the development credentials admin/admin. Never expose this file
+# or its stack to a public network.
+
+server:
+    name: "liveforge-ai-example"
+    log_level: info
+
+api:
+    enabled: true
+    listen: ":8090"
+    auth:
+        bearer_token: ""
+    console:
+        username: "admin"
+        password: admin
+        role: admin
+
+metrics:
+    enabled: true
+    listen: ":9090"
+    path: "/metrics"
+    # Record OpenTelemetry GenAI histograms for backend calls that report a
+    # gen_ai usage block (the vlm analysis backend does).
+    otel_genai: true
+
+rtmp:
+    enabled: true
+    listen: ":1935"
+
+rtsp:
+    enabled: true
+    listen: ":8554"
+
+http_stream:
+    enabled: true
+    listen: ":8080"
+
+webrtc:
+    enabled: true
+    listen: ":8443"
+
+srt:
+    enabled: true
+    listen: ":6000"
+
+sip:
+    enabled: true
+    listen: ":5060"
+    transport: ["udp", "tcp"]
+    gateway:
+        enabled: true
+        stream_prefix: "sip"
+        rtp_port_range: [30000, 30100]
+        codecs: [PCMA, PCMU]
+        max_calls: 16
+
+capture:
+    # Clips remux encoded frames in-process. Snapshots spawn ffmpeg; the stock
+    # LiveForge image ships only the FFmpeg libraries, so build the derivative
+    # image in liveforge.Dockerfile to exercise snapshots.
+    enabled: true
+    stream_pattern: "*"
+    ffmpeg_path: "ffmpeg"
+    output_dir: /data/captures
+
+analyze:
+    # Out-of-process analysis: LiveForge posts bounded jobs to the example
+    # backend and never decodes media in-process. The default backend uses
+    # raw encoded frames; the named "vlm" backend requests JPEG frames.
+    enabled: true
+    mode: jobs
+    endpoint: "http://analyze-backend:9000/analyze"
+    stream_pattern: "*"
+    interval: 2s
+    timeout: 10s
+    video: true
+    audio: true
+    sampling: "all"
+    format: "raw"
+    audio_format: "raw"
+    ffmpeg_path: "ffmpeg"
+    max_sessions_per_stream: 4
+    backends:
+        - name: "vlm"
+          endpoint: "http://analyze-backend:9000/analyze"
+          sampling: "fps:1"
+          format: "jpeg"
+          video: true
+          audio: false
+          interval: 5s
+    triggers:
+        # Start a bounded vlm session when an alarm or moderation hit occurs.
+        enabled: true
+        events: ["alarm", "moderation"]
+        backend: "vlm"
+        duration: 30s
+        cooldown: 30s
+
+moderation:
+    # Rules match analysis events; the example vlm prompt asks the model to
+    # emit moderation events with the nsfw label for unsafe content.
+    enabled: true
+    stream_pattern: "*"
+    cooldown: 30s
+    rules:
+        - type: moderation
+          label: nsfw
+          min_score: 0.6
+          action: event
+
+transcript:
+    # Rolling transcript built from analysis events of type "transcript".
+    enabled: true
+    stream_pattern: "*"
+    from_analysis: true
+
+voiceai:
+    # The example voice backend auto-detects the wire protocol from the first
+    # message. "twilio" uses Twilio Media Streams JSON at 8 kHz mu-law (the
+    # stdlib voice backend and the Pipecat serializer example both accept it);
+    # "liveforge" uses native binary PCM16 at sample_rate.
+    enabled: true
+    endpoint: "ws://voice-backend:9100/voice"
+    protocol: twilio
+    sample_rate: 8000
+    stream_pattern: "*"
+    timeout: 10s
+    reconnect: true
+    twilio:
+        # Empty values disable the Basic-authenticated hang-up endpoint and
+        # advertise a placeholder account SID. Set both in .env to exercise
+        # Pipecat's automatic hang-up path.
+        account_sid: "${TWILIO_ACCOUNT_SID}"
+        auth_token: "${TWILIO_AUTH_TOKEN}"
+    vad:
+        enabled: true
+        threshold_db: -35
+        min_speech_ms: 200
+        hangover_ms: 300
+        barge_in: true
+    aigc_notice:
+        # Forwarded in the start message (Twilio customParameters.aigc_notice
+        # or the native start aigc_notice field) so the backend can announce
+        # that the call is handled by an AI assistant.
+        enabled: true
+        text: "This call is handled by an AI assistant."
+
+quota:
+    enabled: true
+    window: 1h
+    tenants:
+        - name: "demo"
+          stream_pattern: "live/*"
+          max_publishers: 10
+          max_subscribers: 100
+          max_analyze_sessions: 4
+          max_voice_calls: 4
+          max_capture_bytes: 1073741824
+
+privacy:
+    enabled: true
+    redaction:
+        enabled: true
+        patterns: [email, credit_card, phone]
+    consent:
+        default: allow
+
+aigc:
+    # Streams can declare AI-generated content through publish parameters or
+    # PUT /api/v1/aigc/streams/{stream_key}; declarations are carried as
+    # keyframe SEI and playlist metadata.
+    enabled: true
+    stream_pattern: "*"
+    implicit_sei: true
+    sei_interval: 2s
+    publish_params: true

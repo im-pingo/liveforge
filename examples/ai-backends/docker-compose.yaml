@@ -1,0 +1,92 @@
+# Local-only compose stack: LiveForge plus the reference analysis and voice
+# backends from examples/ai-backends.
+#
+#   docker compose up -d --build
+#
+# The LiveForge image is built from the repository root Dockerfile; it is the
+# same image as the repository's docker-compose.yaml. The stock runtime image
+# has no ffmpeg binary: the default mock analysis backend works on raw encoded
+# frames, while JPEG analysis frames (backend "vlm") and snapshot capture need
+# ffmpeg. See liveforge.Dockerfile and README.md.
+
+name: liveforge-ai-backends
+
+services:
+  liveforge:
+    image: ${LIVEFORGE_IMAGE:-liveforge:local}
+    build:
+      context: ../..
+      args:
+        VERSION: ${LIVEFORGE_VERSION:-dev}
+    ports:
+      - "1935:1935"       # RTMP
+      - "8554:8554"       # RTSP
+      - "8080:8080"       # HTTP (HLS/DASH/FLV/TS/FMP4)
+      - "8443:8443"       # WebRTC (WHIP/WHEP)
+      - "6000:6000"       # SRT
+      - "5060:5060/udp"   # SIP (voice AI bridge)
+      - "8090:8090"       # API + Web Console
+      - "9090:9090"       # Prometheus metrics
+    environment:
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+    volumes:
+      - ./liveforge.example.yaml:/etc/liveforge/liveforge.yaml:ro
+      - liveforge-data:/data
+    depends_on:
+      analyze-backend:
+        condition: service_healthy
+      voice-backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  analyze-backend:
+    build:
+      context: ./analyze
+    environment:
+      ANALYZE_MODE: ${ANALYZE_MODE:-mock}
+      ANALYZE_PORT: "9000"
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    ports:
+      - "9000:9000"
+    restart: unless-stopped
+
+  voice-backend:
+    build:
+      context: ./voice
+    environment:
+      VOICE_PORT: "9100"
+      VOICE_THRESHOLD_DB: "${VOICE_THRESHOLD_DB:--30}"
+      VOICE_TRIGGER_FRAMES: "${VOICE_TRIGGER_FRAMES:-3}"
+      VOICE_COOLDOWN_MS: "${VOICE_COOLDOWN_MS:-1500}"
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+
+  # Optional Pipecat Twilio serializer bot. It is behind the "pipecat"
+  # profile because it needs provider API keys and a heavier image:
+  #   docker compose --profile pipecat up -d --build pipecat-bot
+  # Then point voiceai.endpoint at ws://pipecat-bot:9200/voice.
+  pipecat-bot:
+    profiles: ["pipecat"]
+    build:
+      context: ./voice
+      dockerfile: Dockerfile.pipecat
+    environment:
+      LIVEFORGE_BASE_URL: http://liveforge:8090
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      CARTESIA_API_KEY: ${CARTESIA_API_KEY:-}
+      PIPECAT_PORT: "9200"
+    ports:
+      - "9200:9200"
+    depends_on:
+      - liveforge
+    restart: unless-stopped
+
+volumes:
+  liveforge-data:

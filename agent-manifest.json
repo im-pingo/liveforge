@@ -780,7 +780,7 @@
       "cluster_dedup": "analyze.cluster_dedup (default true) skips publish events verified as cluster relays; with cluster.relay_token, RTMP relay pushes carry an HMAC-SHA256 marker over the stream key that the receiving cluster module verifies; a missing or mismatched token disables marking and RTSP/SRT/RTP/GB relays are not tagged",
       "events": "each non-empty result emits EventAnalysisResult, mapped by notify to on_analysis with job_id, window, and bounded events",
       "bounds": "queue_size, workers, max_job_bytes, max_frames, timeout, 1 MiB backend response, 256 events, 8192-rune text, 32 labels, 8192-byte data",
-      "docs": "docs/recipes/analysis-backend.md and docs/recipes/analyze-sampling.md",
+      "docs": "docs/recipes/analysis-backend.md and docs/recipes/analyze-sampling.md; reference example backend in examples/ai-backends/ (docs/recipes/ai-backend-examples.md)",
       "sampling": "analyze.sampling selects all (default), keyframes, or fps:N (0.1-30); keyframes and fps:N keep video decodable from the last keyframe and throttle sampled frames by the minimum interval between keyframes",
       "formats": "analyze.format raw (default) sends encoded video frames; jpeg sends JPEG image frames (track codec JPEG, frame type image) decoded by an external ffmpeg process and requires sampling keyframes or fps:N; analyze.audio_format raw (default) sends encoded audio frames; pcm16k sends 16 kHz mono PCM_S16LE frames and supports G.711 always and AAC/Opus/MP3/G722/Speex with the audiocodec build tag",
       "vad": "analyze.vad drops windows that stay below analyze.vad_threshold_db (default -45 dBFS) without 200 ms of speech following a 300 ms hangover; requires audio-only pcm16k sessions; silent windows increment windows_skipped and vad_skips",
@@ -876,7 +876,7 @@
       "uplink": "caller audio is decoded with the negotiated codec to PCM16 at 8 kHz and streamed to the backend; ring overwrites skip the gap",
       "downlink": "backend PCM is encoded with the negotiated codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
       "failure": "a backend disconnect or write failure ends only the bridge; the SIP call stays up and no audio is played",
-      "docs": "docs/recipes/voice-ai-bridge.md",
+      "docs": "docs/recipes/voice-ai-bridge.md; reference example backends and local Compose stack in examples/ai-backends/ (docs/recipes/ai-backend-examples.md)",
       "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
       "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
       "recording": "voiceai.recording writes a 16-bit WAV at the bridge sample rate (dir, retention, max_duration); duplex records stereo with caller left and agent right; can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs",
@@ -1217,6 +1217,7 @@
     "docs/recipes/pre-air-moderation.md",
     "docs/recipes/ai-data-persistence.md",
     "docs/recipes/ai-metrics.md",
-    "docs/recipes/console-ai-operations.md"
+    "docs/recipes/console-ai-operations.md",
+    "docs/recipes/ai-backend-examples.md"
   ]
 }

@@ -1,0 +1,7 @@
+# Optional Pipecat integration example (pipecat_twilio_bot.py).
+# The stdlib voice_backend.py beep bot needs no third-party packages.
+# Pipecat 1.19.0 is the version whose TwilioFrameSerializer signature this
+# example targets: base_url overrides the Twilio REST root, and InputParams
+# uses audio_in_sample_rate / audio_out_sample_rate.
+pipecat-ai[google,websocket]==1.19.0
+uvicorn>=0.32,<1

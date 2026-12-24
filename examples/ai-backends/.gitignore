@@ -1,0 +1,6 @@
+# Local environment file for docker compose; never commit secrets.
+.env
+
+# Python bytecode caches from local test runs.
+__pycache__/
+*.pyc

@@ -173,6 +173,14 @@ Release artifacts remain conditional: source builds are available from the repos
 - `GET /api/v1/voiceai/status` reports protocol, effective sample rate, a credential-redacted endpoint, bounded counters (`marks`, `transfer_rejects`, `transfer_rate_limited`, `dial_rejects`, `dial_rate_limited`, and the existing counters), `aigc_notice_enabled`, and `aigc_notices` under `server:read` with `Cache-Control: no-store`.
 - Voice latency metrics: with the metrics module enabled, `liveforge_voiceai_turn_seconds` measures VAD `speech_end` to the first queued agent audio frame, `liveforge_voiceai_bargein_seconds` measures caller speech onset to playback cleared, and `liveforge_voiceai_asr_seconds{result}` measures recording transcription round-trips. The transcription response accepts an optional `gen_ai` block for the OTel GenAI histograms. See `docs/recipes/ai-metrics.md`.
 
+### Reference AI Backend Examples
+
+- `examples/ai-backends/` contains dependency-free Python reference backends for the `analyze` and `voiceai` contracts plus a local Compose stack (`docker-compose.yaml` with `liveforge`, `analyze-backend`, `voice-backend`, and the optional `pipecat-bot` profile) and `liveforge.example.yaml`, which loads through `config.Load`.
+- `analyze/analyze_backend.py` serves `POST /analyze` and `GET /healthz`: `mock` mode (default) derives deterministic `object`, `label`, and `transcript` events from job metadata without a model; `vlm` mode posts JPEG frames to an OpenAI-compatible `/chat/completions` endpoint as `image_url` data URLs and returns events plus a `gen_ai` usage block. Errors map to `400`, `411`, `413`, `422`, `502`, and `504`.
+- `voice/voice_backend.py` accepts one WebSocket per call at `/voice` and auto-detects the `twilio` (8 kHz μ-law Media Streams JSON) or native `liveforge` (PCM16 binary at 8/16/24 kHz) protocol from the first message; it plays a greeting, sends `clear` plus a beep on speech barge-in, beeps on DTMF, and logs protocol messages. `voice/pipecat_twilio_bot.py` is an optional Pipecat `TwilioFrameSerializer` bot (profile `pipecat`, `ws://pipecat-bot:9200/voice`) using `LIVEFORGE_BASE_URL` for the hang-up REST call.
+- The stock LiveForge image ships FFmpeg libraries but no `ffmpeg` CLI; `liveforge.Dockerfile` builds a derivative image with `ffmpeg` for snapshots and JPEG analysis frames (`LIVEFORGE_IMAGE=liveforge:ffmpeg-local`). The example stack and configuration are local-development only (no bearer token, no TLS, `admin/admin`); the images are built locally and are not published.
+- Evidence: `examples/ai-backends/tests/test_analyze_backend.py`, `examples/ai-backends/tests/test_voice_backend.py`, `config/examples_test.go`, and `docs/recipes/ai-backend-examples.md`.
+
 ### Tenant Quotas (Optional)
 
 - The optional `quota` module applies ordered per-tenant limits to stream keys. Tenants match by glob; the first match wins and streams without a match are unmanaged. `GET /api/v1/quota/status` reports limits, live usage, rolling cost metrics, and rejection counters under `server:read`.
@@ -254,6 +262,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 | PERF-007 bounded Prometheus cardinality and concurrent Gather | `module/metrics/metrics_test.go`, `module/metrics/collector_benchmark_test.go`, `TestMetricsConcurrentGatherProgressesWhileAdmissionLockHeld`, and `BenchmarkMetricsCardinalityMatrix` |
 | AI latency histograms and optional OTel GenAI metrics | `internal/genai/genai_test.go`, `module/analyze/metrics_test.go`, `module/voiceai/metrics_test.go`, `module/capture/metrics_test.go`, `module/metrics/metrics_test.go` (`TestMetricsOtelGenAIRequiresOptIn`), and `docs/recipes/ai-metrics.md` |
 | Console AI operations workspace | `module/api/console_ai_test.go` (`TestConsoleAIWorkspaceContract`, `TestConsoleAIWorkspaceBrowserBehavior`, `TestConsoleAIWorkspaceViewerIsReadOnly`), `module/api/module_test.go` (`TestConsoleSessionAuth`), and `docs/recipes/console-ai-operations.md` |
+| Reference AI backend examples and local Compose stack | `examples/ai-backends/tests/test_analyze_backend.py`, `examples/ai-backends/tests/test_voice_backend.py` (`python3 -m unittest discover -s examples/ai-backends/tests`), `config/examples_test.go` (`TestAIExampleConfigLoads`, `TestAIExampleComposeStack`), and `docs/recipes/ai-backend-examples.md` |
 
 ## Operations Documentation
 
@@ -269,6 +278,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - Release artifact verification: `docs/recipes/release-verification.md`
 - AI latency metrics and OTel GenAI semantics: `docs/recipes/ai-metrics.md`
 - Console AI operations workspace: `docs/recipes/console-ai-operations.md`
+- Reference AI backend examples and local Compose stack: `docs/recipes/ai-backend-examples.md`
 
 Every operations recipe uses loopback-safe examples, authenticated requests, expected success/failure codes, diagnostics/metrics, rollback, and recovery. Each warns that `configs/liveforge.yaml` disables TLS/auth and uses `admin/admin`, so it must never be publicly exposed unchanged.
 

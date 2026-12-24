@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+
+# Optional image for the Pipecat Twilio serializer example. The default
+# compose stack uses the dependency-free voice_backend.py beep bot; this image
+# installs the packages pinned in requirements-pipecat.txt and needs provider
+# API keys at runtime.
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY requirements-pipecat.txt /app/requirements-pipecat.txt
+RUN pip install --no-cache-dir -r /app/requirements-pipecat.txt
+
+COPY pipecat_twilio_bot.py /app/pipecat_twilio_bot.py
+
+EXPOSE 9200
+
+ENTRYPOINT ["python3", "/app/pipecat_twilio_bot.py"]
