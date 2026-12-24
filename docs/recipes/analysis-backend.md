@@ -1,6 +1,6 @@
 # Out-Of-Process Media Analysis
 
-The optional `analyze` module taps encoded frames from matching streams and posts bounded jobs to an external HTTP backend. LiveForge does not decode media, load a model, or add a native dependency; the backend owns all inference.
+The optional `analyze` module taps encoded frames from matching streams and posts bounded jobs to an external HTTP backend. LiveForge runs no model; the backend owns all inference. By default LiveForge passes encoded frames through untouched; a session can optionally ask for JPEG image frames (decoded by an external `ffmpeg` process) or 16 kHz PCM audio (converted in-process for G.711, or for other compressed codecs in an `audiocodec` build), as described in [sampling, image frames, PCM audio and event triggers](analyze-sampling.md).
 
 Analysis is disabled by default. It is a management-plane integration: jobs carry encoded media, and results return as bounded events.
 
@@ -22,8 +22,22 @@ analyze:
   max_frames: 600
   video: true
   audio: true
+  sampling: "all"
+  format: "raw"
+  audio_format: "raw"
+  vad: false
+  vad_threshold_db: -45
+  ffmpeg_path: "ffmpeg"
+  max_sessions_per_stream: 4
   headers:
     Authorization: "Bearer ${ANALYZE_TOKEN}"
+  backends: []
+  triggers:
+    enabled: false
+    events: ["alarm", "moderation"]
+    backend: "default"
+    duration: 30s
+    cooldown: 30s
 ```
 
 | Field | Default | Reload | Meaning |
@@ -41,9 +55,18 @@ analyze:
 | `max_job_bytes` | `4194304` | hot | Raw encoded payload bound per job (1 KiB to 64 MiB). |
 | `max_frames` | `600` | hot | Frame bound per job (1 to 100000). |
 | `video` / `audio` | `true` | hot | Enabled tracks. At least one must be enabled. |
+| `sampling` | `all` | hot | `all`, `keyframes`, or `fps:N` (0.1 to 30). See [sampling and image frames](analyze-sampling.md). |
+| `format` | `raw` | hot | `raw` sends encoded frames; `jpeg` converts sampled video frames to JPEG images through `ffmpeg_path`. |
+| `audio_format` | `raw` | hot | `raw` sends encoded audio; `pcm16k` sends 16 kHz mono signed 16-bit PCM. |
+| `vad` | `false` | hot | Drop silent audio-only `pcm16k` windows. Requires `audio_format: pcm16k`, `audio: true`, and `video: false`. |
+| `vad_threshold_db` | `-45` | hot | VAD speech threshold in dBFS (-90 to 0). |
+| `ffmpeg_path` | `ffmpeg` | hot | ffmpeg binary for JPEG conversion; must not be blank when `format: jpeg`. |
+| `max_sessions_per_stream` | `4` | hot | Concurrent sessions per stream (0 to 64, where 0 selects 4). Automatic, triggered, and manual sessions share the limit. |
 | `headers` | empty | hot | Additional request headers. Newlines are rejected. |
+| `backends` | empty | hot | Named backends that inherit top-level settings; see [named backends](analyze-sampling.md#named-backends). |
+| `triggers` | disabled | hot | Start bounded sessions on alarm or moderation events; see [event triggers](analyze-sampling.md#event-triggers). |
 
-Active sessions retain their creation policy; `stream_pattern`, `interval`, and track toggles apply to new sessions and jobs.
+Active sessions retain their creation policy; `stream_pattern`, `interval`, sampling, format, VAD, and track toggles apply to new sessions and jobs. Named backends and triggers are explained in [sampling, image frames, PCM audio and event triggers](analyze-sampling.md).
 
 ## Cluster dedup
 
@@ -147,14 +170,28 @@ Configure `notify.http.endpoints` to deliver these events. The module does not e
 `GET /api/v1/analyze/sessions` lists active sessions, and
 `DELETE /api/v1/analyze/sessions/{session_id}` stops one. Mutations require
 `analyze:write` (operator/admin, audited); listing requires `server:read`.
-One session exists per stream, so a duplicate start returns `409`.
+Multiple sessions may run per stream across backends and sampling policies up
+to `analyze.max_sessions_per_stream` (default 4); starting beyond the limit, on
+a non-publishing stream, or without a publisher returns `409`. An unknown
+backend or invalid sampling, format, audio format, VAD, interval, or duration
+returns `400`; an audio codec that cannot be converted to `pcm16k` returns
+`422`; denied privacy consent returns `403`; exhausted tenant quota returns
+`429`.
 
-Each session view reports its id, mode, manual flag, state, publisher identity,
-started time, `windows_sent`, `windows_dropped`, `events_received`,
-`media_bytes`, and a bounded `last_error`. A session that starts mid-GOP
-backfills the cached GOP before the live cursor, so its first window begins on
-a keyframe with decoder context. See [streaming analysis sessions](analyze-streaming.md)
-for the WebSocket transport.
+The request accepts optional `backend`, `interval_ms` (100 to 600000),
+`video`/`audio`, `sampling` (`all`, `keyframes`, or `fps:N`), `format` (`raw`
+or `jpeg`), `audio_format` (`raw` or `pcm16k`), `vad`, and `duration_ms`
+(1000 to 3600000). See [sampling, image frames, PCM audio and event
+triggers](analyze-sampling.md).
+
+Each session view reports its id, `backend`, `trigger` (`publish`, `manual`,
+`alarm`, or `moderation`), mode, manual flag, state, `sampling`, `format`,
+`audio_format`, `vad`, publisher identity, started time, optional `expires_at`,
+`windows_sent`, `windows_dropped`, `windows_skipped`, `events_received`,
+`media_bytes`, `decode_errors`, and a bounded `last_error`. A session that
+starts mid-GOP backfills the cached GOP before the live cursor, so its first
+window begins on a keyframe with decoder context. See [streaming analysis
+sessions](analyze-streaming.md) for the WebSocket transport.
 
 ## Status
 
@@ -163,8 +200,11 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8090/api/v1/analyze/stat
 ```
 
 The response exposes `enabled`, `mode`, a credential-redacted `endpoint`,
-`active_streams`, `stream_sessions`, `jobs_sent`, `jobs_failed`,
-`jobs_dropped`, `events_emitted`, `reader_overwrites`,
+`stream_pattern`, `backends`, `triggers_enabled`, `active_streams`,
+`active_sessions`, `stream_sessions`, `jobs_sent`, `jobs_failed`,
+`jobs_dropped`, `cluster_skips`, `quota_rejects`, `consent_skips`,
+`session_limit_rejects`, `trigger_started`, `trigger_skipped`,
+`events_emitted`, `reader_overwrites`, `decode_errors`, `vad_skips`,
 `stream_windows_sent`, `stream_windows_dropped`, `stream_reconnects`,
 `stream_events`, and a bounded `last_error`. The endpoint requires an
 authenticated viewer, operator, or admin principal (`server:read`).
@@ -193,7 +233,9 @@ CGO_ENABLED=0 go test ./... -count=1
 
 ## Limitations
 
-- No in-process decode, frame extraction, snapshot, or model runtime.
+- No in-process model runtime. JPEG conversion uses an external `ffmpeg`
+  process; `pcm16k` converts G.711 in-process and other compressed audio only
+  with the `audiocodec` build tag.
 - No backend-side job acknowledgement in jobs mode.
 - No Prometheus counters yet; use the status endpoint.
 - Streaming sessions are live-only; a disconnected backend misses windows

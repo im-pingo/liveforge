@@ -5,8 +5,11 @@ exchanges media windows and result events on it. The same release adds explicit
 session control: an operator can start or stop analysis for a publishing stream
 without relying on `analyze.stream_pattern`.
 
-LiveForge still never decodes media or runs a model. The backend owns inference;
-the stream is a bounded transport for encoded frames and bounded events.
+LiveForge still runs no model. The backend owns inference; the stream is a
+bounded transport for encoded frames (or JPEG images and 16 kHz PCM when the
+session requests those formats) and bounded events. See [sampling and image
+frames](analyze-sampling.md) for `sampling`, `format`, `audio_format`, `vad`,
+named backends, and event triggers.
 
 ## Modes
 
@@ -53,17 +56,26 @@ analyze:
 Start request:
 
 ```json
-{"stream_key": "live/camera1", "interval_ms": 2000, "video": true, "audio": false}
+{"stream_key": "live/camera1", "backend": "default", "interval_ms": 2000, "sampling": "keyframes", "video": true, "audio": false}
 ```
 
 - `stream_key` is required and must name a publishing stream.
+- `backend` is optional and selects a configured backend; `default` or empty
+  uses the top-level settings.
 - `interval_ms` is optional, from 100 to 600000; it overrides `analyze.interval`
   for this session.
 - `video` / `audio` are optional track overrides.
-- One session exists per stream. A second start returns `409`.
+- `sampling`, `format`, `audio_format`, `vad`, and `duration_ms` are optional
+  session policy overrides; see [sampling and image frames](analyze-sampling.md).
+- Several sessions may run per stream up to `analyze.max_sessions_per_stream`
+  (default 4). Starting beyond the limit, on a non-publishing stream, or
+  without a publisher returns `409`; an unknown backend or invalid policy
+  returns `400`; an audio codec that cannot be converted to `pcm16k` returns
+  `422`.
 - The response is `201` with `{"session": {...}}`.
 
-`POST` and `DELETE` are audited. `GET` returns sessions sorted by stream key.
+`POST` and `DELETE` are audited. `GET` returns sessions sorted by stream key,
+backend, start time, and id.
 
 ## Stream protocol
 
@@ -78,7 +90,11 @@ The first server message is a `start` document:
   "publisher_id": "rtmp-pub-live/camera1",
   "stream_instance_id": 12,
   "publisher_generation": 34,
+  "backend": "default",
   "interval_ms": 2000,
+  "sampling": "all",
+  "format": "raw",
+  "audio_format": "raw",
   "video": true,
   "audio": true,
   "video_codec": "H264",
@@ -129,18 +145,23 @@ applies to jobs and stream modes.
 
 ## Session view
 
-Each session reports `id`, `stream_key`, `mode`, `manual`, `state`
-(`starting`, `running`, `streaming`, or `reconnecting`), publisher identity and
-generation, `started_at`, `windows_sent`, `windows_dropped`, `events_received`,
-`media_bytes`, and a bounded `last_error`.
+Each session reports `id`, `stream_key`, `backend`, `trigger`, `mode`,
+`manual`, `state` (`starting`, `running`, `streaming`, or `reconnecting`),
+`sampling`, `format`, `audio_format`, `vad`, publisher identity and generation,
+`started_at`, optional `expires_at`, `windows_sent`, `windows_dropped`,
+`windows_skipped`, `events_received`, `media_bytes`, `decode_errors`, and a
+bounded `last_error`.
 
-`GET /api/v1/analyze/status` additionally reports `mode`, `stream_sessions`,
-`stream_windows_sent`, `stream_windows_dropped`, `stream_reconnects`, and
-`stream_events`.
+`GET /api/v1/analyze/status` additionally reports `backends`,
+`triggers_enabled`, `active_sessions`, `stream_sessions`,
+`stream_windows_sent`, `stream_windows_dropped`, `stream_reconnects`,
+`stream_events`, `session_limit_rejects`, `trigger_started`, `trigger_skipped`,
+`decode_errors`, and `vad_skips`.
 
 ## Verification
 
 ```bash
 CGO_ENABLED=0 go test ./module/analyze -run 'TestAnalyzeStreamEndpoint|TestStreamingSession|TestSessionBackfills|TestManualSession' -count=1
+CGO_ENABLED=0 go test ./module/analyze -run 'TestSession|TestManualSessionBackends' -count=1
 CGO_ENABLED=0 go test ./module/analyze ./config -count=1
 ```

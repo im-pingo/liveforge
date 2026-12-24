@@ -154,10 +154,16 @@ func addMCPQuotaStatusTool(srv *mcp.Server, reader core.QuotaStatusReader) {
 }
 
 type mcpStartAnalyzeSessionInput struct {
-	StreamKey  string `json:"stream_key" jsonschema:"Stream key to analyze, for example live/stream1."`
-	IntervalMS int64  `json:"interval_ms,omitempty" jsonschema:"Window interval in milliseconds between 100 and 600000. Omit to use the module default."`
-	Video      *bool  `json:"video,omitempty" jsonschema:"Override whether video windows are captured."`
-	Audio      *bool  `json:"audio,omitempty" jsonschema:"Override whether audio windows are captured."`
+	StreamKey   string `json:"stream_key" jsonschema:"Stream key to analyze, for example live/stream1."`
+	Backend     string `json:"backend,omitempty" jsonschema:"Named analysis backend to use. Omit to use the default backend."`
+	IntervalMS  int64  `json:"interval_ms,omitempty" jsonschema:"Window interval in milliseconds between 100 and 600000. Omit to use the module default."`
+	Video       *bool  `json:"video,omitempty" jsonschema:"Override whether video windows are captured."`
+	Audio       *bool  `json:"audio,omitempty" jsonschema:"Override whether audio windows are captured."`
+	Sampling    string `json:"sampling,omitempty" jsonschema:"Video sampling policy: all, keyframes, or fps:N with a rate between 0.1 and 30. Omit to use the backend policy."`
+	Format      string `json:"format,omitempty" jsonschema:"Video payload format: raw encoded frames or jpeg images. jpeg requires keyframes or fps:N sampling."`
+	AudioFormat string `json:"audio_format,omitempty" jsonschema:"Audio payload format: raw encoded frames or pcm16k (16 kHz mono PCM16LE)."`
+	VAD         *bool  `json:"vad,omitempty" jsonschema:"Enable voice activity gating that skips silent audio-only windows. Requires audio_format pcm16k."`
+	DurationMS  int64  `json:"duration_ms,omitempty" jsonschema:"Optional bounded session lifetime in milliseconds between 1000 and 3600000."`
 }
 
 type mcpStartAnalyzeSessionOutput struct {
@@ -167,7 +173,7 @@ type mcpStartAnalyzeSessionOutput struct {
 func addMCPAnalyzeSessionTools(srv *mcp.Server, ctrl core.AnalyzeSessionController, p principal, remoteAddr string, audit *AuditStore) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "liveforge_start_analysis_session",
-		Description: "Start a manual analysis session for a publishing stream. Fails when the stream is missing, not publishing, already analyzed, or the tenant quota is exhausted. Requires analyze:write and is recorded in the audit log.",
+		Description: "Start a manual analysis session for a publishing stream. Fails when the stream is missing, not publishing, the backend is unknown, the sampling policy is invalid, the audio codec cannot be converted to pcm16k, the per-stream session limit is reached, or the tenant quota is exhausted. Requires analyze:write and is recorded in the audit log.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: mcpBoolPtr(false),
@@ -178,10 +184,16 @@ func addMCPAnalyzeSessionTools(srv *mcp.Server, ctrl core.AnalyzeSessionControll
 		out := mcpStartAnalyzeSessionOutput{}
 		resource := "/mcp analyze/sessions " + in.StreamKey
 		sess, err := ctrl.StartAnalyzeSession(ctx, core.AnalyzeSessionRequest{
-			StreamKey:  in.StreamKey,
-			IntervalMS: in.IntervalMS,
-			Video:      in.Video,
-			Audio:      in.Audio,
+			StreamKey:   in.StreamKey,
+			Backend:     in.Backend,
+			IntervalMS:  in.IntervalMS,
+			Video:       in.Video,
+			Audio:       in.Audio,
+			Sampling:    in.Sampling,
+			Format:      in.Format,
+			AudioFormat: in.AudioFormat,
+			VAD:         in.VAD,
+			DurationMS:  in.DurationMS,
 		})
 		if err != nil {
 			recordMCPAudit(audit, p, remoteAddr, mcpPermissionAnalyzeWrite, resource, "error")

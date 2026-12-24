@@ -68,7 +68,10 @@ func TestSessionBuildsWindow(t *testing.T) {
 	m.jobs = make(chan *job, 4)
 	t.Cleanup(m.cancel)
 
-	sess := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze)
+	sess, err := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze, sessionOptions{backend: config.DefaultAnalyzeBackend, trigger: "manual", manual: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	go sess.run()
 	select {
 	case <-sess.ready:
@@ -143,7 +146,10 @@ func TestSessionAudioOnlyStartsOnFirstAudioFrame(t *testing.T) {
 	m.jobs = make(chan *job, 4)
 	t.Cleanup(m.cancel)
 
-	sess := newSession(m, stream, "live/audio", "pub-audio", 0, cfg.Analyze)
+	sess, err := newSession(m, stream, "live/audio", "pub-audio", 0, cfg.Analyze, sessionOptions{backend: config.DefaultAnalyzeBackend, trigger: "manual", manual: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	go sess.run()
 	select {
 	case <-sess.ready:

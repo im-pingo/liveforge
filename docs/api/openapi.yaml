@@ -557,15 +557,24 @@ paths:
                   mode: {type: string, enum: [jobs, stream]}
                   endpoint: {type: string}
                   stream_pattern: {type: string}
+                  backends: {type: array, items: {type: string}}
+                  triggers_enabled: {type: boolean}
                   active_streams: {type: integer}
+                  active_sessions: {type: integer}
                   stream_sessions: {type: integer}
                   jobs_sent: {type: integer}
                   jobs_failed: {type: integer}
                   jobs_dropped: {type: integer}
+                  cluster_skips: {type: integer}
                   quota_rejects: {type: integer}
                   consent_skips: {type: integer}
+                  session_limit_rejects: {type: integer}
+                  trigger_started: {type: integer}
+                  trigger_skipped: {type: integer}
                   events_emitted: {type: integer}
                   reader_overwrites: {type: integer}
+                  decode_errors: {type: integer}
+                  vad_skips: {type: integer}
                   stream_windows_sent: {type: integer}
                   stream_windows_dropped: {type: integer}
                   stream_reconnects: {type: integer}
@@ -579,7 +588,7 @@ paths:
       tags: [analyze]
       operationId: startAnalyzeSession
       summary: Start an analysis session for a publishing stream
-      description: Requires analyze.enabled. One session exists per stream; a duplicate start returns 409. Mutations are audited.
+      description: Requires analyze.enabled. Multiple sessions with different backends or sampling policies may run per stream up to analyze.max_sessions_per_stream; starting beyond the limit, on a non-publishing stream, or without a publisher returns 409. An unknown backend or invalid sampling, format, audio format, VAD, interval, or duration returns 400; missing snapshot data returns 404; a denied privacy consent returns 403; converting an audio codec to pcm16k without a supported decoder returns 422; exhausted tenant quota returns 429. Mutations are audited.
       x-liveforge-permission: analyze:write
       requestBody:
         required: true
@@ -593,6 +602,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
     get:
@@ -2590,25 +2600,40 @@ components:
       additionalProperties: false
       properties:
         stream_key: {type: string, minLength: 1, maxLength: 256}
+        backend: {type: string, description: Named backend from analyze.backends; empty or default selects the top-level backend.}
         interval_ms: {type: integer, format: int64, minimum: 100, maximum: 600000}
         video: {type: boolean}
         audio: {type: boolean}
+        sampling: {type: string, description: 'Frame sampling override: all, keyframes, or fps:N (0.1 to 30).'}
+        format: {type: string, enum: [raw, jpeg], description: jpeg requires sampling keyframes or fps:N and converts sampled video frames to JPEG through ffmpeg.}
+        audio_format: {type: string, enum: [raw, pcm16k], description: pcm16k converts audio to 16 kHz mono signed 16-bit PCM.}
+        vad: {type: boolean, description: Drop silent windows; requires audio_format pcm16k with audio enabled and video disabled.}
+        duration_ms: {type: integer, format: int64, minimum: 1000, maximum: 3600000, description: Stop the session automatically after this duration; omitted or zero runs until stopped or the publisher changes.}
     AnalyzeSession:
       type: object
       properties:
         id: {type: string}
         stream_key: {type: string}
+        backend: {type: string}
+        trigger: {type: string, enum: [publish, manual, alarm, moderation], description: What started the session.}
         mode: {type: string, enum: [jobs, stream]}
         manual: {type: boolean}
         state: {type: string, enum: [starting, running, streaming, reconnecting]}
+        sampling: {type: string}
+        format: {type: string, enum: [raw, jpeg]}
+        audio_format: {type: string, enum: [raw, pcm16k]}
+        vad: {type: boolean}
         publisher_id: {type: string}
         stream_instance_id: {type: integer, format: int64}
         publisher_generation: {type: integer, format: int64}
         started_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: Present only for bounded manual or triggered sessions.}
         windows_sent: {type: integer, format: int64}
         windows_dropped: {type: integer, format: int64}
+        windows_skipped: {type: integer, format: int64, description: Windows dropped by the VAD gate because they contained no speech.}
         events_received: {type: integer, format: int64}
         media_bytes: {type: integer, format: int64}
+        decode_errors: {type: integer, format: int64}
         last_error: {type: string}
     AnalyzeSessionResponse:
       type: object

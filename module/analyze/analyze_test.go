@@ -45,7 +45,7 @@ func TestBuilderWindow(t *testing.T) {
 		Channels:            2,
 	}
 	key := avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe, 0, 0, []byte{1, 2})
-	b := newBuilder(key, info)
+	b := newBuilder(key, info, samplingPolicy{kind: config.AnalyzeSamplingAll, format: config.AnalyzeFormatRaw, audioFormat: config.AnalyzeAudioFormatRaw})
 	b.add(avframe.NewAVFrame(avframe.MediaTypeAudio, avframe.CodecAAC, avframe.FrameTypeInterframe, 20, 20, []byte{3}))
 	b.add(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeInterframe, 50, 50, []byte{4}))
 

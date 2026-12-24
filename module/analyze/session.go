@@ -11,27 +11,37 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
-	"github.com/im-pingo/liveforge/pkg/avframe"
 )
 
 // SessionInfo is the bounded operator view of one analysis session.
 type SessionInfo = core.AnalyzeSession
 
-// session taps one publisher generation until it stops. A continuity loss
-// abandons the current window instead of bridging the gap, matching the
-// repository's media-continuity rules.
+// sessionOptions carries session identity and lifetime settings that are not
+// part of the analysis policy.
+type sessionOptions struct {
+	backend  string
+	trigger  string
+	manual   bool
+	duration time.Duration
+}
+
+// session taps one publisher generation until it stops or its bounded
+// lifetime expires. A continuity loss abandons the current window instead of
+// bridging the gap, matching the repository's media-continuity rules.
 type session struct {
 	module      *Module
 	stream      *core.Stream
 	key         string
 	id          string
+	backend     string
+	trigger     string
 	manual      bool
 	publisherID string
 	cfg         config.AnalyzeConfig
+	policy      samplingPolicy
+	expiresAt   time.Time
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -46,23 +56,52 @@ type session struct {
 
 	windowsSent    atomic.Uint64
 	windowsDropped atomic.Uint64
+	windowsSkipped atomic.Uint64
 	events         atomic.Uint64
 	mediaBytes     atomic.Uint64
+	decodeErrors   atomic.Uint64
 	startedAt      time.Time
 
 	info     trackInfo
 	streamer *streamSession
 }
 
-func newSession(m *Module, stream *core.Stream, key, publisherID string, generation uint64, cfg config.AnalyzeConfig) *session {
-	ctx, cancel := context.WithCancel(m.ctx)
+func newSession(m *Module, stream *core.Stream, key, publisherID string, generation uint64, cfg config.AnalyzeConfig, opts sessionOptions) (*session, error) {
+	policy, err := newSamplingPolicy(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var (
+		ctx       context.Context
+		cancel    context.CancelFunc
+		expiresAt time.Time
+	)
+	if opts.duration > 0 {
+		ctx, cancel = context.WithTimeout(m.ctx, opts.duration)
+		expiresAt = time.Now().Add(opts.duration)
+	} else {
+		ctx, cancel = context.WithCancel(m.ctx)
+	}
+	backend := strings.TrimSpace(opts.backend)
+	if backend == "" {
+		backend = config.DefaultAnalyzeBackend
+	}
+	trigger := strings.TrimSpace(opts.trigger)
+	if trigger == "" {
+		trigger = "manual"
+	}
 	s := &session{
 		module:      m,
 		stream:      stream,
 		key:         key,
 		id:          newSessionID(),
+		backend:     backend,
+		trigger:     trigger,
+		manual:      opts.manual,
 		publisherID: publisherID,
 		cfg:         cfg,
+		policy:      policy,
+		expiresAt:   expiresAt,
 		ctx:         ctx,
 		cancel:      cancel,
 		done:        make(chan struct{}),
@@ -72,7 +111,7 @@ func newSession(m *Module, stream *core.Stream, key, publisherID string, generat
 	s.generation.Store(generation)
 	s.state.Store("starting")
 	s.lastError.Store("")
-	return s
+	return s, nil
 }
 
 func newSessionID() string {
@@ -119,22 +158,35 @@ func (s *session) noteError(message string) {
 func (s *session) snapshotInfo() SessionInfo {
 	state, _ := s.state.Load().(string)
 	lastErr, _ := s.lastError.Load().(string)
-	return SessionInfo{
+	info := SessionInfo{
 		ID:                  s.id,
 		StreamKey:           s.key,
+		Backend:             s.backend,
+		Trigger:             s.trigger,
 		Mode:                sessionMode(s.cfg),
 		Manual:              s.manual,
 		State:               state,
+		Sampling:            s.policy.samplingLabel(),
+		Format:              s.policy.format,
+		AudioFormat:         s.policy.audioFormat,
+		VAD:                 s.policy.vad,
 		PublisherID:         s.publisherID,
 		StreamInstanceID:    s.instanceID.Load(),
 		PublisherGeneration: s.generation.Load(),
 		StartedAt:           s.startedAt,
 		WindowsSent:         s.windowsSent.Load(),
 		WindowsDropped:      s.windowsDropped.Load(),
+		WindowsSkipped:      s.windowsSkipped.Load(),
 		EventsReceived:      s.events.Load(),
 		MediaBytes:          s.mediaBytes.Load(),
+		DecodeErrors:        s.decodeErrors.Load(),
 		LastError:           lastErr,
 	}
+	if !s.expiresAt.IsZero() {
+		expires := s.expiresAt
+		info.ExpiresAt = &expires
+	}
+	return info
 }
 
 func (s *session) run() {
@@ -163,9 +215,6 @@ func (s *session) run() {
 		VideoCodec:          snapshot.MediaInfo.VideoCodec,
 		AudioCodec:          snapshot.MediaInfo.AudioCodec,
 	}
-	// An audio-only source must still be analyzed when video is enabled in
-	// policy; it simply has no keyframe to wait for.
-	audioOnly := !s.cfg.Video || !snapshot.MediaInfo.HasVideo()
 
 	if sessionMode(s.cfg) == "stream" {
 		s.streamer = newStreamSession(s, s.startMessage())
@@ -178,88 +227,18 @@ func (s *session) run() {
 
 	reader := s.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
 	defer reader.Close()
+	assembler := newAssembler(s, s.info, snapshot.MediaInfo.HasVideo())
+	defer assembler.close()
 	s.setState("running")
 	close(s.ready)
-
-	var current *builder
-	flush := func() {
-		if current == nil {
-			return
-		}
-		j := current.build(uuid.NewString(), s.key, s.publisherID, s.instanceID.Load(), s.generation.Load())
-		current = nil
-		s.emitWindow(j)
-	}
-	processFrame := func(frame *avframe.AVFrame) {
-		if frame == nil {
-			return
-		}
-		if frame.FrameType == avframe.FrameTypeSequenceHeader {
-			return
-		}
-		if frame.MediaType.IsVideo() {
-			if !s.cfg.Video || !snapshot.MediaInfo.HasVideo() {
-				return
-			}
-			if current == nil {
-				if frame.FrameType.IsKeyframe() {
-					current = newBuilder(frame, s.info)
-				}
-				return
-			}
-			if current.video != nil && frame.Codec != current.videoCodec {
-				flush()
-				if frame.FrameType.IsKeyframe() {
-					current = newBuilder(frame, s.info)
-				}
-				return
-			}
-			if frame.FrameType.IsKeyframe() && frame.DTS-current.startDTS >= s.cfg.Interval.Milliseconds() {
-				flush()
-				current = newBuilder(frame, s.info)
-				return
-			}
-			current.add(frame)
-			if current.full(&s.cfg) {
-				flush()
-			}
-			return
-		}
-
-		if !s.cfg.Audio {
-			return
-		}
-		if current == nil {
-			if audioOnly {
-				current = newBuilder(frame, s.info)
-			}
-			return
-		}
-		if current.audio != nil && frame.Codec != current.audioCodec {
-			flush()
-			if audioOnly {
-				current = newBuilder(frame, s.info)
-			}
-			return
-		}
-		if audioOnly && frame.DTS-current.startDTS >= s.cfg.Interval.Milliseconds() {
-			flush()
-			current = newBuilder(frame, s.info)
-			return
-		}
-		current.add(frame)
-		if current.full(&s.cfg) {
-			flush()
-		}
-	}
 
 	// Backfill the cached GOP that precedes the live cursor so a session that
 	// starts mid-GOP still begins on a keyframe with decoder context.
 	for _, frame := range snapshot.ReplayFrames {
-		processFrame(frame)
+		assembler.processFrame(frame)
 	}
 	if s.ctx.Err() != nil {
-		flush()
+		assembler.flush()
 		return
 	}
 
@@ -268,23 +247,26 @@ func (s *session) run() {
 		if err != nil {
 			if errors.Is(err, core.ErrReaderOverwritten) {
 				s.module.overwrites.Add(1)
-				current = nil
+				assembler.resetWindow()
 				continue
+			}
+			if s.ctx.Err() != nil {
+				return
 			}
 			slog.Warn("analysis reader stopped", "module", "analyze", "stream", s.key, "error", err)
 			return
 		}
 		if !ok {
 			if s.ctx.Err() == nil {
-				flush()
+				assembler.flush()
 			}
 			return
 		}
 		if !s.stream.IsPublisherGeneration(s.generation.Load()) {
-			flush()
+			assembler.flush()
 			return
 		}
-		processFrame(frame)
+		assembler.processFrame(frame)
 	}
 }
 
@@ -295,6 +277,13 @@ func (s *session) emitWindow(j *job) {
 	if j == nil || !j.hasMedia() {
 		return
 	}
+	j.SessionID = s.id
+	j.Backend = s.backend
+	j.Sampling = s.policy.samplingLabel()
+	j.Format = s.policy.format
+	j.AudioFormat = s.policy.audioFormat
+	j.endpoint = strings.TrimSpace(s.cfg.Endpoint)
+	j.headers = s.cfg.Headers
 	if s.streamer != nil {
 		if !s.streamer.enqueue(j) {
 			s.windowsDropped.Add(1)
@@ -305,7 +294,7 @@ func (s *session) emitWindow(j *job) {
 	if s.module.enqueue(j) {
 		s.windowsSent.Add(1)
 		if j.MediaBytes > 0 {
-			s.mediaBytes.Add(uint64(j.MediaBytes)) // #nosec G115 -- MediaBytes sums non-negative frame payload sizes.
+			s.mediaBytes.Add(uint64(j.MediaBytes)) // #nosec G115 -- MediaBytes sums non-negative payload sizes.
 		}
 		return
 	}
@@ -318,6 +307,10 @@ func (s *session) startMessage() *streamStart {
 		SchemaVersion:       streamSchemaVersion,
 		SessionID:           s.id,
 		StreamKey:           s.key,
+		Backend:             s.backend,
+		Sampling:            s.policy.samplingLabel(),
+		Format:              s.policy.format,
+		AudioFormat:         s.policy.audioFormat,
 		PublisherID:         s.publisherID,
 		StreamInstanceID:    s.instanceID.Load(),
 		PublisherGeneration: s.generation.Load(),
@@ -338,6 +331,16 @@ func (s *session) startMessage() *streamStart {
 	}
 	if len(s.info.AudioSequenceHeader) > 0 {
 		msg.AudioSequenceHeaderB64 = encodeBase64(s.info.AudioSequenceHeader)
+	}
+	if s.policy.format == config.AnalyzeFormatJPEG {
+		msg.VideoCodec = jpegCodecName
+		msg.VideoSequenceHeaderB64 = ""
+	}
+	if s.policy.audioFormat == config.AnalyzeAudioFormatPCM16K {
+		msg.AudioCodec = pcm16kCodecName
+		msg.AudioSequenceHeaderB64 = ""
+		msg.SampleRate = pcm16kSampleRate
+		msg.Channels = pcm16kChannels
 	}
 	return msg
 }

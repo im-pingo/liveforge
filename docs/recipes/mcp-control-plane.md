@@ -49,7 +49,7 @@ Controlled actions are advertised only when the module exists and the authentica
 
 | Tool | Required permission | Roles | Behavior |
 | --- | --- | --- | --- |
-| `liveforge_start_analysis_session` | `analyze:write` | operator, admin | Start a manual analysis session for a publishing stream. Fails when the stream is missing, not publishing, already analyzed, or the tenant quota is exhausted. |
+| `liveforge_start_analysis_session` | `analyze:write` | operator, admin | Start a manual analysis session for a publishing stream with optional `backend`, `sampling`, `format`, `audio_format`, `vad`, `duration_ms`, `interval_ms`, and track overrides. Fails when the stream is missing, not publishing, the backend is unknown, the sampling policy or codec is invalid, the per-stream session limit is reached, consent is denied, or the tenant quota is exhausted. |
 | `liveforge_stop_analysis_session` | `analyze:write` | operator, admin | Stop one analysis session by session ID. |
 | `liveforge_review_moderation_hit` | `moderation:review` | operator, admin | Move a hit through the review queue. The authenticated principal is recorded as the reviewer; reopening clears review fields, and resolving without a note keeps an earlier note. |
 | `liveforge_dial_voice_call` | `voiceai:call` | operator, admin | Start an outbound SIP call and attach a voice bridge after confirmation. Omit `stream_key` to generate one from the outbound prefix. The target must match `voiceai.outbound.allowlist` and the outbound rate limit and tenant quota still apply. |

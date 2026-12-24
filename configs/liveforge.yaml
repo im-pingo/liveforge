@@ -362,7 +362,48 @@ analyze:
     max_frames: 600
     video: true
     audio: true
+    # Video sampling: all, keyframes, or fps:N (0.1-30). Raw jobs keep only
+    # keyframes for keyframes/fps; fps also throttles keyframes by DTS gap.
+    sampling: "all"
+    # Video payload format: raw (encoded frames) or jpeg (ffmpeg-decoded
+    # keyframe images; requires sampling keyframes or fps:N and video: true).
+    format: "raw"
+    # Audio payload format: raw (encoded frames) or pcm16k (16 kHz mono
+    # PCM16LE; G.711 in pure Go, compressed codecs need the audiocodec build).
+    audio_format: "raw"
+    # Voice activity gating for audio-only pcm16k sessions: silent windows
+    # are skipped instead of sent to the backend.
+    vad: false
+    vad_threshold_db: -45
+    # ffmpeg executable used for format: jpeg. Use an absolute path in
+    # production.
+    ffmpeg_path: "ffmpeg"
+    # Maximum concurrent analysis sessions per stream (0 uses the default 4).
+    max_sessions_per_stream: 4
     headers: {}
+    # Named backends inherit every top-level setting unless overridden. The
+    # implicit "default" backend always exists and cannot be redefined.
+    backends: []
+    # backends:
+    #   - name: "vlm"
+    #     endpoint: "http://127.0.0.1:9001/analyze"
+    #     sampling: "fps:1"
+    #     format: "jpeg"
+    #     video: true
+    #     audio: false
+    #   - name: "asr"
+    #     audio_format: "pcm16k"
+    #     video: false
+    #     audio: true
+    # Event-triggered sessions: an alarm or moderation hit starts a bounded
+    # session on the matching publishing stream.
+    triggers:
+      enabled: false
+      events: ["alarm", "moderation"]
+      backend: "default"
+      stream_pattern: ""
+      duration: 30s
+      cooldown: 30s
 moderation:
     # Analysis-driven moderation. Rules match the bounded events returned by
     # the analyze backend; no media is decoded here. Rule actions are "event",

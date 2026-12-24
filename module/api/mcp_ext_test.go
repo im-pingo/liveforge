@@ -347,14 +347,23 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 	}
 
 	started := decodeToolOutput[mcpStartAnalyzeSessionOutput](t, callTool(t, session, "liveforge_start_analysis_session", map[string]any{
-		"stream_key":  "live/demo",
-		"interval_ms": 2000,
+		"stream_key":   "live/demo",
+		"backend":      "vlm",
+		"interval_ms":  2000,
+		"sampling":     "fps:1",
+		"format":       "jpeg",
+		"audio_format": "pcm16k",
+		"vad":          true,
+		"duration_ms":  30000,
 	}))
 	if started.Session.ID != "sess-1" || len(analyze.started) != 1 {
 		t.Fatalf("unexpected start result: %+v started=%+v", started, analyze.started)
 	}
-	if analyze.started[0].IntervalMS != 2000 || analyze.started[0].StreamKey != "live/demo" {
-		t.Fatalf("unexpected start request: %+v", analyze.started[0])
+	req := analyze.started[0]
+	if req.IntervalMS != 2000 || req.StreamKey != "live/demo" || req.Backend != "vlm" ||
+		req.Sampling != "fps:1" || req.Format != "jpeg" || req.AudioFormat != "pcm16k" ||
+		req.VAD == nil || !*req.VAD || req.DurationMS != 30000 {
+		t.Fatalf("unexpected start request: %+v", req)
 	}
 	if !mcpAuditHas(audit, mcpPermissionAnalyzeWrite, "success") {
 		t.Fatalf("missing analyze:write audit entry")

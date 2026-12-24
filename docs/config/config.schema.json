@@ -1883,6 +1883,189 @@
           "type": "boolean",
           "x-liveforge-reload": "hot_reload"
         },
+        "sampling": {
+          "type": "string",
+          "description": "Frame sampling policy: all (default), keyframes, or fps:N with a rate between 0.1 and 30 frames per second. keyframes and fps:N keep video decodable from the last keyframe.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "jpeg"
+          ],
+          "description": "Video payload format. raw (default) sends encoded frames; jpeg converts sampled frames to JPEG images through ffmpeg and sets the track codec to JPEG. Requires sampling keyframes or fps:N.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "audio_format": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "pcm16k"
+          ],
+          "description": "Audio payload format. raw (default) sends encoded frames; pcm16k converts audio to 16 kHz mono signed 16-bit PCM.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "vad": {
+          "type": "boolean",
+          "description": "Drop silent windows with an energy gate. Requires audio_format pcm16k, audio enabled, and video disabled.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "vad_threshold_db": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 0,
+          "description": "VAD speech threshold in dBFS (default -45).",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "description": "ffmpeg executable used for JPEG frame conversion. Must not be blank when format is jpeg; empty selects ffmpeg from PATH.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_sessions_per_stream": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Concurrent analysis sessions allowed per stream. 0 selects the default of 4. Automatic, triggered, and manual sessions all count.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "backends": {
+          "type": "array",
+          "description": "Named analysis backends that inherit top-level settings. Each backend can override transport, sampling, tracks, and headers.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Backend name selected by session requests and triggers. Must be unique and must not be default."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "jobs",
+                  "stream"
+                ],
+                "description": "jobs posts one bounded request per window to endpoint; stream keeps a WebSocket session open and exchanges windows and events on it.",
+                "x-liveforge-reload": "hot_reload"
+              },
+              "endpoint": {
+                "type": "string",
+                "description": "Absolute HTTP(S) endpoint. Setting endpoint without stream_endpoint clears the inherited stream endpoint."
+              },
+              "stream_endpoint": {
+                "type": "string",
+                "description": "Optional absolute ws(s) URL for mode: stream."
+              },
+              "stream_pattern": {
+                "type": "string",
+                "description": "Glob matched against the complete stream key."
+              },
+              "interval": {
+                "$ref": "#/$defs/duration"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra HTTP request headers for this backend. Replaces the top-level headers. Newline characters are rejected.",
+                "x-liveforge-reload": "hot_reload"
+              },
+              "sampling": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "raw",
+                  "jpeg"
+                ]
+              },
+              "audio_format": {
+                "type": "string",
+                "enum": [
+                  "raw",
+                  "pcm16k"
+                ]
+              },
+              "vad": {
+                "type": "boolean"
+              },
+              "video": {
+                "type": "boolean"
+              },
+              "audio": {
+                "type": "boolean"
+              }
+            }
+          },
+          "x-liveforge-reload": "hot_reload"
+        },
+        "triggers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Start a bounded analysis session when an alarm or moderation hit occurs on a publishing stream.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "alarm",
+                  "moderation"
+                ]
+              },
+              "description": "Events that start a bounded session: alarm and moderation. An empty list is rejected when enabled."
+            },
+            "backend": {
+              "type": "string",
+              "description": "Backend used for triggered sessions; empty selects default."
+            },
+            "stream_pattern": {
+              "type": "string",
+              "description": "Optional glob matched against the complete stream key; empty uses analyze.stream_pattern."
+            },
+            "sampling": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "jpeg"
+              ]
+            },
+            "audio_format": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "pcm16k"
+              ]
+            },
+            "interval": {
+              "$ref": "#/$defs/duration",
+              "description": "Window interval for triggered sessions; empty uses the backend interval."
+            },
+            "duration": {
+              "$ref": "#/$defs/duration",
+              "description": "How long a triggered session runs (1s to 1h)."
+            },
+            "cooldown": {
+              "$ref": "#/$defs/duration",
+              "description": "Minimum time between triggered sessions for the same stream and event (0 to 1h)."
+            }
+          },
+          "x-liveforge-reload": "hot_reload"
+        },
         "headers": {
           "type": "object",
           "additionalProperties": {

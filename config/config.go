@@ -646,23 +646,71 @@ type CaptureConfig struct {
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.
 // LiveForge taps encoded frames and posts bounded jobs to an external HTTP
-// backend; it does not decode media or run a model in-process.
+// backend; it does not run a model in-process. Sampling, format, and
+// audio_format select how frames are sampled and packaged for backends that
+// consume images or PCM instead of encoded frames.
 type AnalyzeConfig struct {
-	Enabled        bool              `yaml:"enabled"`
-	Mode           string            `yaml:"mode"` // "jobs" (default) or "stream"
+	Enabled              bool                   `yaml:"enabled"`
+	Mode                 string                 `yaml:"mode"` // "jobs" (default) or "stream"
+	Endpoint             string                 `yaml:"endpoint"`
+	StreamEndpoint       string                 `yaml:"stream_endpoint"`
+	StreamPattern        string                 `yaml:"stream_pattern"`
+	ClusterDedup         bool                   `yaml:"cluster_dedup"` // skip verified cluster relay publishers
+	Interval             time.Duration          `yaml:"interval"`
+	Timeout              time.Duration          `yaml:"timeout"`
+	QueueSize            int                    `yaml:"queue_size"`
+	Workers              int                    `yaml:"workers"`
+	MaxJobBytes          int64                  `yaml:"max_job_bytes"`
+	MaxFrames            int                    `yaml:"max_frames"`
+	Video                bool                   `yaml:"video"`
+	Audio                bool                   `yaml:"audio"`
+	Sampling             string                 `yaml:"sampling"`     // "all" (default), "keyframes", or "fps:N"
+	Format               string                 `yaml:"format"`       // "raw" (default) or "jpeg"
+	AudioFormat          string                 `yaml:"audio_format"` // "raw" (default) or "pcm16k"
+	VAD                  bool                   `yaml:"vad"`          // drop silent audio-only windows
+	VADThresholdDB       float64                `yaml:"vad_threshold_db"`
+	FFmpegPath           string                 `yaml:"ffmpeg_path"`
+	MaxSessionsPerStream int                    `yaml:"max_sessions_per_stream"`
+	Headers              map[string]string      `yaml:"headers"`
+	Backends             []AnalyzeBackendConfig `yaml:"backends"`
+	Triggers             AnalyzeTriggerConfig   `yaml:"triggers"`
+}
+
+// AnalyzeBackendConfig overrides the top-level analysis pipeline for one named
+// backend. Zero values inherit the top-level setting; Headers nil inherits and
+// a non-nil map replaces the top-level headers. Setting Endpoint without
+// StreamEndpoint clears the inherited stream endpoint so the override applies
+// to both jobs and stream transports.
+type AnalyzeBackendConfig struct {
+	Name           string            `yaml:"name"`
+	Mode           string            `yaml:"mode"`
 	Endpoint       string            `yaml:"endpoint"`
 	StreamEndpoint string            `yaml:"stream_endpoint"`
 	StreamPattern  string            `yaml:"stream_pattern"`
-	ClusterDedup   bool              `yaml:"cluster_dedup"` // skip verified cluster relay publishers
 	Interval       time.Duration     `yaml:"interval"`
-	Timeout        time.Duration     `yaml:"timeout"`
-	QueueSize      int               `yaml:"queue_size"`
-	Workers        int               `yaml:"workers"`
-	MaxJobBytes    int64             `yaml:"max_job_bytes"`
-	MaxFrames      int               `yaml:"max_frames"`
-	Video          bool              `yaml:"video"`
-	Audio          bool              `yaml:"audio"`
 	Headers        map[string]string `yaml:"headers"`
+	Sampling       string            `yaml:"sampling"`
+	Format         string            `yaml:"format"`
+	AudioFormat    string            `yaml:"audio_format"`
+	VAD            *bool             `yaml:"vad"`
+	Video          *bool             `yaml:"video"`
+	Audio          *bool             `yaml:"audio"`
+}
+
+// AnalyzeTriggerConfig starts a bounded analysis session when an alarm or a
+// moderation hit occurs on a publishing stream. Events are "alarm" and
+// "moderation"; an empty Backend selects the default backend.
+type AnalyzeTriggerConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	Events        []string      `yaml:"events"`
+	Backend       string        `yaml:"backend"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	Sampling      string        `yaml:"sampling"`
+	Format        string        `yaml:"format"`
+	AudioFormat   string        `yaml:"audio_format"`
+	Interval      time.Duration `yaml:"interval"`
+	Duration      time.Duration `yaml:"duration"`
+	Cooldown      time.Duration `yaml:"cooldown"`
 }
 
 // ModerationConfig applies policy to analysis results. It never decodes media
