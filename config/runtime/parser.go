@@ -312,6 +312,16 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
+	case strings.HasPrefix(path, "alarm_enrich."):
+		// The module re-reads its config per alarm job; only module
+		// registration, the worker pool shape, and the broadcast switch (which
+		// depends on the restart-only gb28181.voice_broadcast.enabled) need a
+		// restart.
+		switch path {
+		case "alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled":
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."), strings.HasPrefix(path, "api.oauth."):
 		return ChangeHot
 	case strings.HasPrefix(path, "api."):

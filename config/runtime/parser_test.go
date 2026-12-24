@@ -203,6 +203,8 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"http_stream.hls.segment_duration", "http_stream.dash.playlist_size", "http_stream.llhls.container",
 		"http_stream.llhls.segment_duration",
 		"webrtc.gcc.max_bitrate",
+		"alarm_enrich.stream_pattern", "alarm_enrich.timeout", "alarm_enrich.max_recent_events",
+		"alarm_enrich.broadcast.text", "alarm_enrich.broadcast.cooldown",
 	} {
 		if got := classifyPath(path); got != ChangeHot {
 			t.Errorf("classifyPath(%q)=%q want hot_reload", path, got)
@@ -212,6 +214,8 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
 		"quota.enabled", "quota.window",
 		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path",
+		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
+		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",
 	} {
 		if got := classifyPath(path); got != ChangeRestart {
 			t.Errorf("classifyPath(%q)=%q want restart_required", path, got)

@@ -357,7 +357,9 @@
       "entrypoints": [
         "SIP REGISTER/INVITE on 5060",
         "POST /api/v1/gb28181/channels/{channel_id}/play",
-        "POST /api/v1/gb28181/lab/sessions"
+        "POST /api/v1/gb28181/lab/sessions",
+        "POST/DELETE /api/v1/gb28181/channels/{channel_id}/broadcast",
+        "REGISTER to the upper platform when gb28181.cascade.enabled"
       ],
       "requires": [
         "SIP and RTP network reachability"
@@ -371,6 +373,8 @@
       "outbound_audio": "Direct G.711A uses the source reader; other supported source codecs use an independent generation-bound shared G.711A reader and fail before signaling when conversion is unavailable",
       "outbound_video": "AVCC/HVCC video samples are converted to Annex-B before PS muxing for GB28181 receivers",
       "overwrite_recovery": "wait-only pumps queue source and target-audio readiness; the merge performs each atomic read and drains queued control before pending output. Reader identity and exact skipped counts are preserved, every retained overwrite value and affected pending holdback are discarded, and only that reader advances to live. Source overwrite creates fresh PS state while preserving SSRC and monotonic RTP sequence, keeps unaffected audio flowing, and resumes H.264 only at the latest same-generation sequence header plus IDR. Target-audio overwrite preserves clean source video, PS state, and its original holdback deadline. Active-generation target-audio EOF fails before pending RTP, and terminal paths cancel and join both pumps",
+      "voice_broadcast": "gb28181.voice_broadcast (default off, restart): MANSCDP Broadcast Notify, then the device audio INVITE (From = device/channel ID or source = registered device IP) is answered sendonly with G.711 PCMA or PCMU (codec preference) and 20 ms RTP; text goes through an OpenAI-compatible /v1/audio/speech endpoint (tts_url, response_format wav, WAV or PCM16 response up to 8 MiB); uploads accept WAV or PCM16 up to 16 MiB; audio is resampled to 8 kHz mono and truncated to max_audio_duration; a new broadcast replaces the channel's active one; UDP only",
+      "cascade": "gb28181.cascade (default off, restart): one upper platform; REGISTER with one MD5 digest answer (401/407, qop=auth or none), refresh at half the granted Expires, backoff 2-30s, keepalive MESSAGE every keepalive_interval and re-register after 3 failures; requests from the upper platform require From user = upper_sip_id and, for an IP-literal upper_sip_addr, that source IP; Catalog/DeviceInfo queries answered from channels matching channel_prefix; DeviceControl forwarded to the owning device; live Play INVITE answered sendonly PS/90000 with the offered y= SSRC (or a generated live-range one), relaying the published channel stream or inviting the downstream device and waiting up to 10s for H.264; Playback/Download get 488; BYE propagates both ways",
       "shutdown": "Lab-owned SIP transport readers release their non-reader references and close before the fake client UA is closed; peer listeners stop before their UA is closed",
       "docs": "docs/recipes/protocol-test-lab.md"
     },
@@ -497,7 +501,9 @@
     "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues with an optional BCP-47 language tag (canonicalized; blank maps to und), DELETE clears one language (?language=) or all tracks, and GET lists retained cues plus language/languages (?language= selects a track); subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds; exceeding max_languages for a new language returns 422. GET /{app}/{key}/master.m3u8 advertises one EXT-X-MEDIA TYPE=SUBTITLES rendition per language when http_stream.subtitles.enabled is true; playlists are /{app}/{key}/subtitles.m3u8 (und) and /{app}/{key}/subtitles/{lang}.m3u8 with segments at subtitles/{seq}.vtt (und) or subtitles/{lang}/{seq}.vtt; live TS HLS and LL-HLS playlists emit a CLASS=com.liveforge.subtitle EXT-X-DATERANGE per cue overlapping the playlist window with X-LIVEFORGE-LANGUAGE; http_stream.subtitles.burn_in serves a burned variant at /{app}/{key}/burned.m3u8 rendered on demand by an external ffmpeg from the default track; http_stream.subtitles.bridge optionally copies finalized transcript segments into per-language tracks; JSON responses use Cache-Control: no-store",
     "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg but live TS HLS and LL-HLS playlists emit a CLASS=com.liveforge.metadata EXT-X-DATERANGE per event overlapping the playlist window, events expire after five minutes, and http_stream.metadata.bridge optionally converts analysis result events into urn:liveforge:analysis metadata events; JSON responses use Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
-    "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched",
+    "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched; with alarm_enrich.broadcast it also reports broadcast_enabled, broadcasts, broadcast_skipped, and broadcast_failed",
+    "gb28181_voice_broadcast": "POST /api/v1/gb28181/channels/{channel_id}/broadcast plays {\"text\"} through the TTS endpoint or a WAV/PCM16 body on the device speaker and returns 200 with id, device_id, channel_id, codec, audio_bytes, duration_ms, and state streaming once the device accepted the audio dialog; 400 invalid input, 404 unknown channel, 409 replaced/stopped before the INVITE, 413 upload over 16 MiB, 502 TTS failure or unacceptable device offer, 503 disabled, 504 no device INVITE within invite_timeout; DELETE stops it (404 when idle); gb28181:control. GET /api/v1/gb28181/broadcasts lists pending and active broadcasts with state, frames_sent, and last_error (gb28181:read)",
+    "gb28181_cascade": "GET /api/v1/gb28181/cascade returns enabled, registered, expires_at, last_register_at, last_keepalive_at, bounded last_error, counters (registrations, register_failures, keepalives, keepalive_failures, invites, relay_failures), and relay sessions (upper_call_id, channel_id, device_id, stream_key, state); gb28181:read; disabled cascade returns enabled=false with an empty sessions list",
     "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters (including mutes, cuts, and slates), a persist object, and retained hits with action, applied, window_start_ms, window_end_ms, slate_stream, and review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits; GET /api/v1/moderation/export (moderation:review) exports every retained hit oldest first as JSON {count, hits} or ndjson; DELETE /api/v1/moderation/reviews/{hit_id} erases one hit as {hit_id, erased} and DELETE /api/v1/moderation/reviews?confirm=erase_all erases all hits as {erased} from memory and durable storage (moderation:review; errors are plain text; storage failure returns 503 without changing memory)",
     "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write; storage failure returns 503 without changing memory); GET /api/v1/transcripts/export exports every retained transcript as JSON {count, transcripts:[{stream_key, segments}]} or ndjson and DELETE /api/v1/transcripts?confirm=erase_all erases every transcript (transcripts:write); GET /api/v1/transcripts/status reports store counters and a persist object (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds; transcript.persist stores each stream as one durable document under file or s3 with retention",
     "aigc_status": "GET /api/v1/aigc/status returns enabled, stream_pattern, implicit_sei, sei_interval, publish_params, declared_streams, inbound_streams, injected_total, and per-stream states; server:read; Cache-Control: no-store",
@@ -1036,6 +1042,21 @@
       "persistent_lab": "POST/GET/DELETE /api/v1/gb28181/lab/sessions runs server-initiated publish and module-owned receive egress with H.264 plus G.711A PS/RTP/RTCP and separate audio/video counters",
       "docs": "docs/recipes/protocol-test-lab.md"
     },
+    "gb28181_voice_broadcast": {
+      "status": "available when gb28181.voice_broadcast.enabled",
+      "requires": "a device that answers a Broadcast Notify with an audio INVITE and accepts UDP G.711 RTP; an OpenAI-compatible speech endpoint for text",
+      "alarm_announcements": "alarm_enrich.broadcast (enabled restart_required; text and cooldown hot) renders {alarm_id}, {device_id}, {priority}, {method}, {type}, {alarm_time}, {stream_key} and speaks it on the enriched channel within alarm_enrich.timeout; per-stream cooldown 0s-1h (default 30s); the enriched event carries broadcast or broadcast_error and never waits on a failed announcement",
+      "secrets": "tts_token is write-only and redacted by the config API; inject it from the environment",
+      "limits": "in-memory per-process state; no platform-initiated broadcast INVITE variant and no TCP media; device interoperability verified only with in-process fake peers",
+      "docs": "docs/recipes/gb28181-voice-broadcast-cascade.md"
+    },
+    "gb28181_cascade": {
+      "status": "available when gb28181.cascade.enabled",
+      "requires": "UDP reachability from the upper platform to the SIP listen address (REGISTER Contact) and from the GB28181 RTP port range to the upper platform media port",
+      "secrets": "password is write-only and redacted by the config API; inject it from the environment",
+      "limits": "single upper platform, live Play only (no Playback/Download/RecordInfo proxying), DeviceControl forwarding only, H.264 video and G.711A audio, in-memory per-process state; interoperability verified only with in-process fake peers",
+      "docs": "docs/recipes/gb28181-voice-broadcast-cascade.md"
+    },
     "cluster": {
       "status": "available",
       "protocols": [
@@ -1218,6 +1239,7 @@
     "docs/recipes/ai-data-persistence.md",
     "docs/recipes/ai-metrics.md",
     "docs/recipes/console-ai-operations.md",
-    "docs/recipes/ai-backend-examples.md"
+    "docs/recipes/ai-backend-examples.md",
+    "docs/recipes/gb28181-voice-broadcast-cascade.md"
   ]
 }

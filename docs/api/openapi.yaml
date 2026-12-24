@@ -1541,6 +1541,10 @@ paths:
                   dropped: {type: integer}
                   unresolved: {type: integer}
                   failed: {type: integer}
+                  broadcast_enabled: {type: boolean, description: alarm_enrich.broadcast.enabled.}
+                  broadcasts: {type: integer, description: Alarm announcements accepted by a device speaker.}
+                  broadcast_skipped: {type: integer, description: Announcements skipped by cooldown, an empty rendered text, or a missing voice broadcast service.}
+                  broadcast_failed: {type: integer, description: Announcements that failed (TTS, device INVITE timeout or rejection).}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1882,6 +1886,75 @@ paths:
         '404': {$ref: '#/components/responses/GBNotFound'}
         '429': {$ref: '#/components/responses/GBRateLimited'}
         '500': {$ref: '#/components/responses/GBInternalError'}
+  /api/v1/gb28181/channels/{channelId}/broadcast:
+    parameters:
+      - {$ref: '#/components/parameters/ChannelId'}
+    post:
+      tags: [gb28181]
+      operationId: startGB28181VoiceBroadcast
+      summary: Play text or audio on the channel speaker (GB28181 voice broadcast)
+      description: >-
+        Sends a MANSCDP Broadcast Notify, waits for the device audio INVITE, answers with a sendonly G.711 offer
+        and streams 20 ms RTP frames. A JSON body `{"text": "..."}` is synthesized through `gb28181.voice_broadcast.tts_url`
+        (an OpenAI-compatible `/v1/audio/speech` endpoint); any other content type is treated as raw audio: WAV (PCM16,
+        mono or stereo) or raw PCM16 (`audio/l16;rate=16000`, `audio/pcm`, `application/octet-stream`). Audio is resampled
+        to 8 kHz mono. The call returns once the device accepted the dialog; playback continues in the background.
+        A new broadcast on the same channel replaces the active one. Requires `gb28181.voice_broadcast.enabled`.
+      x-liveforge-permission: gb28181:control
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/GBBroadcastTextRequest'}}
+          audio/wav: {schema: {type: string, format: binary}}
+          audio/l16: {schema: {type: string, format: binary}}
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '200': {description: Device accepted the broadcast dialog, content: {application/json: {schema: {$ref: '#/components/schemas/GBBroadcastResult'}}}}
+        '400': {$ref: '#/components/responses/GBBadRequest'}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '404': {$ref: '#/components/responses/GBNotFound'}
+        '409': {description: Broadcast was stopped or replaced before the device answered, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '413': {description: Audio upload exceeds 16 MiB, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+        '500': {$ref: '#/components/responses/GBInternalError'}
+        '502': {description: TTS synthesis failed or the device rejected the audio offer, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '503': {description: Voice broadcast is disabled, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '504': {description: The device did not send its audio INVITE within invite_timeout, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+    delete:
+      tags: [gb28181]
+      operationId: stopGB28181VoiceBroadcast
+      summary: Stop the pending or active voice broadcast on the channel
+      x-liveforge-permission: gb28181:control
+      responses:
+        '200': {description: Broadcast stopped, content: {application/json: {schema: {$ref: '#/components/schemas/GBStatus'}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '404': {description: No broadcast for the channel, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+        '503': {description: Voice broadcast is disabled, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+  /api/v1/gb28181/broadcasts:
+    get:
+      tags: [gb28181]
+      operationId: listGB28181VoiceBroadcasts
+      summary: List pending and active voice broadcasts
+      x-liveforge-permission: gb28181:read
+      responses:
+        '200': {description: Broadcasts, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GBBroadcast'}}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+  /api/v1/gb28181/cascade:
+    get:
+      tags: [gb28181]
+      operationId: getGB28181CascadeStatus
+      summary: Upper-platform cascade registration state, counters and relay sessions
+      x-liveforge-permission: gb28181:read
+      responses:
+        '200': {description: Cascade status, content: {application/json: {schema: {$ref: '#/components/schemas/GBCascadeStatus'}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
   /api/v1/gb28181/sessions:
     get:
       tags: [gb28181]
@@ -2452,6 +2525,69 @@ components:
     GBPTZRequest: {type: object, required: [command], properties: {command: {type: string, enum: [up, down, left, right, upleft, upright, downleft, downright, zoomin, zoomout, stop]}, h_speed: {type: integer, minimum: 0, maximum: 255}, v_speed: {type: integer, minimum: 0, maximum: 255}}}
     GBSessionStart: {type: object, required: [stream_key, session_id], properties: {stream_key: {type: string}, session_id: {type: string}}}
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
+    GBBroadcastTextRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, description: 'Text to synthesize; bounded by gb28181.voice_broadcast.max_text_length characters.'}
+    GBBroadcastResult:
+      type: object
+      properties:
+        id: {type: string, description: Call-ID of the device audio dialog.}
+        device_id: {type: string}
+        channel_id: {type: string}
+        text: {type: string}
+        codec: {type: string, enum: [pcma, pcmu]}
+        audio_bytes: {type: integer, description: G.711 payload bytes queued for playback.}
+        duration_ms: {type: integer}
+        state: {type: string}
+    GBBroadcast:
+      type: object
+      properties:
+        id: {type: string, description: Call-ID once the device answered; empty while inviting.}
+        device_id: {type: string}
+        channel_id: {type: string}
+        text: {type: string}
+        codec: {type: string, enum: [pcma, pcmu]}
+        audio_bytes: {type: integer}
+        duration_ms: {type: integer}
+        state: {type: string, enum: [inviting, streaming, completed, stopped, failed]}
+        frames_sent: {type: integer}
+        started_at: {type: string, format: date-time}
+        last_error: {type: string}
+    GBCascadeSession:
+      type: object
+      properties:
+        upper_call_id: {type: string}
+        channel_id: {type: string}
+        device_id: {type: string}
+        stream_key: {type: string}
+        state: {type: string, enum: [connecting, relaying, completed, stopped, failed]}
+        started_at: {type: string, format: date-time}
+        last_error: {type: string}
+    GBCascadeStatus:
+      type: object
+      required: [enabled, registered, sessions]
+      properties:
+        enabled: {type: boolean}
+        upper_sip_id: {type: string}
+        upper_sip_addr: {type: string}
+        upper_sip_domain: {type: string}
+        local_sip_id: {type: string}
+        channel_prefix: {type: string}
+        registered: {type: boolean}
+        expires_at: {type: string, format: date-time}
+        last_register_at: {type: string, format: date-time}
+        last_keepalive_at: {type: string, format: date-time}
+        last_error: {type: string}
+        active_sessions: {type: integer}
+        registrations: {type: integer}
+        register_failures: {type: integer}
+        keepalives: {type: integer}
+        keepalive_failures: {type: integer}
+        invites: {type: integer}
+        relay_failures: {type: integer}
+        sessions: {type: array, items: {$ref: '#/components/schemas/GBCascadeSession'}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
     TwilioError:
       type: object

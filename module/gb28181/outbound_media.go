@@ -30,10 +30,12 @@ const (
 )
 
 func supportsGBOutboundMedia(stream *core.Stream, mediaInfo *avframe.MediaInfo) bool {
-	if stream == nil || mediaInfo == nil || mediaInfo.VideoCodec != avframe.CodecH264 || mediaInfo.AudioCodec == 0 {
+	if stream == nil || mediaInfo == nil || mediaInfo.VideoCodec != avframe.CodecH264 {
 		return false
 	}
-	if mediaInfo.AudioCodec == avframe.CodecG711A {
+	// Video-only publishers are forwarded as video-only PS streams, which is
+	// how many cameras publish and what cascade relay must pass through.
+	if mediaInfo.AudioCodec == 0 || mediaInfo.AudioCodec == avframe.CodecG711A {
 		return true
 	}
 	manager := stream.TranscodeManager()
@@ -216,6 +218,10 @@ func (s *outboundMediaSession) admit() error {
 }
 
 func (s *outboundMediaSession) configureAudio() error {
+	if s.snapshot.MediaInfo.AudioCodec == 0 {
+		// Video-only source: no audio track is muxed into the PS stream.
+		return nil
+	}
 	if s.snapshot.MediaInfo.AudioCodec == avframe.CodecG711A {
 		return nil
 	}

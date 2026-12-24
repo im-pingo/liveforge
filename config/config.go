@@ -335,16 +335,51 @@ type SIPGatewayConfig struct {
 
 // GB28181Config holds GB28181 module settings.
 type GB28181Config struct {
-	Enabled         bool            `yaml:"enabled"`
-	StreamPrefix    string          `yaml:"stream_prefix"`
-	RTPPortRange    []int           `yaml:"rtp_port_range"`
-	MaxDevices      int             `yaml:"max_devices"`      // max retained device registrations (default 4096)
-	MaxLabSessions  int             `yaml:"max_lab_sessions"` // max active local protocol labs (default 16)
-	SSRC            SSRCConfig      `yaml:"ssrc"`
-	Keepalive       KeepaliveConfig `yaml:"keepalive"`
-	AutoInvite      bool            `yaml:"auto_invite"`
-	CatalogInterval time.Duration   `yaml:"catalog_interval"`
-	DumpFile        string          `yaml:"dump_file"`
+	Enabled         bool                        `yaml:"enabled"`
+	StreamPrefix    string                      `yaml:"stream_prefix"`
+	RTPPortRange    []int                       `yaml:"rtp_port_range"`
+	MaxDevices      int                         `yaml:"max_devices"`      // max retained device registrations (default 4096)
+	MaxLabSessions  int                         `yaml:"max_lab_sessions"` // max active local protocol labs (default 16)
+	SSRC            SSRCConfig                  `yaml:"ssrc"`
+	Keepalive       KeepaliveConfig             `yaml:"keepalive"`
+	AutoInvite      bool                        `yaml:"auto_invite"`
+	CatalogInterval time.Duration               `yaml:"catalog_interval"`
+	DumpFile        string                      `yaml:"dump_file"`
+	VoiceBroadcast  GB28181VoiceBroadcastConfig `yaml:"voice_broadcast"`
+	Cascade         GB28181CascadeConfig        `yaml:"cascade"`
+}
+
+// GB28181VoiceBroadcastConfig controls platform-to-camera voice broadcast (AI
+// shouting). LiveForge sends a GB28181 Broadcast Notify to the device and
+// streams G.711 RTP audio after the device answers with an audio INVITE. Text
+// is synthesized through an OpenAI-compatible /v1/audio/speech endpoint.
+type GB28181VoiceBroadcastConfig struct {
+	Enabled          bool          `yaml:"enabled"`
+	TTSURL           string        `yaml:"tts_url"`
+	TTSToken         string        `yaml:"tts_token"`
+	TTSModel         string        `yaml:"tts_model"`
+	TTSVoice         string        `yaml:"tts_voice"`
+	TTSTimeout       time.Duration `yaml:"tts_timeout"`
+	InviteTimeout    time.Duration `yaml:"invite_timeout"`
+	MaxTextLength    int           `yaml:"max_text_length"`
+	MaxAudioDuration time.Duration `yaml:"max_audio_duration"`
+	Codec            string        `yaml:"codec"`
+}
+
+// GB28181CascadeConfig controls lower-level platform cascading: LiveForge
+// registers to an upper GB28181 platform as a device, answers catalog queries,
+// and relays live media, PTZ control and BYE between the upper platform and
+// its own downstream devices.
+type GB28181CascadeConfig struct {
+	Enabled           bool          `yaml:"enabled"`
+	UpperSIPID        string        `yaml:"upper_sip_id"`
+	UpperSIPDomain    string        `yaml:"upper_sip_domain"`
+	UpperSIPAddr      string        `yaml:"upper_sip_addr"`
+	Password          string        `yaml:"password"`
+	LocalSIPID        string        `yaml:"local_sip_id"`
+	RegisterExpires   time.Duration `yaml:"register_expires"`
+	KeepaliveInterval time.Duration `yaml:"keepalive_interval"`
+	ChannelPrefix     string        `yaml:"channel_prefix"`
 }
 
 // SSRCConfig holds SSRC generation settings for GB28181.
@@ -775,15 +810,25 @@ type TranscriptConfig struct {
 // with a live device stream, snapshotted and optionally clipped through the
 // capture module, and emitted as EventAlarmEnriched for notify/webhooks.
 type AlarmEnrichConfig struct {
-	Enabled         bool          `yaml:"enabled"`
-	StreamPattern   string        `yaml:"stream_pattern"`
-	Snapshot        bool          `yaml:"snapshot"`
-	Clip            bool          `yaml:"clip"`
-	ClipDuration    time.Duration `yaml:"clip_duration"`
-	Timeout         time.Duration `yaml:"timeout"`
-	Workers         int           `yaml:"workers"`
-	QueueSize       int           `yaml:"queue_size"`
-	MaxRecentEvents int           `yaml:"max_recent_events"`
+	Enabled         bool                       `yaml:"enabled"`
+	StreamPattern   string                     `yaml:"stream_pattern"`
+	Snapshot        bool                       `yaml:"snapshot"`
+	Clip            bool                       `yaml:"clip"`
+	ClipDuration    time.Duration              `yaml:"clip_duration"`
+	Timeout         time.Duration              `yaml:"timeout"`
+	Workers         int                        `yaml:"workers"`
+	QueueSize       int                        `yaml:"queue_size"`
+	MaxRecentEvents int                        `yaml:"max_recent_events"`
+	Broadcast       AlarmEnrichBroadcastConfig `yaml:"broadcast"`
+}
+
+// AlarmEnrichBroadcastConfig plays an alarm announcement through the camera
+// speaker via the GB28181 voice broadcast service. Text placeholders such as
+// {type} or {device_id} are replaced with alarm fields.
+type AlarmEnrichBroadcastConfig struct {
+	Enabled  bool          `yaml:"enabled"`
+	Text     string        `yaml:"text"`
+	Cooldown time.Duration `yaml:"cooldown"`
 }
 
 // AIGCConfig controls stream-level AIGC (AI-generated content) labeling. A

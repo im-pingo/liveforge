@@ -200,6 +200,32 @@ gb28181:
     auto_invite: false
     catalog_interval: 3600s
     dump_file: ""
+    # Platform-to-device voice broadcast (Broadcast Notify + device audio
+    # INVITE, G.711 RTP). Text uses an OpenAI-compatible /v1/audio/speech
+    # endpoint; inject tts_token from the environment, e.g.
+    # tts_token: "${LIVEFORGE_TTS_TOKEN}".
+    voice_broadcast:
+        enabled: false
+        tts_url: ""
+        tts_model: ""
+        tts_voice: ""
+        tts_timeout: 15s
+        invite_timeout: 10s
+        max_text_length: 500
+        max_audio_duration: 60s
+        codec: pcma
+    # Register to an upper GB28181 platform as a lower-level platform.
+    # Inject password from the environment, e.g.
+    # password: "${LIVEFORGE_GB_CASCADE_PASSWORD}".
+    cascade:
+        enabled: false
+        upper_sip_id: ""
+        upper_sip_domain: ""
+        upper_sip_addr: ""
+        local_sip_id: ""
+        register_expires: 3600s
+        keepalive_interval: 60s
+        channel_prefix: ""
 audio_codec:
     enabled: true
 stream:
@@ -476,6 +502,12 @@ alarm_enrich:
     workers: 2
     queue_size: 8
     max_recent_events: 5
+    # Speak each enriched alarm on the camera speaker; requires
+    # gb28181.voice_broadcast.enabled.
+    broadcast:
+        enabled: false
+        text: "Alarm {type} on camera {device_id}."
+        cooldown: 30s
 voiceai:
     # Duplex voice bridge for inbound and outbound SIP calls. Call audio is
     # decoded from the negotiated codec to PCM16 and streamed to an external

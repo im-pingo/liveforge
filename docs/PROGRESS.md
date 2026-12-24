@@ -135,6 +135,15 @@ Release artifacts remain conditional: source builds are available from the repos
 
 - GB28181 alarm `MESSAGE` notifications are validated against the device registry, retained in a fixed 512-entry history, and emitted as `EventAlarm`, mapped by notify to `on_alarm`. `GET /api/v1/gb28181/alarms` filters by `device_id`, `method`, and `type` under `gb28181:read`.
 - `alarm_enrich` correlates an alarm with a live channel of the reporting device, captures a JPEG snapshot (and optionally a clip) through the capture service, attaches recent analysis events, and emits `EventAlarmEnriched`/`on_alarm_enriched`. Capture errors are reported in the event; a bounded worker queue drops under load. Status is exposed under `server:read`.
+- `alarm_enrich.broadcast` renders a templated announcement (`{alarm_id}`, `{device_id}`, `{priority}`, `{method}`, `{type}`, `{alarm_time}`, `{stream_key}`) and plays it on the enriched channel through GB28181 voice broadcast with a per-stream cooldown; the event carries `broadcast` or `broadcast_error`.
+
+### GB28181 Voice Broadcast And Cascade (Optional)
+
+- `gb28181.voice_broadcast` sends a MANSCDP Broadcast Notify, accepts the device audio INVITE, answers `sendonly` G.711 (PCMA/PCMU), and streams 20 ms RTP. Text goes through an external OpenAI-compatible `/v1/audio/speech` endpoint (`response_format: wav`); uploads accept WAV or PCM16, resampled to 8 kHz mono. API: `POST`/`DELETE /api/v1/gb28181/channels/{channel_id}/broadcast` (`gb28181:control`), `GET /api/v1/gb28181/broadcasts` (`gb28181:read`).
+- `gb28181.cascade` registers LiveForge on one upper platform with MD5 digest (401/407), keepalive and re-registration after three failures; answers Catalog/DeviceInfo from channels matching `channel_prefix`; forwards DeviceControl; relays live Play to the upper platform (reusing the published stream or inviting the downstream device, waiting for H.264, reusing the offered `y=` SSRC); rejects Playback/Download with 488; propagates BYE both ways. Upper-platform requests must carry `upper_sip_id` and come from its IP when configured as a literal. `GET /api/v1/gb28181/cascade` reports state and counters.
+- SIP dispatch lets a handler claim a request (`Claim()` on the transaction) so later handlers on the shared listener do not see it; unclaimed requests keep the fan-out behavior.
+- Video-only H.264 sources are now accepted for GB28181 outbound PS (cascade relay and receive), muxed without an audio track.
+- Interoperability is verified with in-process fake SIP peers only; real IPC and upper-platform testing is pending.
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. `mute`, `cut`, and `slate` apply viewer-side pre-air actions as described in Output Delay And Pre-Air Moderation. Status and hit history are exposed under `server:read`.
 - `moderation.policies` override the default `rules` for streams matching an ordered per-room glob; the first match wins and unmatched streams fall back to the top-level rules.
@@ -263,6 +272,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 | AI latency histograms and optional OTel GenAI metrics | `internal/genai/genai_test.go`, `module/analyze/metrics_test.go`, `module/voiceai/metrics_test.go`, `module/capture/metrics_test.go`, `module/metrics/metrics_test.go` (`TestMetricsOtelGenAIRequiresOptIn`), and `docs/recipes/ai-metrics.md` |
 | Console AI operations workspace | `module/api/console_ai_test.go` (`TestConsoleAIWorkspaceContract`, `TestConsoleAIWorkspaceBrowserBehavior`, `TestConsoleAIWorkspaceViewerIsReadOnly`), `module/api/module_test.go` (`TestConsoleSessionAuth`), and `docs/recipes/console-ai-operations.md` |
 | Reference AI backend examples and local Compose stack | `examples/ai-backends/tests/test_analyze_backend.py`, `examples/ai-backends/tests/test_voice_backend.py` (`python3 -m unittest discover -s examples/ai-backends/tests`), `config/examples_test.go` (`TestAIExampleConfigLoads`, `TestAIExampleComposeStack`), and `docs/recipes/ai-backend-examples.md` |
+| GB28181 voice broadcast, alarm announcements, and upper-platform cascade | `module/gb28181/broadcast_test.go` (`TestBroadcastStreamsG711ToDevice`, `TestBroadcastTimesOutWithoutInvite`, `TestBroadcastSpoofedInviteIsNotClaimed`), `module/gb28181/broadcast_audio_test.go`, `module/gb28181/tts_test.go`, `module/gb28181/cascade_test.go` (`TestCascadeRegisterAnswersDigestChallenge`, `TestCascadeInviteRelaysDownstreamDevice`, `TestCascadeDownstreamCloseSendsByeUpward`, `TestCascadeIsFromUpper`), `module/gb28181/cascade_digest_test.go`, `module/alarmenrich/broadcast_test.go`, `module/sip/dispatch_test.go`, `config/gb28181_test.go`, and `docs/recipes/gb28181-voice-broadcast-cascade.md` |
 
 ## Operations Documentation
 
@@ -279,6 +289,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - AI latency metrics and OTel GenAI semantics: `docs/recipes/ai-metrics.md`
 - Console AI operations workspace: `docs/recipes/console-ai-operations.md`
 - Reference AI backend examples and local Compose stack: `docs/recipes/ai-backend-examples.md`
+- GB28181 voice broadcast and upper-platform cascade: `docs/recipes/gb28181-voice-broadcast-cascade.md`
 
 Every operations recipe uses loopback-safe examples, authenticated requests, expected success/failure codes, diagnostics/metrics, rollback, and recovery. Each warns that `configs/liveforge.yaml` disables TLS/auth and uses `admin/admin`, so it must never be publicly exposed unchanged.
 

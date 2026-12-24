@@ -352,6 +352,9 @@ func defaults() *Config {
 			Workers:         2,
 			QueueSize:       8,
 			MaxRecentEvents: 5,
+			Broadcast: AlarmEnrichBroadcastConfig{
+				Cooldown: 30 * time.Second,
+			},
 		},
 		VoiceAI: VoiceAIConfig{
 			Protocol:        "liveforge",
@@ -411,7 +414,20 @@ func defaults() *Config {
 			SegmentDuration: 6 * time.Second,
 			CleanupInterval: 30 * time.Second,
 		},
-		GB28181: GB28181Config{MaxLabSessions: 16},
+		GB28181: GB28181Config{
+			MaxLabSessions: 16,
+			VoiceBroadcast: GB28181VoiceBroadcastConfig{
+				TTSTimeout:       15 * time.Second,
+				InviteTimeout:    10 * time.Second,
+				MaxTextLength:    500,
+				MaxAudioDuration: 60 * time.Second,
+				Codec:            "pcma",
+			},
+			Cascade: GB28181CascadeConfig{
+				RegisterExpires:   3600 * time.Second,
+				KeepaliveInterval: 60 * time.Second,
+			},
+		},
 		Cluster: ClusterConfig{
 			SRT: ClusterSRTConfig{
 				Latency:  120 * time.Millisecond,

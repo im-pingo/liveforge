@@ -1,6 +1,9 @@
 package gb28181
 
-import "encoding/xml"
+import (
+	"bytes"
+	"encoding/xml"
+)
 
 // XMLMessage is the root element for GB28181 XML messages.
 type XMLMessage struct {
@@ -144,4 +147,136 @@ func ParseAlarmNotify(data []byte) (*AlarmNotify, error) {
 		return nil, err
 	}
 	return &notify, nil
+}
+
+// BroadcastNotify is the Broadcast MESSAGE body that asks a device to start
+// receiving platform voice audio. The device answers with an audio INVITE.
+type BroadcastNotify struct {
+	XMLName  xml.Name `xml:"Notify"`
+	CmdType  string   `xml:"CmdType"`
+	SN       int      `xml:"SN"`
+	SourceID string   `xml:"SourceID"`
+	TargetID string   `xml:"TargetID"`
+}
+
+// KeepaliveNotify is the Keepalive MESSAGE body sent by a device or a lower
+// cascaded platform.
+type KeepaliveNotify struct {
+	XMLName  xml.Name `xml:"Notify"`
+	CmdType  string   `xml:"CmdType"`
+	SN       int      `xml:"SN"`
+	DeviceID string   `xml:"DeviceID"`
+	Status   string   `xml:"Status"`
+}
+
+// DeviceControlMessage represents a DeviceControl command such as PTZ.
+type DeviceControlMessage struct {
+	XMLName  xml.Name `xml:"Control"`
+	CmdType  string   `xml:"CmdType"`
+	SN       int      `xml:"SN"`
+	DeviceID string   `xml:"DeviceID"`
+	PTZCmd   string   `xml:"PTZCmd"`
+}
+
+// BuildBroadcastNotify creates a Broadcast Notify XML body.
+func BuildBroadcastNotify(sn int, sourceID, targetID string) []byte {
+	msg := BroadcastNotify{
+		CmdType:  "Broadcast",
+		SN:       sn,
+		SourceID: sourceID,
+		TargetID: targetID,
+	}
+	data, _ := xml.MarshalIndent(msg, "", "  ")
+	return append([]byte(xml.Header), data...)
+}
+
+// BuildKeepaliveNotify creates a Keepalive Notify XML body.
+func BuildKeepaliveNotify(sn int, deviceID string) []byte {
+	msg := KeepaliveNotify{
+		CmdType:  "Keepalive",
+		SN:       sn,
+		DeviceID: deviceID,
+		Status:   "OK",
+	}
+	data, _ := xml.MarshalIndent(msg, "", "  ")
+	return append([]byte(xml.Header), data...)
+}
+
+// BuildCatalogResponse creates a Catalog Response XML body listing channels.
+func BuildCatalogResponse(sn int, deviceID string, channels []*Channel) []byte {
+	items := make([]CatalogItem, 0, len(channels))
+	for _, ch := range channels {
+		if ch == nil {
+			continue
+		}
+		status := ch.Status
+		if status == "" {
+			status = "ON"
+		}
+		items = append(items, CatalogItem{
+			DeviceID:     ch.ChannelID,
+			Name:         ch.Name,
+			Manufacturer: ch.Manufacturer,
+			Status:       status,
+			PTZType:      ch.PTZType,
+			Longitude:    ch.Longitude,
+			Latitude:     ch.Latitude,
+		})
+	}
+	resp := CatalogResponse{
+		CmdType:    "Catalog",
+		SN:         sn,
+		DeviceID:   deviceID,
+		SumNum:     len(items),
+		DeviceList: CatalogDeviceList{Num: len(items), Items: items},
+	}
+	data, _ := xml.MarshalIndent(resp, "", "  ")
+	return append([]byte(xml.Header), data...)
+}
+
+// ParseCatalogQuery parses a Catalog Query message.
+func ParseCatalogQuery(data []byte) (*CatalogQuery, error) {
+	var query CatalogQuery
+	if err := xml.Unmarshal(data, &query); err != nil {
+		return nil, err
+	}
+	return &query, nil
+}
+
+// BuildDeviceInfoResponse creates a DeviceInfo Response XML body.
+func BuildDeviceInfoResponse(sn int, deviceID, deviceName string) []byte {
+	resp := DeviceInfoResponse{
+		CmdType:      "DeviceInfo",
+		SN:           sn,
+		DeviceID:     deviceID,
+		DeviceName:   deviceName,
+		Manufacturer: "LiveForge",
+		Model:        "LiveForge GB28181",
+		Firmware:     "liveforge",
+	}
+	data, _ := xml.MarshalIndent(resp, "", "  ")
+	return append([]byte(xml.Header), data...)
+}
+
+// ParseDeviceControl parses a DeviceControl message.
+func ParseDeviceControl(data []byte) (*DeviceControlMessage, error) {
+	var msg DeviceControlMessage
+	if err := xml.Unmarshal(data, &msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// XMLRootElement returns the local name of the first XML element in data.
+func XMLRootElement(data []byte) string {
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	for {
+		token, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		if start, ok := token.(xml.StartElement); ok {
+			return start.Name.Local
+		}
+	}
 }

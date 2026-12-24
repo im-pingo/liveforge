@@ -96,8 +96,14 @@ func Validate(cfg *Config) error {
 	if err := ValidatePersistStorage("transcript.persist", cfg.Transcript.Persist, cfg.Storage.S3); err != nil {
 		return err
 	}
+	if err := ValidateGB28181Config(cfg.GB28181); err != nil {
+		return err
+	}
 	if err := ValidateAlarmEnrichConfig(cfg.AlarmEnrich); err != nil {
 		return err
+	}
+	if cfg.AlarmEnrich.Enabled && cfg.AlarmEnrich.Broadcast.Enabled && !cfg.GB28181.VoiceBroadcast.Enabled {
+		return fmt.Errorf("alarm_enrich.broadcast requires gb28181.voice_broadcast to be enabled")
 	}
 	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
 		return err
@@ -372,6 +378,59 @@ func ValidateAIGCConfig(cfg AIGCConfig) error {
 	return nil
 }
 
+// ValidateGB28181Config checks the optional GB28181 voice broadcast and
+// cascade settings. Disabled features accept any staged values.
+func ValidateGB28181Config(cfg GB28181Config) error {
+	if cfg.VoiceBroadcast.Enabled {
+		if !cfg.Enabled {
+			return fmt.Errorf("gb28181.voice_broadcast requires gb28181.enabled")
+		}
+		vb := cfg.VoiceBroadcast
+		if raw := strings.TrimSpace(vb.TTSURL); raw != "" {
+			parsed, err := url.Parse(raw)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				return fmt.Errorf("gb28181.voice_broadcast.tts_url must be an absolute http or https URL")
+			}
+		}
+		switch strings.ToLower(strings.TrimSpace(vb.Codec)) {
+		case "", "pcma", "pcmu":
+		default:
+			return fmt.Errorf("gb28181.voice_broadcast.codec must be pcma or pcmu")
+		}
+		if vb.TTSTimeout < time.Second || vb.TTSTimeout > time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.tts_timeout must be between 1s and 1m")
+		}
+		if vb.InviteTimeout < time.Second || vb.InviteTimeout > time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.invite_timeout must be between 1s and 1m")
+		}
+		if vb.MaxTextLength < 1 || vb.MaxTextLength > 2000 {
+			return fmt.Errorf("gb28181.voice_broadcast.max_text_length must be between 1 and 2000")
+		}
+		if vb.MaxAudioDuration < time.Second || vb.MaxAudioDuration > 5*time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.max_audio_duration must be between 1s and 5m")
+		}
+	}
+	if cfg.Cascade.Enabled {
+		if !cfg.Enabled {
+			return fmt.Errorf("gb28181.cascade requires gb28181.enabled")
+		}
+		c := cfg.Cascade
+		if strings.TrimSpace(c.UpperSIPID) == "" {
+			return fmt.Errorf("gb28181.cascade.upper_sip_id must not be blank")
+		}
+		if _, _, err := net.SplitHostPort(strings.TrimSpace(c.UpperSIPAddr)); err != nil {
+			return fmt.Errorf("gb28181.cascade.upper_sip_addr must be host:port")
+		}
+		if c.RegisterExpires < 60*time.Second || c.RegisterExpires > 24*time.Hour {
+			return fmt.Errorf("gb28181.cascade.register_expires must be between 60s and 24h")
+		}
+		if c.KeepaliveInterval < 5*time.Second || c.KeepaliveInterval > 10*time.Minute {
+			return fmt.Errorf("gb28181.cascade.keepalive_interval must be between 5s and 10m")
+		}
+	}
+	return nil
+}
+
 // ValidateAlarmEnrichConfig checks the optional GB28181 alarm enrichment.
 // Disabled enrichment accepts any staged values; enabling it requires a
 // usable capture action and bounded queues.
@@ -399,6 +458,14 @@ func ValidateAlarmEnrichConfig(cfg AlarmEnrichConfig) error {
 	}
 	if cfg.MaxRecentEvents < 0 || cfg.MaxRecentEvents > 32 {
 		return fmt.Errorf("alarm_enrich.max_recent_events must be between 0 and 32")
+	}
+	if cfg.Broadcast.Enabled {
+		if strings.TrimSpace(cfg.Broadcast.Text) == "" {
+			return fmt.Errorf("alarm_enrich.broadcast.text must not be blank")
+		}
+		if cfg.Broadcast.Cooldown < 0 || cfg.Broadcast.Cooldown > time.Hour {
+			return fmt.Errorf("alarm_enrich.broadcast.cooldown must be between 0s and 1h")
+		}
 	}
 	return nil
 }

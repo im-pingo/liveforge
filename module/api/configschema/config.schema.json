@@ -981,6 +981,126 @@
           "minimum": 0,
           "description": "Maximum retained device registrations. At capacity the least recently seen device is evicted; long-offline devices are removed automatically. Non-positive values use the default of 4096.",
           "x-liveforge-reload": "restart_required"
+        },
+        "voice_broadcast": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Platform-to-device voice broadcast (GB/T 28181 Broadcast Notify + device audio INVITE). Text is synthesized through an OpenAI-compatible /v1/audio/speech endpoint; uploaded WAV or PCM16 audio is played directly. Audio is resampled to 8 kHz mono and sent as G.711 RTP.",
+          "x-liveforge-reload": "restart_required",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_url": {
+              "type": "string",
+              "description": "Absolute http or https URL of an OpenAI-compatible speech endpoint, for example http://127.0.0.1:8000/v1/audio/speech. Empty disables text broadcasts; uploaded audio still works.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_token": {
+              "type": "string",
+              "description": "Optional bearer token sent to the TTS endpoint. Inject it from the environment instead of committing it.",
+              "writeOnly": true,
+              "x-liveforge-secret": true,
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_model": {
+              "type": "string",
+              "description": "Model name forwarded to the TTS endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_voice": {
+              "type": "string",
+              "description": "Voice name forwarded to the TTS endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_timeout": {
+              "$ref": "#/$defs/duration",
+              "description": "Bound for one synthesis request, 1s-1m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "invite_timeout": {
+              "$ref": "#/$defs/duration",
+              "description": "How long to wait for the device audio INVITE after the Broadcast Notify, 1s-1m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "max_text_length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000,
+              "description": "Maximum characters per text broadcast.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "max_audio_duration": {
+              "$ref": "#/$defs/duration",
+              "description": "Longer audio is truncated, 1s-5m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "codec": {
+              "type": "string",
+              "enum": [
+                "pcma",
+                "pcmu"
+              ],
+              "default": "pcma",
+              "description": "Preferred G.711 codec when the device offers both.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
+        },
+        "cascade": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Lower-level cascade: register LiveForge as a device on an upper GB28181 platform, answer its Catalog and DeviceInfo queries, forward DeviceControl to downstream devices, and relay downstream live video when the upper platform sends INVITE.",
+          "x-liveforge-reload": "restart_required",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_id": {
+              "type": "string",
+              "description": "SIP ID of the upper platform; requests are accepted only from this ID (and from upper_sip_addr when it is an IP literal).",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_domain": {
+              "type": "string",
+              "description": "SIP domain of the upper platform; defaults to sip.domain.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_addr": {
+              "type": "string",
+              "description": "host:port of the upper platform SIP endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "password": {
+              "type": "string",
+              "description": "Digest password for REGISTER challenges from the upper platform. Inject it from the environment.",
+              "writeOnly": true,
+              "x-liveforge-secret": true,
+              "x-liveforge-reload": "restart_required"
+            },
+            "local_sip_id": {
+              "type": "string",
+              "description": "Device ID LiveForge registers with; defaults to sip.server_id.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "register_expires": {
+              "$ref": "#/$defs/duration",
+              "description": "Requested registration lifetime, 60s-24h; LiveForge refreshes at half the granted lifetime.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "keepalive_interval": {
+              "$ref": "#/$defs/duration",
+              "description": "Keepalive MESSAGE interval, 5s-10m. Three consecutive failures trigger re-registration.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "channel_prefix": {
+              "type": "string",
+              "description": "Only channels whose ID starts with this prefix are advertised and controllable; empty advertises every registered channel.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
         }
       }
     },
@@ -3005,6 +3125,27 @@
           "maximum": 32,
           "description": "Recent analysis events attached to each enriched alarm.",
           "x-liveforge-reload": "hot_reload"
+        },
+        "broadcast": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Announce each enriched alarm on the device speaker through gb28181.voice_broadcast (requires it to be enabled).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "text": {
+              "type": "string",
+              "description": "Announcement template. Placeholders: {alarm_id}, {device_id}, {priority}, {method}, {type}, {alarm_time}, {stream_key}.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "cooldown": {
+              "$ref": "#/$defs/duration",
+              "description": "Minimum interval between announcements for the same stream, 0s-1h; 0 announces every alarm.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },

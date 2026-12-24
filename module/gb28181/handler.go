@@ -20,14 +20,16 @@ import (
 
 // handler processes SIP requests for the GB28181 module.
 type handler struct {
-	registry *DeviceRegistry
-	sessions *SessionManager
-	hub      *core.StreamHub
-	bus      *core.EventBus
-	ports    *portalloc.PortAllocator
-	prefix   string
-	auth     *sipmod.DigestAuth
-	alarm    *alarmHandler
+	registry  *DeviceRegistry
+	sessions  *SessionManager
+	hub       *core.StreamHub
+	bus       *core.EventBus
+	ports     *portalloc.PortAllocator
+	prefix    string
+	auth      *sipmod.DigestAuth
+	alarm     *alarmHandler
+	broadcast *broadcastManager
+	cascade   *cascadeClient
 }
 
 const labStreamKeyHeader = "X-LiveForge-Lab-Stream-Key"
@@ -106,6 +108,16 @@ func sipContactAddress(value string) (string, bool) {
 }
 
 func (h *handler) handleInvite(req *sip.Request, tx sip.ServerTransaction) {
+	// Devices answer a Broadcast Notify with an audio INVITE; claim those
+	// before the video-only checks below. INVITEs from the cascaded upper
+	// platform are relay requests, not device publishes, and must be claimed
+	// before the inbound publish path sees them.
+	if h.broadcast != nil && h.broadcast.handleInvite(req, tx) {
+		return
+	}
+	if h.cascade != nil && h.cascade.handleInvite(req, tx) {
+		return
+	}
 	// SIP and GB28181 share one transport. Only claim video PS offers; audio
 	// INVITEs must remain available for the SIP gateway handler registered after
 	// this module.
@@ -335,6 +347,14 @@ func isLoopbackSIPSource(source string) bool {
 
 func (h *handler) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 	callID := getCallID(req)
+	if h.broadcast != nil && h.broadcast.handleBye(callID) {
+		tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+		return
+	}
+	if h.cascade != nil && h.cascade.handleUpperBye(callID) {
+		tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+		return
+	}
 	session := h.sessions.Get(callID)
 	if session != nil {
 		snapshot := session.Snapshot()
@@ -403,6 +423,11 @@ func (h *handler) closeSession(session *MediaSession, peerEnded bool) bool {
 			slog.Error("publisher terminal lifecycle admission failed", "module", "gb28181", "session", snapshot.ID, "error", err)
 		}
 	}
+	if h.cascade != nil && snapshot.ID != "" {
+		// A downstream session that ended on its own must release the upper
+		// platform dialog that was relaying it.
+		h.cascade.handleDownstreamClosed(snapshot.ID)
+	}
 	return true
 }
 
@@ -449,6 +474,9 @@ func (h *handler) handleMessage(req *sip.Request, tx sip.ServerTransaction) {
 	if len(body) == 0 {
 		resp := sip.NewResponseFromRequest(req, 200, "OK", nil)
 		tx.Respond(resp)
+		return
+	}
+	if h.cascade != nil && h.cascade.handleMessage(req, tx, body) {
 		return
 	}
 
