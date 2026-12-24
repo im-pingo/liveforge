@@ -113,7 +113,7 @@ Results are emitted as `core.EventAnalysisResult` through the event bus. `notify
 
 `capture` turns a live stream into evidence without exposing the media path:
 
-- **Snapshots** wait for the next video keyframe and decode one JPEG in an external `ffmpeg` process (H.264/H.265). **Clips** remux encoded frames into fragmented MP4 in-process, ending on the next GOP boundary after the requested duration; AAC/MP3/Opus audio is copied, other audio is omitted and marked.
+- **Snapshots** decode the newest video keyframe already in the GOP cache (falling back to the next keyframe) into one JPEG in an external `ffmpeg` process (H.264/H.265). **Clips** remux encoded frames into fragmented MP4 in-process, starting with GOP-cache pre-roll so they open on a keyframe immediately and ending on the next GOP boundary after the requested duration; AAC/MP3/Opus audio is copied, other audio is omitted and marked. **Rewind clips** accept `from`/`to` (RFC 3339 wall clock or media DTS) and remux the overlapping DVR segments, aligned to the last keyframe at or before `from`.
 - Artifacts are bounded by count, size, age, and per-capture timeouts, and are served through `GET /api/v1/captures/{capture_id}/content` with `streams:read`. `capture.storage: s3` uploads completed artifacts to the configured S3-compatible bucket and streams them back through ranged reads.
 - **Alarm enrichment** (`alarm_enrich`) correlates a GB28181 alarm with a live channel of the reporting device, captures a JPEG snapshot and optionally a clip through the capture service, attaches recent analysis events, and emits `on_alarm_enriched`. Capture failures are recorded as `snapshot_error`/`clip_error` and the enriched event is still emitted.
 

@@ -1045,8 +1045,8 @@ paths:
     post:
       tags: [capture]
       operationId: createCaptureSnapshot
-      summary: Capture a JPEG snapshot from the next video keyframe
-      description: Waits at most capture.snapshot_timeout for a video keyframe and decodes it with the configured external ffmpeg. H.264 and H.265 only. Requires capture.enabled.
+      summary: Capture a JPEG snapshot from the newest cached video keyframe
+      description: Decodes the newest video keyframe held in the GOP cache immediately and falls back to waiting up to capture.snapshot_timeout for the next keyframe when the cache has none. Uses the configured external ffmpeg. H.264 and H.265 only. Requires capture.enabled.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1066,7 +1066,7 @@ paths:
       tags: [capture]
       operationId: createCaptureClip
       summary: Start a bounded fragmented-MP4 clip
-      description: Remuxes encoded video and audio into fragmented MP4 without decoding. Starts at the next video keyframe and returns 202 with a running artifact. Requires capture.enabled.
+      description: Remuxes encoded video and audio into fragmented MP4 without decoding. A live clip (duration_seconds) starts on the newest cached video keyframe (GOP-cache pre-roll) and returns 202 with a running artifact. Supplying from (optionally with to or duration_seconds) creates a rewind clip remuxed from retained DVR segments, aligned to the last video keyframe at or before from; the stream may be idle. Requires capture.enabled; rewind clips also require the dvr module.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1081,7 +1081,21 @@ paths:
                 duration_seconds:
                   type: number
                   minimum: 1
-                  description: Clip duration; defaults to capture.default_clip_duration and must not exceed capture.max_clip_duration.
+                  description: Live clip duration, or rewind range duration when from is set without to; defaults to capture.default_clip_duration and must not exceed capture.max_clip_duration. Cannot be combined with to.
+                from:
+                  description: Rewind range start as an RFC 3339 wall-clock timestamp or a non-negative integer media DTS in milliseconds. Output starts at the last video keyframe at or before this point.
+                  oneOf:
+                    - type: integer
+                      minimum: 0
+                    - type: string
+                      format: date-time
+                to:
+                  description: Rewind range end (exclusive), in the same time domain as from. Must be after from; the range must not exceed capture.max_clip_duration.
+                  oneOf:
+                    - type: integer
+                      minimum: 0
+                    - type: string
+                      format: date-time
       responses:
         '202': {description: Clip job accepted., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -1089,7 +1103,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-        '422': {description: No capturable media or clip failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '422': {description: No capturable media, rewind range not retained in DVR, or clip failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/captures:

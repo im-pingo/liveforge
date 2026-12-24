@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -95,18 +93,43 @@ func (m *Module) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errDisabled.Error()})
 		return
 	}
-	stream, ok := m.lookupStream(w, r, cfg)
-	if !ok {
+	key := streamKeyFromRequest(r)
+	if key == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing stream key"})
 		return
 	}
-
-	duration, err := clipDuration(r, w, cfg)
+	if !matchPattern(cfg.StreamPattern, key) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "stream is not enabled for capture"})
+		return
+	}
+	plan, err := parseClipPlan(r, w, cfg)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 
-	key := streamKeyFromRequest(r)
+	var (
+		stream  *core.Stream
+		request *clipRequest
+	)
+	if plan.rewind != nil {
+		// Rewind clips read retained DVR segments, so the stream itself may be
+		// idle or already gone. Resolve the range now to report coverage errors
+		// synchronously; the worker resolves again when it starts.
+		if _, err := m.resolveRewindClip(key, *plan.rewind); err != nil {
+			writeJSON(w, captureHTTPStatus(err), map[string]string{"error": err.Error()})
+			return
+		}
+		request = &clipRequest{streamKey: key, rewind: plan.rewind}
+	} else {
+		found, ok := m.lookupStream(w, r, cfg)
+		if !ok {
+			return
+		}
+		stream = found
+		request = &clipRequest{stream: stream, duration: plan.duration}
+	}
+
 	if quotaErr := m.allowCapture(key); quotaErr != nil {
 		writeJSON(w, captureHTTPStatus(quotaErr), map[string]string{"error": quotaErr.Error()})
 		return
@@ -116,8 +139,13 @@ func (m *Module) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	m.store.setAIGC(artifact.ID, stream.AIGCState())
-	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
+	if stream == nil {
+		stream, _ = m.server.StreamHub().Find(key)
+	}
+	if stream != nil {
+		m.store.setAIGC(artifact.ID, stream.AIGCState())
+	}
+	request.artifact = artifact
 	select {
 	case m.clips <- request:
 		writeJSON(w, http.StatusAccepted, artifact)
@@ -231,45 +259,15 @@ func streamKeyFromRequest(r *http.Request) string {
 	return strings.TrimSpace(key)
 }
 
-type clipBody struct {
-	DurationSeconds float64 `json:"duration_seconds"`
-}
-
-func clipDuration(r *http.Request, w http.ResponseWriter, cfg *config.CaptureConfig) (time.Duration, error) {
-	var body clipBody
-	if r.Body != nil {
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxClipBodyBytes))
-		if err := decoder.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-			return 0, errors.New("invalid clip request body")
-		}
-	}
-	duration := cfg.DefaultClipDuration
-	if body.DurationSeconds != 0 {
-		if math.IsNaN(body.DurationSeconds) || math.IsInf(body.DurationSeconds, 0) || body.DurationSeconds <= 0 {
-			return 0, errors.New("duration_seconds must be a positive number")
-		}
-		if body.DurationSeconds > cfg.MaxClipDuration.Seconds() {
-			return 0, fmt.Errorf("duration_seconds must not exceed %.0f", cfg.MaxClipDuration.Seconds())
-		}
-		duration = time.Duration(body.DurationSeconds * float64(time.Second))
-	}
-	if duration < time.Second {
-		return 0, errors.New("duration_seconds must be at least 1")
-	}
-	if duration > cfg.MaxClipDuration {
-		return 0, fmt.Errorf("duration_seconds must not exceed %.0f", cfg.MaxClipDuration.Seconds())
-	}
-	return duration, nil
-}
-
 func captureHTTPStatus(err error) int {
 	switch {
 	case errors.Is(err, errDisabled):
 		return http.StatusServiceUnavailable
-	case errors.Is(err, errStreamNotPublishing):
+	case errors.Is(err, errStreamNotPublishing), errors.Is(err, errDVRUnavailable):
 		return http.StatusConflict
 	case errors.Is(err, errNoVideo), errors.Is(err, errNoMedia),
-		errors.Is(err, errUnsupportedVideo), errors.Is(err, errArtifactTooLarge):
+		errors.Is(err, errUnsupportedVideo), errors.Is(err, errArtifactTooLarge),
+		errors.Is(err, errClipRangeUnavailable):
 		return http.StatusUnprocessableEntity
 	case errors.Is(err, errSnapshotTimeout):
 		return http.StatusGatewayTimeout
