@@ -1,6 +1,7 @@
 package moderation
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/docstore"
 )
 
 const (
@@ -36,6 +38,15 @@ type Module struct {
 	cfg    atomic.Pointer[config.ModerationConfig]
 	hits   *hitStore
 
+	docs        docstore.Store
+	persistCfg  config.PersistConfig
+	persistMu   sync.Mutex
+	restored    int
+	expired     atomic.Uint64
+	lastPersist atomic.Value
+	sweepCancel context.CancelFunc
+	sweepDone   chan struct{}
+
 	mu        sync.Mutex
 	cooldowns map[string]time.Time
 	closing   bool
@@ -52,27 +63,29 @@ type Module struct {
 
 // Status is the bounded operator view of the moderation policy.
 type Status struct {
-	Enabled       bool   `json:"enabled"`
-	StreamPattern string `json:"stream_pattern"`
-	Rules         int    `json:"rules"`
-	Policies      int    `json:"policies"`
-	Hits          uint64 `json:"hits"`
-	Kicks         uint64 `json:"kicks"`
-	Mutes         uint64 `json:"mutes"`
-	Cuts          uint64 `json:"cuts"`
-	Slates        uint64 `json:"slates"`
-	Suppressed    uint64 `json:"suppressed"`
-	Redacted      uint64 `json:"redacted"`
-	Retained      int    `json:"retained"`
-	Open          int    `json:"open"`
-	Reviewed      int    `json:"reviewed"`
-	LastError     string `json:"last_error,omitempty"`
+	Enabled       bool          `json:"enabled"`
+	StreamPattern string        `json:"stream_pattern"`
+	Rules         int           `json:"rules"`
+	Policies      int           `json:"policies"`
+	Hits          uint64        `json:"hits"`
+	Kicks         uint64        `json:"kicks"`
+	Mutes         uint64        `json:"mutes"`
+	Cuts          uint64        `json:"cuts"`
+	Slates        uint64        `json:"slates"`
+	Suppressed    uint64        `json:"suppressed"`
+	Redacted      uint64        `json:"redacted"`
+	Retained      int           `json:"retained"`
+	Open          int           `json:"open"`
+	Reviewed      int           `json:"reviewed"`
+	LastError     string        `json:"last_error,omitempty"`
+	Persist       PersistStatus `json:"persist"`
 }
 
 // NewModule creates a new moderation module.
 func NewModule() *Module {
 	m := &Module{cooldowns: make(map[string]time.Time)}
 	m.lastError.Store("")
+	m.lastPersist.Store("")
 	return m
 }
 
@@ -85,12 +98,21 @@ func (m *Module) Init(s *core.Server) error {
 	cfg := s.Config().Moderation
 	m.cfg.Store(&cfg)
 	m.hits = newHitStore(cfg.HistorySize)
+	if cfg.Enabled && cfg.Persist.Enabled {
+		if err := m.openPersist(s, cfg.Persist); err != nil {
+			return err
+		}
+	}
 	s.RegisterAPIHandler("GET "+apiPrefix+"/events", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleEvents)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/reviews", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleReviews)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/reviews", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleEraseAllHits)))
 	s.RegisterAPIHandler("POST "+apiPrefix+"/reviews/{hit_id}", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleReviewUpdate)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/reviews/{hit_id}", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleHitDelete)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/export", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleExport)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/status", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
 	slog.Info("enabled", "module", "moderation", "pattern", cfg.StreamPattern,
-		"rules", len(cfg.Rules), "cooldown", cfg.Cooldown)
+		"rules", len(cfg.Rules), "cooldown", cfg.Cooldown,
+		"persist", m.persistCfg.Enabled, "backend", m.persistStatus().Backend, "restored", m.restored)
 	return nil
 }
 
@@ -124,11 +146,21 @@ func (m *Module) OnReload(s *core.Server) error {
 	return nil
 }
 
-// Close stops accepting new hits. In-flight async hooks finish on their own.
+// Close stops accepting new hits and releases durable storage. In-flight
+// async hooks finish on their own.
 func (m *Module) Close() error {
 	m.mu.Lock()
 	m.closing = true
 	m.mu.Unlock()
+	if m.sweepCancel != nil {
+		m.sweepCancel()
+		<-m.sweepDone
+		m.sweepCancel = nil
+		m.sweepDone = nil
+	}
+	if m.docs != nil {
+		return m.docs.Close()
+	}
 	return nil
 }
 
@@ -233,7 +265,7 @@ func (m *Module) handleHit(policy config.ModerationPolicy, ctx *core.EventContex
 		}
 	}
 
-	hit := m.hits.add(Hit{
+	hit, _ := m.recordHit(Hit{
 		Time:          now,
 		StreamKey:     ctx.StreamKey,
 		PublisherID:   ctx.PublisherID,
@@ -347,6 +379,7 @@ func (m *Module) status() Status {
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}
+	st.Persist = m.persistStatus()
 	return st
 }
 
@@ -433,7 +466,7 @@ func (m *Module) handleReviewUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	hit, err := m.ReviewModerationHit(hitID, request.Status, request.Note, reviewer)
 	if err != nil {
-		http.Error(w, err.Error(), moderationHTTPStatus(err))
+		writeModerationError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

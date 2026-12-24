@@ -43,9 +43,10 @@ type PrivacyCustomRegexp struct {
 }
 
 // PrivacyConsentConfig controls the fallback decision for streams without an
-// explicit consent record.
+// explicit consent record and optional durable storage for consent decisions.
 type PrivacyConsentConfig struct {
-	Default string `yaml:"default"`
+	Default string        `yaml:"default"`
+	Persist PersistConfig `yaml:"persist"`
 }
 
 var privacyPatternName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
@@ -103,6 +104,9 @@ func ValidatePrivacyConfig(cfg PrivacyConfig) error {
 	case "", "allow", "deny":
 	default:
 		return fmt.Errorf("privacy.consent.default must be allow or deny")
+	}
+	if err := ValidatePersistConfig("privacy.consent.persist", cfg.Consent.Persist); err != nil {
+		return err
 	}
 	return nil
 }

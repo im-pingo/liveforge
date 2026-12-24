@@ -432,6 +432,14 @@ moderation:
     #         label: spam
     #         min_score: 0.7
     #         action: event
+    # Optional durable hit storage. One JSON document per hit, restored on
+    # start; storage is file (or local) or s3 (shared storage.s3). retention
+    # 0 keeps hits until deleted. Restart setting.
+    persist:
+        enabled: false
+        storage: file
+        path: data/moderation
+        retention: 0s
 transcript:
     # Rolling per-stream transcript built from analysis events of type
     # "transcript" and from POST /api/v1/transcripts/{stream_key}. Text only;
@@ -446,6 +454,14 @@ transcript:
     max_segments_per_request: 32
     retention: 1h
     max_streams: 512
+    # Optional durable transcript storage. One JSON document per stream,
+    # restored on start; storage is file (or local) or s3. retention 0 keeps
+    # transcripts until deleted. Restart setting.
+    persist:
+        enabled: false
+        storage: file
+        path: data/transcript
+        retention: 0s
 alarm_enrich:
     # Correlates GB28181 alarms with a live device stream, captures a JPEG
     # snapshot (and optionally a clip) through the capture module, attaches
@@ -570,6 +586,15 @@ privacy:
         #   pattern: '\b\d{3}-\d{2}-\d{4}\b'
     consent:
         default: allow
+        # Optional durable consent registry. One JSON document per explicit
+        # record, written before memory changes and restored on start; storage
+        # is file (or local) or s3. retention 0 keeps records until deleted.
+        # Restart setting.
+        persist:
+            enabled: false
+            storage: file
+            path: data/privacy
+            retention: 0s
 # AIGC labeling for AI-generated streams. Declarations come from publish
 # parameters or PUT /api/v1/aigc/streams/{stream_key}; declared labels are
 # injected as keyframe H.264/H.265 user_data_unregistered SEI, carried in HLS

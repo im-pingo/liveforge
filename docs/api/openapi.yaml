@@ -661,6 +661,7 @@ paths:
                   open: {type: integer}
                   reviewed: {type: integer}
                   last_error: {type: string}
+                  persist: {$ref: '#/components/schemas/PersistStatus'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -669,7 +670,7 @@ paths:
       tags: [moderation]
       operationId: listModerationEvents
       summary: List retained moderation hits
-      description: Returns recent rule matches, newest first, from a bounded in-memory buffer.
+      description: Returns recent rule matches, newest first, from a bounded buffer. When moderation.persist is enabled, hits are also stored durably and restored on restart.
       x-liveforge-permission: server:read
       parameters:
         - {name: stream_key, in: query, schema: {type: string}, description: Filter by stream key.}
@@ -698,6 +699,21 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [moderation]
+      operationId: eraseAllModerationHits
+      summary: Erase every retained moderation hit
+      description: Requires moderation:review and confirm=erase_all. Deletes every hit from memory and durable storage. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased hit count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {description: Missing confirm=erase_all., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; hits are unchanged., content: {text/plain: {schema: {type: string}}}}
   /api/v1/moderation/reviews/{hitId}:
     post:
       tags: [moderation]
@@ -724,6 +740,47 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: Hit not retained.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; the hit is unchanged.}
+    delete:
+      tags: [moderation]
+      operationId: eraseModerationHit
+      summary: Erase one retained moderation hit
+      description: Requires moderation:review. Deletes the hit from memory and durable storage. Returns erased=false when the hit is not retained. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: hitId, in: path, required: true, schema: {type: string}, description: Retained hit ID.}
+      responses:
+        '200': {description: Erase result., content: {application/json: {schema: {type: object, properties: {hit_id: {type: string}, erased: {type: boolean}}}}}}
+        '400': {description: Empty hit ID., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; the hit is unchanged., content: {text/plain: {schema: {type: string}}}}
+  /api/v1/moderation/export:
+    get:
+      tags: [moderation]
+      operationId: exportModerationHits
+      summary: Export every retained moderation hit
+      description: Requires moderation:review. Returns all retained hits oldest first for compliance export or backup. format=ndjson streams one hit per line. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: All retained moderation hits.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  hits: {type: array, items: {$ref: '#/components/schemas/ModerationHit'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {description: format must be json or ndjson., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/voiceai/status:
     get:
@@ -813,6 +870,46 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/privacy/consent:
+    get:
+      tags: [privacy]
+      operationId: exportConsentRecords
+      summary: Export explicit consent records
+      description: Requires privacy.enabled and privacy:manage. Returns every retained explicit consent record in stream-key order. format=ndjson streams one record per line.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: Consent records.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  records: {type: array, items: {$ref: '#/components/schemas/ConsentRecord'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [privacy]
+      operationId: eraseAllConsent
+      summary: Erase every explicit consent record
+      description: Requires privacy.enabled, privacy:manage, and confirm=erase_all. Deletes every explicit consent record from memory and durable storage so the configured consent default applies again. Recorded in the audit log.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased record count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/privacy/consent/{streamKey}:
     get:
       tags: [privacy]
@@ -847,20 +944,30 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       tags: [privacy]
       operationId: withdrawConsent
-      summary: Withdraw consent for one stream
-      description: Records a denial for every purpose and keeps the record. Recorded in the audit log.
+      summary: Withdraw or erase consent for one stream
+      description: Records a denial for every purpose and keeps the record. With erase=true, permanently deletes the explicit record from memory and durable storage so the configured default applies again. Recorded in the audit log.
       x-liveforge-permission: privacy:manage
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - {name: erase, in: query, schema: {type: boolean, default: false}, description: When true, permanently delete the explicit record instead of recording a withdrawal.}
       responses:
-        '200': {description: Withdrawal record., content: {application/json: {schema: {$ref: '#/components/schemas/ConsentRecord'}}}}
+        '200':
+          description: Withdrawal record, or the erase result when erase=true.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/ConsentRecord'}
+                  - {type: object, properties: {stream_key: {type: string}, erased: {type: boolean}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/aigc/status:
     get:
       tags: [aigc]
@@ -1288,6 +1395,48 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts:
+    delete:
+      tags: [transcript]
+      operationId: eraseAllTranscripts
+      summary: Erase every retained transcript
+      description: Requires transcript.enabled and confirm=erase_all. Deletes every stream's transcript from memory and durable storage. A storage failure leaves memory unchanged and returns 503.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased stream count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/export:
+    get:
+      tags: [transcript]
+      operationId: exportTranscripts
+      summary: Export every retained transcript
+      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup. format=ndjson streams one stream transcript per line.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: All retained transcripts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  transcripts: {type: array, items: {$ref: '#/components/schemas/TranscriptExport'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/transcripts/{streamKey}:
     post:
       tags: [transcript]
@@ -1315,7 +1464,7 @@ paths:
       tags: [transcript]
       operationId: clearTranscript
       summary: Clear the retained transcript for one stream
-      description: Requires transcript.enabled.
+      description: Requires transcript.enabled. When persistence is enabled, the stored transcript is deleted first and a storage failure returns 503 without clearing memory.
       x-liveforge-permission: transcripts:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -2378,6 +2527,17 @@ components:
         custom_patterns: {type: integer}
         consent_default: {type: string, enum: [allow, deny]}
         consent_records: {type: integer}
+        persist: {$ref: '#/components/schemas/PersistStatus'}
+    PersistStatus:
+      type: object
+      description: Durable storage state for modules that persist AI data. Persistence settings are restart settings.
+      properties:
+        enabled: {type: boolean}
+        backend: {type: string, description: Active document store backend (file or s3); omitted when disabled.}
+        retention: {type: string, description: Configured retention window; omitted when records are kept indefinitely.}
+        restored: {type: integer, description: Records restored from durable storage during Init.}
+        expired: {type: integer, description: Records pruned because they exceeded retention.}
+        last_error: {type: string, description: Sticky bounded diagnostic of the most recent durable storage failure.}
     ConsentRecord:
       type: object
       properties:
@@ -2582,6 +2742,12 @@ components:
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
         total: {type: integer}
         truncated: {type: boolean}
+    TranscriptExport:
+      type: object
+      description: One stream's retained transcript in export form.
+      properties:
+        stream_key: {type: string}
+        segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
     TranscriptStatus:
       type: object
       properties:
@@ -2594,6 +2760,7 @@ components:
         dropped: {type: integer, format: int64}
         redacted: {type: integer, format: int64}
         consent_drops: {type: integer, format: int64}
+        persist: {$ref: '#/components/schemas/PersistStatus'}
     AnalyzeSessionStart:
       type: object
       required: [stream_key]

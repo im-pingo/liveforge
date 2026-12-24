@@ -18,6 +18,11 @@ moderation:
   history_size: 256
   slate_stream: "live/backup"
   slate_duration: 30s
+  persist:
+    enabled: true
+    storage: file
+    path: data/moderation
+    retention: 720h
   rules:
     - type: moderation
       label: nsfw
@@ -54,6 +59,7 @@ moderation:
 | `slate_duration` | `30s` | hot | Maximum time a slate stays on air (0–10m). |
 | `rules` | empty | hot | Default ordered rules for streams that match no policy; the first match wins. |
 | `policies` | empty | hot | Ordered per-room policies; the first matching `stream_pattern` wins. |
+| `persist` | disabled | restart | Optional durable hit storage (file or s3) with retention; see [Persistence](#persistence). |
 
 Rule fields:
 
@@ -90,10 +96,13 @@ A `slate` verifies the stream and publisher generation, requires `slate_stream` 
 
 ## Endpoints
 
-- `GET /api/v1/moderation/status` (`server:read`, `Cache-Control: no-store`): `enabled`, `stream_pattern`, `rules`, `policies`, `hits`, `kicks`, `mutes`, `cuts`, `slates`, `suppressed`, `retained`, `open`, `reviewed`, `last_error`.
+- `GET /api/v1/moderation/status` (`server:read`, `Cache-Control: no-store`): `enabled`, `stream_pattern`, `rules`, `policies`, `hits`, `kicks`, `mutes`, `cuts`, `slates`, `suppressed`, `retained`, `open`, `reviewed`, `last_error`, and `persist`.
 - `GET /api/v1/moderation/events` (`server:read`): retained hits newest first; optional `stream_key`, `status`, and `limit` (default 100).
 - `GET /api/v1/moderation/reviews` (`server:read`): the review queue, defaulting to `status=open`; accepts `status=open|acknowledged|resolved|all`, `stream_key`, and `limit`.
 - `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited): body `{"status":"acknowledged"|"resolved"|"open","note":"..."}`. Reopening clears the reviewer, note, and review timestamp; resolving without a new note keeps the previous note.
+- `DELETE /api/v1/moderation/reviews/{hit_id}` (`moderation:review`): erase one hit from memory and durable storage; returns `{hit_id, erased}`.
+- `DELETE /api/v1/moderation/reviews?confirm=erase_all` (`moderation:review`): erase every retained hit; returns `{erased}`.
+- `GET /api/v1/moderation/export` (`moderation:review`): export every retained hit oldest first as JSON (`{count, hits}`) or `ndjson` with `format=ndjson`.
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" \
@@ -116,8 +125,54 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 The updated hit records `status`, `reviewer` (the authenticated token name),
 `note` (up to 512 bytes), and `reviewed_at`. Review mutations are written to
-the audit log. Hits remain in the bounded in-memory ring; the review state is
-not persisted across restarts.
+the audit log. Hits remain in the bounded history (`history_size`) and are
+restored on restart when `moderation.persist` is enabled; otherwise the review
+state does not survive a restart.
+
+## Persistence
+
+Setting `moderation.persist.enabled` stores one JSON document per hit, keyed by
+the hit ID, and restores it on `Init`:
+
+- `storage` is `file` (the default; `local` is an alias) or `s3`. File storage
+  writes one document per hit under `path`; S3 uses the shared `storage.s3`
+  backend under the `moderation/hits` namespace and is validated against the
+  S3 configuration.
+- New hits are written best-effort after they enter the bounded history: a
+  storage failure sets a sticky `persist.last_error` while the hit stays in
+  memory and continues to drive its action. Review updates persist first and
+  return HTTP 503 without changing memory if the write fails.
+- Restored hits are ordered oldest first and trimmed to `history_size`; the
+  trimmed overflow documents are deleted. The ID sequence continues after the
+  highest restored numeric ID.
+- `persist.retention` (zero keeps hits until deleted) expires hits by age on
+  restore and through a background sweeper; expired hits leave memory and their
+  documents are deleted. This is independent of the in-memory `history_size`.
+- Evicting the oldest hit, erasing one hit, and erase-all delete the durable
+  documents; a storage failure returns HTTP 503 and leaves memory unchanged.
+  Erase-all also deletes any stored document not present in memory.
+- A corrupt stored document is skipped with `persist.last_error`; a document
+  store load failure fails `Init`.
+- `GET /api/v1/moderation/status` reports `persist.enabled`, `persist.backend`,
+  `persist.retention`, `persist.restored`, `persist.expired`, and
+  `persist.last_error`.
+
+Export and erase for compliance:
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8090/api/v1/moderation/export?format=ndjson" > moderation.ndjson
+
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8090/api/v1/moderation/reviews/7"
+
+curl -s -X DELETE -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8090/api/v1/moderation/reviews?confirm=erase_all"
+```
+
+Export lists hits oldest first so a compliance archive preserves the timeline.
+Erasing a hit bypasses the review queue, so export first when the record must
+be retained for audit.
 
 ## Event Payload
 

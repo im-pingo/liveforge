@@ -726,6 +726,7 @@ type ModerationConfig struct {
 	Policies      []ModerationPolicy `yaml:"policies"`
 	SlateStream   string             `yaml:"slate_stream"`
 	SlateDuration time.Duration      `yaml:"slate_duration"`
+	Persist       PersistConfig      `yaml:"persist"`
 }
 
 // ModerationPolicy overrides the default moderation rules for streams that
@@ -767,6 +768,7 @@ type TranscriptConfig struct {
 	MaxSegmentsPerRequest int           `yaml:"max_segments_per_request"`
 	Retention             time.Duration `yaml:"retention"`
 	MaxStreams            int           `yaml:"max_streams"`
+	Persist               PersistConfig `yaml:"persist"`
 }
 
 // AlarmEnrichConfig controls GB28181 alarm enrichment: alarms are correlated

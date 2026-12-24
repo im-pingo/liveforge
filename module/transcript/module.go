@@ -1,16 +1,19 @@
 package transcript
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/docstore"
 )
 
 const (
@@ -39,24 +42,37 @@ type Module struct {
 	dropped      atomic.Uint64
 	redacted     atomic.Uint64
 	consentDrops atomic.Uint64
+
+	// docs is the optional durable transcript store, set once in Init.
+	docs        docstore.Store
+	persistCfg  config.PersistConfig
+	persistMu   sync.Mutex
+	restored    int
+	expired     atomic.Uint64
+	lastPersist atomic.Value
+	sweepCancel context.CancelFunc
+	sweepDone   chan struct{}
 }
 
 // Status is the bounded operator view of the transcript store.
 type Status struct {
-	Enabled       bool   `json:"enabled"`
-	StreamPattern string `json:"stream_pattern"`
-	FromAnalysis  bool   `json:"from_analysis"`
-	Streams       int    `json:"streams"`
-	Segments      int    `json:"segments"`
-	Accepted      uint64 `json:"accepted"`
-	Dropped       uint64 `json:"dropped"`
-	Redacted      uint64 `json:"redacted"`
-	ConsentDrops  uint64 `json:"consent_drops"`
+	Enabled       bool          `json:"enabled"`
+	StreamPattern string        `json:"stream_pattern"`
+	FromAnalysis  bool          `json:"from_analysis"`
+	Streams       int           `json:"streams"`
+	Segments      int           `json:"segments"`
+	Accepted      uint64        `json:"accepted"`
+	Dropped       uint64        `json:"dropped"`
+	Redacted      uint64        `json:"redacted"`
+	ConsentDrops  uint64        `json:"consent_drops"`
+	Persist       PersistStatus `json:"persist"`
 }
 
 // NewModule creates a new transcript module.
 func NewModule() *Module {
-	return &Module{store: newStore()}
+	m := &Module{store: newStore()}
+	m.lastPersist.Store("")
+	return m
 }
 
 // Name returns the module name.
@@ -68,17 +84,27 @@ func (m *Module) Init(s *core.Server) error {
 	cfg := s.Config().Transcript
 	m.cfg.Store(&cfg)
 	m.store = newStore()
+	if cfg.Enabled && cfg.Persist.Enabled {
+		if err := m.openPersist(s, cfg.Persist); err != nil {
+			return err
+		}
+	}
 	s.RegisterAPIHandler("POST "+apiPrefix+"/{stream_key...}",
 		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleIngest)))
 	s.RegisterAPIHandler("DELETE "+apiPrefix+"/{stream_key...}",
 		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleClear)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix,
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleEraseAll)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/status",
 		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/export",
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleExport)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/{stream_key...}",
 		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleQuery)))
 	slog.Info("enabled", "module", "transcript", "pattern", cfg.StreamPattern,
 		"from_analysis", cfg.FromAnalysis, "max_segments", cfg.MaxSegments,
-		"max_streams", cfg.MaxStreams, "retention", cfg.Retention)
+		"max_streams", cfg.MaxStreams, "retention", cfg.Retention,
+		"persist", m.persistCfg.Enabled, "backend", m.persistStatus().Backend, "restored", m.restored)
 	return nil
 }
 
@@ -112,8 +138,19 @@ func (m *Module) OnReload(s *core.Server) error {
 	return nil
 }
 
-// Close releases the module state.
-func (m *Module) Close() error { return nil }
+// Close stops the retention sweeper and releases the durable transcript store.
+func (m *Module) Close() error {
+	if m.sweepCancel != nil {
+		m.sweepCancel()
+		<-m.sweepDone
+		m.sweepCancel = nil
+		m.sweepDone = nil
+	}
+	if m.docs != nil {
+		return m.docs.Close()
+	}
+	return nil
+}
 
 // Transcript implements core.TranscriptReader for the management plane.
 func (m *Module) Transcript(streamKey string, sinceMS, untilMS int64, query string, limit int) (core.TranscriptResult, error) {
@@ -184,7 +221,8 @@ func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSe
 	if len(accepted) == 0 {
 		return 0, nil
 	}
-	m.store.add(streamKey, accepted, *cfg)
+	evicted := m.store.add(streamKey, accepted, *cfg)
+	m.persistAdded(streamKey, evicted)
 	m.accepted.Add(uint64(len(accepted)))
 	m.emitTranscriptEvent(streamKey, accepted)
 	return len(accepted), nil
@@ -241,7 +279,8 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 	if len(segments) == 0 {
 		return nil
 	}
-	m.store.add(ctx.StreamKey, segments, *cfg)
+	evicted := m.store.add(ctx.StreamKey, segments, *cfg)
+	m.persistAdded(ctx.StreamKey, evicted)
 	m.accepted.Add(uint64(len(segments)))
 	m.emitTranscriptEvent(ctx.StreamKey, segments)
 	return nil
@@ -291,6 +330,7 @@ func (m *Module) status() Status {
 	st.Dropped = m.dropped.Load()
 	st.Redacted = m.redacted.Load()
 	st.ConsentDrops = m.consentDrops.Load()
+	st.Persist = m.persistStatus()
 	return st
 }
 

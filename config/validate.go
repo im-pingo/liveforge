@@ -87,7 +87,13 @@ func Validate(cfg *Config) error {
 	if err := ValidateModerationConfig(cfg.Moderation); err != nil {
 		return err
 	}
+	if err := ValidatePersistStorage("moderation.persist", cfg.Moderation.Persist, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if err := ValidateTranscriptConfig(cfg.Transcript); err != nil {
+		return err
+	}
+	if err := ValidatePersistStorage("transcript.persist", cfg.Transcript.Persist, cfg.Storage.S3); err != nil {
 		return err
 	}
 	if err := ValidateAlarmEnrichConfig(cfg.AlarmEnrich); err != nil {
@@ -103,6 +109,9 @@ func Validate(cfg *Config) error {
 		return err
 	}
 	if err := ValidatePrivacyConfig(cfg.Privacy); err != nil {
+		return err
+	}
+	if err := ValidatePersistStorage("privacy.consent.persist", cfg.Privacy.Consent.Persist, cfg.Storage.S3); err != nil {
 		return err
 	}
 	if err := ValidateAIGCConfig(cfg.AIGC); err != nil {
@@ -281,6 +290,9 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 			return err
 		}
 	}
+	if err := ValidatePersistConfig("moderation.persist", cfg.Persist); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -337,6 +349,9 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	}
 	if cfg.MaxStreams < 1 || cfg.MaxStreams > 65536 {
 		return fmt.Errorf("transcript.max_streams must be between 1 and 65536")
+	}
+	if err := ValidatePersistConfig("transcript.persist", cfg.Persist); err != nil {
+		return err
 	}
 	return nil
 }

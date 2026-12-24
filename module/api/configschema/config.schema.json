@@ -192,6 +192,9 @@
                 "deny"
               ],
               "description": "Decision for streams without an explicit record. Defaults to allow."
+            },
+            "persist": {
+              "$ref": "#/$defs/persist"
             }
           }
         }
@@ -2567,6 +2570,9 @@
               "rules"
             ]
           }
+        },
+        "persist": {
+          "$ref": "#/$defs/persist"
         }
       }
     },
@@ -2937,6 +2943,9 @@
           "minimum": 1,
           "maximum": 65536,
           "x-liveforge-reload": "hot_reload"
+        },
+        "persist": {
+          "$ref": "#/$defs/persist"
         }
       }
     },
@@ -3092,6 +3101,40 @@
           "type": "boolean",
           "description": "Accept stream-level declarations from publish parameters such as aigc=1.",
           "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "persist": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional durable storage for module records such as privacy consent decisions, transcript segments, and moderation hits. With storage file (or local, the default) each record is written as one JSON file under path; s3 writes through the shared storage.s3 backend under a module-specific namespace. Persistence settings require restart to change.",
+      "x-liveforge-reload": "restart_required",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Write module records to durable storage and restore them on startup.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "",
+            "file",
+            "local",
+            "s3"
+          ],
+          "description": "Storage backend: file (or local, the default) writes one JSON file per record under path; s3 uses the shared storage.s3 backend.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "path": {
+          "type": "string",
+          "description": "Directory for the file backend. Supports environment variables and ~/ user paths. Required when persistence is enabled with file storage.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum age of persisted records; zero keeps records until they are deleted explicitly (1s to 10 years).",
+          "x-liveforge-reload": "restart_required"
         }
       }
     }

@@ -2,7 +2,7 @@
 
 > Source-aligned project status. Update this file only after implementation and a passing verification path exist.
 >
-> Last updated: 2026-12-23
+> Last updated: 2026-12-24
 
 ## Current Status
 
@@ -135,13 +135,15 @@ Release artifacts remain conditional: source builds are available from the repos
 - The optional `moderation` module evaluates ordered rules against bounded analysis events (event type, label membership, minimum confidence). Matching hits are retained, emitted as `EventModeration`/`on_moderation`, and deduplicated per stream and rule by a cooldown.
 - A rule with `action: kick` disconnects only the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected. `mute`, `cut`, and `slate` apply viewer-side pre-air actions as described in Output Delay And Pre-Air Moderation. Status and hit history are exposed under `server:read`.
 - `moderation.policies` override the default `rules` for streams matching an ordered per-room glob; the first match wins and unmatched streams fall back to the top-level rules.
-- Hits start `open` and move through a review queue: `GET /api/v1/moderation/reviews` lists by state, and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited) acknowledges, resolves, or reopens a hit with a bounded note and the authenticated reviewer. Review state is in memory.
+- Hits start `open` and move through a review queue: `GET /api/v1/moderation/reviews` lists by state, and `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited) acknowledges, resolves, or reopens a hit with a bounded note and the authenticated reviewer. Review state is in memory unless `moderation.persist` is enabled.
+- `moderation.persist` (file or S3, retention, restart settings) stores one JSON document per hit keyed by hit ID, restores hits oldest first trimmed to `history_size`, persists new hits best-effort, persists review updates first (HTTP 503 leaves memory unchanged), and prunes expired hits on restore and through a background sweeper. `GET /api/v1/moderation/export` (`moderation:review`) exports all hits oldest first as JSON or `ndjson`; `DELETE /api/v1/moderation/reviews/{hit_id}` and `DELETE /api/v1/moderation/reviews?confirm=erase_all` erase hits from memory and storage. Status reports a `persist` object. See [AI data persistence](recipes/ai-data-persistence.md).
 
 ### Rolling Transcript (Optional)
 
 - The optional `transcript` module keeps a bounded in-memory rolling transcript per stream. It stores `type: "transcript"` events from the analysis backend (honoring `final: false`, `data.segment_id` upserts, `data.language`, and `data.speaker`) and segments appended through `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`).
 - `GET /api/v1/transcripts/{stream_key}` requires `streams:read`, filters by `since_ms`, `until_ms`, `q`, and `limit` (latest matches in chronological order), and renders WebVTT with `format=vtt`, rebased to the earliest returned segment. `DELETE` clears one stream; `GET /api/v1/transcripts/status` requires `server:read`. JSON responses use `Cache-Control: no-store`.
-- Bounds: `max_segments`, `max_bytes`, `max_text_bytes`, `max_segments_per_request`, `retention`, and `max_streams` (least-recently-used eviction). Transcripts survive publisher replacement and are not persisted across restarts. The `liveforge_get_transcript` MCP tool exposes the same query.
+- Bounds: `max_segments`, `max_bytes`, `max_text_bytes`, `max_segments_per_request`, `retention`, and `max_streams` (least-recently-used eviction). Transcripts survive publisher replacement and are not persisted across restarts unless `transcript.persist` is enabled. The `liveforge_get_transcript` MCP tool exposes the same query.
+- `transcript.persist` (file or S3, retention, restart settings) stores one JSON document per stream keyed by stream key, restores transcripts trimmed and pruned by the same bounds, persists new segments best-effort, and deletes storage first for explicit clears and erase-all (HTTP 503 leaves memory unchanged). `GET /api/v1/transcripts/export` (`transcripts:write`) exports every transcript as JSON or `ndjson`; `DELETE /api/v1/transcripts?confirm=erase_all` erases all transcripts. Status reports a `persist` object. See [AI data persistence](recipes/ai-data-persistence.md).
 
 ### AIGC Labeling (Optional)
 
@@ -180,9 +182,10 @@ Release artifacts remain conditional: source builds are available from the repos
 
 - The optional `privacy` module adds PII redaction and per-stream AI consent. `privacy.enabled` is a restart setting; redaction patterns and the consent default are hot.
 - Redaction compiles built-in `email`, `credit_card`, `ipv4`, and `phone` patterns plus up to 16 custom RE2 expressions. Custom patterns run first so specific identifiers are not swallowed by the phone matcher; matches become `[redacted:name]`. The module is applied to transcript text (analysis, HTTP ingest, voice ASR) and moderation hit text, and each consumer reports its own counter.
-- Consent records one stream key with purposes `analyze`, `transcript`, and `recording`; a grant with an empty list covers all, and a denial stores none. Missing records follow `privacy.consent.default` (`allow`/`deny`). Records are bounded to 4096 streams, survive reloads, and reset on restart.
+- Consent records one stream key with purposes `analyze`, `transcript`, and `recording`; a grant with an empty list covers all, and a denial stores none. Missing records follow `privacy.consent.default` (`allow`/`deny`). Records are bounded to 4096 streams, survive reloads, and reset on restart unless `privacy.consent.persist` is enabled.
 - Enforcement: denied analysis skips automatic sessions (`analyze.consent_skips`) and returns HTTP 403 on manual starts; denied transcripts drop analysis segments (`transcript.consent_drops`) and return HTTP 403 on ingest; denied recording skips the recorder (`voiceai.consent_skips`) while the call continues. In-process append returns `core.ErrConsentDenied`.
 - API: `GET /api/v1/privacy/status` (`server:read`), `GET /api/v1/privacy/consent/{stream_key}` (`streams:read`), `PUT` and `DELETE /api/v1/privacy/consent/{stream_key}` (`privacy:manage`, operator/admin, audited). JSON uses `Cache-Control: no-store`; `PUT` accepts `status`, optional `purposes`, and a bounded `note`, and records the authenticated principal.
+- Persistence: `privacy.consent.persist` (file or S3, retention, restart settings) stores each explicit decision as one document keyed by stream key, restores and validates records on `Init` (a corrupt record fails `Init`), persists before memory changes (HTTP 503 on failure), and expires records by retention. `GET /api/v1/privacy/consent` (`privacy:manage`) exports every explicit record as JSON or `ndjson`; `DELETE /api/v1/privacy/consent/{stream_key}?erase=true` erases one record and `DELETE /api/v1/privacy/consent?confirm=erase_all` erases all of them. Status reports a `persist` object. See [AI data persistence](recipes/ai-data-persistence.md).
 
 ### MCP Module Tools (Optional)
 
