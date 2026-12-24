@@ -60,14 +60,14 @@ func TestHLSPlaylistEmitsDateRangesForMetadataAndSubtitles(t *testing.T) {
 	playlist := mgr.GenerateM3U8()
 
 	subCue := SubtitleCue{StartMS: 8000, EndMS: 10000, Text: "Hello \"world\"\nline"}
-	subID := subtitleDateRangeID(subCue)
+	subID := subtitleDateRangeID("und", subCue)
 	wants := []string{
 		// Metadata event at DTS 2000 maps to anchor + (2000-1000)ms.
 		`#EXT-X-DATERANGE:ID="liveforge-metadata-1",CLASS="com.liveforge.metadata",START-DATE="2026-12-23T12:00:01.000Z",END-DATE="2026-12-23T12:00:02.500Z",DURATION=1.500,X-LIVEFORGE-SCHEME="urn:test:score",X-LIVEFORGE-VALUE="goal",X-LIVEFORGE-TIME-MS="2000",X-LIVEFORGE-DURATION-MS="1500",X-LIVEFORGE-DATA=0x7b226b223a317d`,
 		// Oversized data is omitted but the event still renders.
 		`#EXT-X-DATERANGE:ID="liveforge-metadata-2",CLASS="com.liveforge.metadata",START-DATE="2026-12-23T12:00:02.000Z",X-LIVEFORGE-SCHEME="urn:test:big",X-LIVEFORGE-VALUE="large",X-LIVEFORGE-TIME-MS="3000"`,
 		// Subtitle cue at DTS 8000 maps to anchor + 7s; quotes and newlines are stripped.
-		`#EXT-X-DATERANGE:ID="` + subID + `",CLASS="com.liveforge.subtitle",START-DATE="2026-12-23T12:00:07.000Z",END-DATE="2026-12-23T12:00:09.000Z",DURATION=2.000,X-LIVEFORGE-TEXT="Hello worldline",X-LIVEFORGE-START-MS="8000",X-LIVEFORGE-END-MS="10000"`,
+		`#EXT-X-DATERANGE:ID="` + subID + `",CLASS="com.liveforge.subtitle",START-DATE="2026-12-23T12:00:07.000Z",END-DATE="2026-12-23T12:00:09.000Z",DURATION=2.000,X-LIVEFORGE-TEXT="Hello worldline",X-LIVEFORGE-START-MS="8000",X-LIVEFORGE-END-MS="10000",X-LIVEFORGE-LANGUAGE="und"`,
 	}
 	for _, want := range wants {
 		if !strings.Contains(playlist, want) {
@@ -140,13 +140,13 @@ func TestHLSDateRangesWindowAndOverlap(t *testing.T) {
 
 func TestSubtitleDateRangeIDStable(t *testing.T) {
 	a := SubtitleCue{StartMS: 100, EndMS: 200, Text: "same"}
-	if subtitleDateRangeID(a) != subtitleDateRangeID(a) {
+	if subtitleDateRangeID("und", a) != subtitleDateRangeID("und", a) {
 		t.Fatal("subtitle date range ID is not deterministic")
 	}
-	if subtitleDateRangeID(a) == subtitleDateRangeID(SubtitleCue{StartMS: 100, EndMS: 200, Text: "other"}) {
+	if subtitleDateRangeID("und", a) == subtitleDateRangeID("und", SubtitleCue{StartMS: 100, EndMS: 200, Text: "other"}) {
 		t.Fatal("different subtitle text produced the same date range ID")
 	}
-	if subtitleDateRangeID(a) == subtitleDateRangeID(SubtitleCue{StartMS: 101, EndMS: 200, Text: "same"}) {
+	if subtitleDateRangeID("und", a) == subtitleDateRangeID("und", SubtitleCue{StartMS: 101, EndMS: 200, Text: "same"}) {
 		t.Fatal("different subtitle start produced the same date range ID")
 	}
 	if line := formatHLSDateRange(hlsDateRange{ID: "x", Class: "c"}, time.Time{}); line != "" {

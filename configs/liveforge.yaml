@@ -80,13 +80,20 @@ http_stream:
     subtitles:
         # WebVTT subtitle rendition (EXT-X-MEDIA) and optional burned-in
         # rendition. An external backend posts cues to
-        # POST /api/v1/subtitles/{stream_key}. The master playlist is
+        # POST /api/v1/subtitles/{stream_key} with an optional language tag;
+        # each language gets its own rendition. The master playlist is
         # /{app}/{key}/master.m3u8; the burned variant is
         # /{app}/{key}/burned.m3u8.
         enabled: false
         max_cues: 512
         max_text_bytes: 2048
         max_cues_per_request: 32
+        max_languages: 8
+        bridge:
+            # Opt-in: copy finalized transcript segments into per-language
+            # subtitle tracks. Requires subtitles.enabled.
+            enabled: false
+            stream_pattern: ""
         burn_in:
             # Re-encodes HLS segments on demand with an external ffmpeg and
             # draws the posted cues into the video. Requires subtitles.enabled
@@ -110,6 +117,20 @@ http_stream:
         max_events: 256
         max_event_bytes: 4096
         max_events_per_request: 32
+        bridge:
+            # Opt-in: turn analysis result events into timed metadata with
+            # scheme urn:liveforge:analysis. Empty event_types accepts all.
+            enabled: false
+            stream_pattern: ""
+            event_types: []
+    dubs:
+        # Optional dub audio renditions: publishing companion streams named
+        # <key><suffix><language> (for example live/cam1@dub-ja) are
+        # advertised as EXT-X-MEDIA TYPE=AUDIO entries in master.m3u8 and
+        # served under /{app}/{key}/dub/{language}.m3u8.
+        enabled: false
+        suffix: "@dub-"
+        max_renditions: 8
 websocket:
     # WebSocket playback is served by http_stream on its listener.
     enabled: true

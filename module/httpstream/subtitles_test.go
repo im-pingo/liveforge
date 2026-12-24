@@ -41,16 +41,16 @@ func TestParseSubtitlePath(t *testing.T) {
 		{"/", "", "", "", 0, false},
 	}
 	for _, tc := range tests {
-		app, key, action, seq, ok := parseSubtitlePath(tc.path)
-		if ok != tc.ok || app != tc.app || key != tc.key || action != tc.action || seq != tc.seq {
-			t.Errorf("parseSubtitlePath(%q) = (%q, %q, %q, %d, %v), want (%q, %q, %q, %d, %v)",
-				tc.path, app, key, action, seq, ok, tc.app, tc.key, tc.action, tc.seq, tc.ok)
+		route, ok := parseSubtitlePath(tc.path)
+		if ok != tc.ok || route.App != tc.app || route.Key != tc.key || route.Action != tc.action || route.Seq != tc.seq {
+			t.Errorf("parseSubtitlePath(%q) = (%+v, %v), want (%q, %q, %q, %d, %v)",
+				tc.path, route, ok, tc.app, tc.key, tc.action, tc.seq, tc.ok)
 		}
 	}
 }
 
 func TestBuildHLSMasterPlaylist(t *testing.T) {
-	withSubs := buildHLSMasterPlaylist("live/stream", 2500, true, false, nil)
+	withSubs := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, Subtitles: true})
 	for _, want := range []string{
 		"#EXTM3U",
 		`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"`,
@@ -62,7 +62,7 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 			t.Fatalf("master playlist missing %q:\n%s", want, withSubs)
 		}
 	}
-	withoutSubs := buildHLSMasterPlaylist("live/a/b", 0, false, false, nil)
+	withoutSubs := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/a/b"})
 	if strings.Contains(withoutSubs, "EXT-X-MEDIA") || strings.Contains(withoutSubs, "SUBTITLES") {
 		t.Fatalf("master without subtitles still advertises a rendition:\n%s", withoutSubs)
 	}
@@ -75,7 +75,7 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 	if strings.Contains(withoutSubs, "burned.m3u8") {
 		t.Fatalf("master without burn-in advertises the burned variant:\n%s", withoutSubs)
 	}
-	withBurn := buildHLSMasterPlaylist("live/stream", 2500, true, true, nil)
+	withBurn := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, Subtitles: true, Burned: true})
 	for _, want := range []string{
 		"#EXT-X-STREAM-INF:BANDWIDTH=2500000\nburned.m3u8",
 		"#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES=\"subs\"",
@@ -91,7 +91,7 @@ func TestBuildSubtitleMediaPlaylist(t *testing.T) {
 		{SeqNum: 5, Duration: 2.0, StartMS: 10000, EndMS: 12000},
 		{SeqNum: 6, Duration: 1.5, StartMS: 12000, EndMS: 13500, Discontinuity: true},
 	}
-	playlist := buildSubtitleMediaPlaylist(segments)
+	playlist := buildSubtitleMediaPlaylist(segments, "und")
 	for _, want := range []string{
 		"#EXTM3U",
 		"#EXT-X-TARGETDURATION:2",

@@ -185,6 +185,7 @@ func defaults() *Config {
 				MaxCues:           512,
 				MaxTextBytes:      2048,
 				MaxCuesPerRequest: 32,
+				MaxLanguages:      8,
 				BurnIn: HLSBurnInConfig{
 					FFmpegPath:      "ffmpeg",
 					Workers:         2,
@@ -201,6 +202,10 @@ func defaults() *Config {
 				MaxEvents:           256,
 				MaxEventBytes:       4096,
 				MaxEventsPerRequest: 32,
+			},
+			Dubs: HLSDubConfig{
+				Suffix:        "@dub-",
+				MaxRenditions: 8,
 			},
 		},
 		WS: WSConfig{

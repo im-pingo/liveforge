@@ -66,7 +66,7 @@ func TestBuildHLSMasterPlaylistAIGCSessionData(t *testing.T) {
 		Declared:   &core.AIGCMetadata{Label: "AI生成", Generator: "model-x", Provider: "acme", ContentID: "c-1"},
 		DeclaredBy: core.AIGCDeclaredByAPI,
 	}
-	master := buildHLSMasterPlaylist("live/stream", 2500, false, false, state)
+	master := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, AIGC: state})
 	for _, want := range []string{
 		`#EXT-X-SESSION-DATA:DATA-ID="com.liveforge.aigc.label",VALUE="AI生成"`,
 		`#EXT-X-SESSION-DATA:DATA-ID="com.liveforge.aigc.source",VALUE="declared"`,
@@ -78,12 +78,12 @@ func TestBuildHLSMasterPlaylistAIGCSessionData(t *testing.T) {
 			t.Fatalf("master missing %q:\n%s", want, master)
 		}
 	}
-	if strings.Contains(buildHLSMasterPlaylist("live/stream", 2500, false, false, nil), "SESSION-DATA") {
+	if strings.Contains(buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500}), "SESSION-DATA") {
 		t.Fatal("master without AIGC state carries SESSION-DATA")
 	}
 
 	inboundOnly := &core.AIGCState{Inbound: &core.AIGCMetadata{Label: "publisher label"}}
-	master = buildHLSMasterPlaylist("live/stream", 2500, false, false, inboundOnly)
+	master = buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, AIGC: inboundOnly})
 	if !strings.Contains(master, `#EXT-X-SESSION-DATA:DATA-ID="com.liveforge.aigc.source",VALUE="inbound"`) {
 		t.Fatalf("inbound-only master missing source:\n%s", master)
 	}

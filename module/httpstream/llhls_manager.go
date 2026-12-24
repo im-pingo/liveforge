@@ -439,6 +439,7 @@ func (m *LLHLSManager) SubtitleSegments() []subtitleSegment {
 			Duration:      seg.Duration,
 			StartMS:       seg.StartDTS,
 			EndMS:         seg.EndDTS,
+			ProgramTime:   seg.ProgramTime,
 			Discontinuity: seg.Discontinuity,
 		})
 	}

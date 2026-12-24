@@ -656,7 +656,7 @@ func (m *Module) serveBurnedSegment(w http.ResponseWriter, r *http.Request, stre
 		return
 	}
 	generation := stream.ViewerSnapshot().Generation
-	cues := m.subtitles.snapshot(streamKey)
+	cues := m.subtitles.snapshotDefault(streamKey)
 	data, err := m.renderBurnedSegment(r.Context(), streamKey, generation, source, cues, cfg)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

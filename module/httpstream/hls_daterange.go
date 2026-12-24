@@ -134,21 +134,24 @@ func (m *Module) hlsDateRanges(streamKey string, startMS, endMS int64) []hlsDate
 		}
 	}
 	if m.subtitles != nil {
-		for _, cue := range m.subtitles.snapshot(streamKey) {
-			if cue.EndMS <= cue.StartMS || !dateRangeOverlaps(cue.StartMS, cue.EndMS-cue.StartMS, startMS, endMS) {
-				continue
+		for _, language := range m.subtitles.languages(streamKey) {
+			for _, cue := range m.subtitles.snapshotLanguage(streamKey, language) {
+				if cue.EndMS <= cue.StartMS || !dateRangeOverlaps(cue.StartMS, cue.EndMS-cue.StartMS, startMS, endMS) {
+					continue
+				}
+				out = append(out, hlsDateRange{
+					ID:         subtitleDateRangeID(language, cue),
+					Class:      subtitleDateRangeClass,
+					StartMS:    cue.StartMS,
+					DurationMS: cue.EndMS - cue.StartMS,
+					Attrs: []hlsDateRangeAttr{
+						{Name: "X-LIVEFORGE-TEXT", Text: cue.Text},
+						{Name: "X-LIVEFORGE-START-MS", Text: fmt.Sprintf("%d", cue.StartMS)},
+						{Name: "X-LIVEFORGE-END-MS", Text: fmt.Sprintf("%d", cue.EndMS)},
+						{Name: "X-LIVEFORGE-LANGUAGE", Text: language},
+					},
+				})
 			}
-			out = append(out, hlsDateRange{
-				ID:         subtitleDateRangeID(cue),
-				Class:      subtitleDateRangeClass,
-				StartMS:    cue.StartMS,
-				DurationMS: cue.EndMS - cue.StartMS,
-				Attrs: []hlsDateRangeAttr{
-					{Name: "X-LIVEFORGE-TEXT", Text: cue.Text},
-					{Name: "X-LIVEFORGE-START-MS", Text: fmt.Sprintf("%d", cue.StartMS)},
-					{Name: "X-LIVEFORGE-END-MS", Text: fmt.Sprintf("%d", cue.EndMS)},
-				},
-			})
 		}
 	}
 	return out
@@ -161,11 +164,12 @@ func dateRangeOverlaps(startMS, durationMS, windowStartMS, windowEndMS int64) bo
 	return startMS >= windowStartMS && startMS < windowEndMS
 }
 
-// subtitleDateRangeID derives a stable ID from the cue content so playlist
-// reloads update the same date range instead of duplicating it.
-func subtitleDateRangeID(cue SubtitleCue) string {
+// subtitleDateRangeID derives a stable ID from the language and cue content so
+// playlist reloads update the same date range instead of duplicating it and
+// identical cues in different languages stay distinct.
+func subtitleDateRangeID(language string, cue SubtitleCue) string {
 	h := fnv.New64a()
-	_, _ = fmt.Fprintf(h, "%d:%d:", cue.StartMS, cue.EndMS)
+	_, _ = fmt.Fprintf(h, "%s:%d:%d:", language, cue.StartMS, cue.EndMS)
 	_, _ = h.Write([]byte(cue.Text))
 	return fmt.Sprintf("liveforge-subtitle-%d-%x", cue.StartMS, h.Sum64())
 }

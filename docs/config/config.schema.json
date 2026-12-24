@@ -467,9 +467,33 @@
           "minimum": 1,
           "maximum": 100000
         },
+        "max_languages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "bridge": {
+          "$ref": "#/$defs/hls_subtitle_bridge",
+          "x-liveforge-reload": "hot_reload"
+        },
         "burn_in": {
           "$ref": "#/$defs/hls_burn_in",
           "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "hls_subtitle_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Opt-in bridge that copies finalized transcript segments into per-language subtitle tracks.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "maxLength": 256
         }
       }
     },
@@ -560,6 +584,55 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        },
+        "bridge": {
+          "$ref": "#/$defs/hls_metadata_bridge",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "hls_metadata_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Opt-in bridge that turns analysis result events into timed metadata events.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "event_types": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "hls_dubs": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional dub audio renditions. Companion streams named <key><suffix><language> are advertised as EXT-X-MEDIA TYPE=AUDIO entries in the master playlist and served under /{app}/{key}/dub/.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "suffix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "max_renditions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
         }
       }
     },
@@ -626,6 +699,10 @@
         },
         "metadata": {
           "$ref": "#/$defs/hls_metadata",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "dubs": {
+          "$ref": "#/$defs/hls_dubs",
           "x-liveforge-reload": "hot_reload"
         }
       }

@@ -47,6 +47,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateHLSMetadataConfig(cfg.HTTP.Metadata); err != nil {
 		return err
 	}
+	if err := ValidateHLSDubsConfig(cfg.HTTP.Dubs); err != nil {
+		return err
+	}
 	if cfg.Stream.RingBufferSize <= 0 {
 		return fmt.Errorf("stream.ring_buffer_size must be greater than zero")
 	}
@@ -669,6 +672,9 @@ func ValidateVoiceAIRecordingStorage(cfg VoiceAIConfig, s3 S3Config) error {
 // loadable.
 func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	if !cfg.Enabled {
+		if cfg.Bridge.Enabled {
+			return fmt.Errorf("http_stream.subtitles.bridge.enabled requires http_stream.subtitles.enabled")
+		}
 		return nil
 	}
 	if cfg.MaxCues < 1 || cfg.MaxCues > 100000 {
@@ -680,7 +686,32 @@ func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	if cfg.MaxCuesPerRequest < 1 || cfg.MaxCuesPerRequest > cfg.MaxCues {
 		return fmt.Errorf("http_stream.subtitles.max_cues_per_request must be between 1 and http_stream.subtitles.max_cues")
 	}
+	if cfg.MaxLanguages < 1 || cfg.MaxLanguages > 64 {
+		return fmt.Errorf("http_stream.subtitles.max_languages must be between 1 and 64")
+	}
+	if err := validateStreamBridgePattern("http_stream.subtitles.bridge", cfg.Bridge.Enabled, cfg.Bridge.StreamPattern); err != nil {
+		return err
+	}
 	return validateHLSBurnInConfig(cfg.BurnIn)
+}
+
+// validateStreamBridgePattern checks an optional bridge stream glob. An empty
+// pattern matches every stream, matching the transcript module convention.
+func validateStreamBridgePattern(prefix string, enabled bool, pattern string) error {
+	if !enabled && pattern == "" {
+		return nil
+	}
+	if len(pattern) > 256 {
+		return fmt.Errorf("%s.stream_pattern must not exceed 256 bytes", prefix)
+	}
+	trimmed := strings.TrimSpace(pattern)
+	if trimmed == "" || trimmed == "*" {
+		return nil
+	}
+	if _, err := path.Match(trimmed, "probe"); err != nil {
+		return fmt.Errorf("%s.stream_pattern must be a valid glob pattern", prefix)
+	}
+	return nil
 }
 
 // validateHLSBurnInConfig checks the optional burned-in subtitle rendition.
@@ -758,6 +789,9 @@ func validateBurnInAudioBitrate(value string) error {
 // loadable.
 func ValidateHLSMetadataConfig(cfg HLSMetadataConfig) error {
 	if !cfg.Enabled {
+		if cfg.Bridge.Enabled {
+			return fmt.Errorf("http_stream.metadata.bridge.enabled requires http_stream.metadata.enabled")
+		}
 		return nil
 	}
 	if cfg.MaxEvents < 1 || cfg.MaxEvents > 100000 {
@@ -768,6 +802,41 @@ func ValidateHLSMetadataConfig(cfg HLSMetadataConfig) error {
 	}
 	if cfg.MaxEventsPerRequest < 1 || cfg.MaxEventsPerRequest > cfg.MaxEvents {
 		return fmt.Errorf("http_stream.metadata.max_events_per_request must be between 1 and http_stream.metadata.max_events")
+	}
+	if err := validateStreamBridgePattern("http_stream.metadata.bridge", cfg.Bridge.Enabled, cfg.Bridge.StreamPattern); err != nil {
+		return err
+	}
+	if cfg.Bridge.Enabled {
+		if len(cfg.Bridge.EventTypes) > 64 {
+			return fmt.Errorf("http_stream.metadata.bridge.event_types must contain at most 64 entries")
+		}
+		for _, eventType := range cfg.Bridge.EventTypes {
+			trimmed := strings.TrimSpace(eventType)
+			if trimmed == "" || len(trimmed) > 64 {
+				return fmt.Errorf("http_stream.metadata.bridge.event_types entries must be 1 to 64 bytes")
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateHLSDubsConfig checks the optional AI-dubbed companion audio
+// renditions. Disabled dubs accept zero values so a staged configuration
+// remains loadable.
+func ValidateHLSDubsConfig(cfg HLSDubConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.Suffix == "" || len(cfg.Suffix) > 32 {
+		return fmt.Errorf("http_stream.dubs.suffix must be 1 to 32 bytes")
+	}
+	for _, r := range cfg.Suffix {
+		if r <= 0x20 || r >= 0x7F || r == '/' {
+			return fmt.Errorf("http_stream.dubs.suffix must not contain whitespace, control characters, or '/'")
+		}
+	}
+	if cfg.MaxRenditions < 1 || cfg.MaxRenditions > 32 {
+		return fmt.Errorf("http_stream.dubs.max_renditions must be between 1 and 32")
 	}
 	return nil
 }

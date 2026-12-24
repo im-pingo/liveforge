@@ -1171,7 +1171,7 @@ paths:
       tags: [subtitles]
       operationId: appendSubtitles
       summary: Append WebVTT subtitle cues
-      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are clipped and segmented into the HLS subtitle rendition; live HLS and LL-HLS playlists also carry a CLASS="com.liveforge.subtitle" EXT-X-DATERANGE per cue overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME.
+      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are stored per canonicalized language track (the body language defaults to und), clipped and segmented into per-language HLS WebVTT renditions; live HLS and LL-HLS playlists also carry a CLASS="com.liveforge.subtitle" EXT-X-DATERANGE per cue overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME and tagged with X-LIVEFORGE-LANGUAGE. When http_stream.subtitles.bridge.enabled is true, finalized transcript segments are also copied into these tracks automatically.
       x-liveforge-permission: subtitles:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1182,24 +1182,26 @@ paths:
             schema:
               $ref: '#/components/schemas/SubtitleCueBatch'
       responses:
-        '200': {description: Accepted cue count and retained total., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleIngestResult'}}}}
+        '200': {description: Accepted cue count and retained total for the language., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleIngestResult'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: The stream already tracks http_stream.subtitles.max_languages languages., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       tags: [subtitles]
       operationId: clearSubtitles
       summary: Clear retained subtitle cues
-      description: Requires http_stream.subtitles.enabled.
+      description: Requires http_stream.subtitles.enabled. With the language query parameter only that track is cleared; without it every language track is cleared.
       x-liveforge-permission: subtitles:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - $ref: '#/components/parameters/SubtitleLanguage'
       responses:
-        '200': {description: Cues cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}}}}}}
+        '200': {description: Cues cleared; language is present when a single track was cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}, language: {type: string}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -1209,9 +1211,11 @@ paths:
       tags: [subtitles]
       operationId: listSubtitles
       summary: List retained subtitle cues
+      description: Without the language query parameter returns the default track (und when present, otherwise the lexically first language); languages always lists every tracked language tag.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - $ref: '#/components/parameters/SubtitleLanguage'
       responses:
         '200': {description: Retained cues., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleCueList'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -1225,7 +1229,7 @@ paths:
       tags: [metadata]
       operationId: appendTimedMetadata
       summary: Append fMP4 timed metadata events
-      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg, but live HLS and LL-HLS playlists carry a CLASS="com.liveforge.metadata" EXT-X-DATERANGE per event overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME.
+      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg, but live HLS and LL-HLS playlists carry a CLASS="com.liveforge.metadata" EXT-X-DATERANGE per event overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME. When http_stream.metadata.bridge.enabled is true, analysis result events are also converted to urn:liveforge:analysis events automatically.
       x-liveforge-permission: metadata:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -2054,6 +2058,7 @@ components:
     SessionId: {name: sessionId, in: path, required: true, schema: {type: string}}
     CallId: {name: callId, in: path, required: true, schema: {type: string}}
     LabSessionId: {name: labSessionId, in: path, required: true, schema: {type: string}}
+    SubtitleLanguage: {name: language, in: query, required: false, description: Optional BCP-47-like subtitle language tag; canonicalized to lowercase language, TitleCase scripts, and uppercase regions. Absent selects the default track (und when present, otherwise the lexically first language)., schema: {type: string, maxLength: 35}}
   responses:
     Success: {description: Successful management operation, content: {application/json: {schema: {$ref: '#/components/schemas/ApiResponse'}}}}
     BadRequest: {description: Invalid or missing input, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
@@ -2491,13 +2496,18 @@ components:
       required: [cues]
       additionalProperties: false
       properties:
+        language: {type: string, maxLength: 35, description: Optional BCP-47-like language tag; blank or absent maps to und. Canonicalized before storage.}
         cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}
     SubtitleIngestResult:
       type: object
-      properties: {accepted: {type: integer}, total: {type: integer}}
+      properties: {language: {type: string}, accepted: {type: integer}, total: {type: integer}}
     SubtitleCueList:
       type: object
-      properties: {stream_key: {type: string}, cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}}
+      properties:
+        stream_key: {type: string}
+        language: {type: string, description: Language tag of the returned cues.}
+        languages: {type: array, items: {type: string}, description: All tracked language tags in lexical order.}
+        cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}
     TimedMetadataEvent:
       type: object
       required: [time_ms]

@@ -270,6 +270,20 @@ func (m *Module) Hooks() []core.HookRegistration {
 			Consumer: "httpstream",
 			Handler:  m.onStreamDestroy,
 		},
+		{
+			Event:    core.EventTranscript,
+			Mode:     core.HookAsync,
+			Priority: 100,
+			Consumer: transcriptBridgeConsumer,
+			Handler:  m.onTranscriptBridge,
+		},
+		{
+			Event:    core.EventAnalysisResult,
+			Mode:     core.HookAsync,
+			Priority: 100,
+			Consumer: analysisBridgeConsumer,
+			Handler:  m.onAnalysisBridge,
+		},
 	}
 }
 

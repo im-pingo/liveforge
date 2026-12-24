@@ -164,26 +164,57 @@ type HTTPConfig struct {
 	LLHLS     LLHLSConfig       `yaml:"llhls"`
 	Subtitles HLSSubtitleConfig `yaml:"subtitles"`
 	Metadata  HLSMetadataConfig `yaml:"metadata"`
+	Dubs      HLSDubConfig      `yaml:"dubs"`
 }
 
 // HLSMetadataConfig controls timed metadata delivered as emsg boxes in fMP4
 // segments. Events are posted by an external analysis backend.
 type HLSMetadataConfig struct {
-	Enabled             bool `yaml:"enabled"`
-	MaxEvents           int  `yaml:"max_events"`
-	MaxEventBytes       int  `yaml:"max_event_bytes"`
-	MaxEventsPerRequest int  `yaml:"max_events_per_request"`
+	Enabled             bool                    `yaml:"enabled"`
+	MaxEvents           int                     `yaml:"max_events"`
+	MaxEventBytes       int                     `yaml:"max_event_bytes"`
+	MaxEventsPerRequest int                     `yaml:"max_events_per_request"`
+	Bridge              HLSMetadataBridgeConfig `yaml:"bridge"`
+}
+
+// HLSMetadataBridgeConfig optionally copies analysis events emitted on the
+// event bus into the timed metadata store. EventTypes is a case-insensitive
+// allow list; an empty list accepts every event type.
+type HLSMetadataBridgeConfig struct {
+	Enabled       bool     `yaml:"enabled"`
+	StreamPattern string   `yaml:"stream_pattern"`
+	EventTypes    []string `yaml:"event_types"`
 }
 
 // HLSSubtitleConfig controls the WebVTT subtitle rendition advertised by the
 // HLS master playlist. Cues are posted by an external analysis backend; the
 // server only stores and segments them.
 type HLSSubtitleConfig struct {
-	Enabled           bool            `yaml:"enabled"`
-	MaxCues           int             `yaml:"max_cues"`
-	MaxTextBytes      int             `yaml:"max_text_bytes"`
-	MaxCuesPerRequest int             `yaml:"max_cues_per_request"`
-	BurnIn            HLSBurnInConfig `yaml:"burn_in"`
+	Enabled           bool                    `yaml:"enabled"`
+	MaxCues           int                     `yaml:"max_cues"`
+	MaxTextBytes      int                     `yaml:"max_text_bytes"`
+	MaxCuesPerRequest int                     `yaml:"max_cues_per_request"`
+	MaxLanguages      int                     `yaml:"max_languages"`
+	BurnIn            HLSBurnInConfig         `yaml:"burn_in"`
+	Bridge            HLSSubtitleBridgeConfig `yaml:"bridge"`
+}
+
+// HLSSubtitleBridgeConfig optionally copies transcript segments emitted on the
+// event bus into the subtitle store, grouped by segment language.
+type HLSSubtitleBridgeConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	StreamPattern string `yaml:"stream_pattern"`
+}
+
+// HLSDubConfig advertises AI-dubbed companion audio renditions in the HLS
+// master playlist. A companion stream is published under
+// "<stream_key><suffix><language>", for example "live/demo@dub-ja". Its HLS
+// segments are mirrored in a per-language playlist aligned with the primary
+// stream's program time.
+type HLSDubConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	Suffix        string `yaml:"suffix"`
+	MaxRenditions int    `yaml:"max_renditions"`
 }
 
 // HLSBurnInConfig controls the optional burned-in subtitle rendition. The
