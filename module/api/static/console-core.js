@@ -76,6 +76,7 @@ function expireConsoleSession() {
   consoleSessionExpired = true;
   sourceWritable = false;
   stopActiveViewPolling();
+  if (typeof stopAIPolling === "function") stopAIPolling();
   var banner = document.getElementById("console-session-expired");
   banner.hidden = false;
   banner.classList.add("show");
@@ -96,6 +97,7 @@ function resumeConsoleSession() {
     configDocumentKey = null;
     applyManagementPermissions();
     startActiveViewPolling();
+    if (typeof startAIPolling === "function" && document.body.classList.contains("ai-route")) startAIPolling();
   }).catch(function(err) { showToast(managementErrorMessage(err)); }).finally(function() {
     consoleSessionCheck = null;
     document.getElementById("console-resume").disabled = false;

@@ -1355,7 +1355,7 @@ func withConsoleBrowserRole(t *testing.T, role string, run func(context.Context)
 		t.Skip("skipping management console browser behavior in short mode")
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/console" || r.URL.Path == "/console/publish" {
+		if r.URL.Path == "/console" || r.URL.Path == "/console/publish" || r.URL.Path == "/console/ai" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write(consoleHTML)
 			return

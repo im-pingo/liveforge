@@ -501,6 +501,25 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .publish-route .publish-actions { max-width:860px; margin:0 auto; }
 .publish-route .publish-form-row { max-width:860px; margin-left:auto; margin-right:auto; }
 .publish-route .publish-protocol-row { max-width:860px; margin-left:auto; margin-right:auto; }
+/* AI operations workspace */
+.ai-route .container > #nav-tabs, .ai-route .container > [id^="view-"] { display:none !important; }
+.ai-route #ai-workspace { display:block; }
+.ai-route #btn-ai-workspace { display:none; }
+.ai-workspace .ai-header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
+.ai-workspace .ai-header h1 { margin:4px 0 6px; }
+.ai-workspace .ai-header-actions { display:flex; align-items:center; gap:10px; }
+.ai-workspace .ops-section { margin-top:28px; }
+.ai-workspace .ops-section:first-of-type { margin-top:0; }
+.ai-workspace .ops-section-title { margin-top:18px; }
+.ai-workspace .table-wrap { overflow-x:auto; }
+.ai-workspace .table-wrap table { min-width:760px; table-layout:auto; }
+.ai-workspace .table-wrap td { height:auto; padding:10px 12px; vertical-align:top; overflow-wrap:anywhere; }
+.ai-workspace .audit-filters { align-items:center; }
+.ai-workspace .audit-filters label { flex-direction:row; align-items:center; gap:6px; }
+.ai-workspace .ops-detail { white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-workspace .ai-cell-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.ai-workspace .ai-evidence { max-width:340px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-workspace .ai-empty-hint { color:var(--text2); font-size:13px; margin:6px 0 0; }
 .publish-body { padding: 20px; flex: 1; overflow: auto; }
 .publish-form-row {
   margin-bottom: 14px;
@@ -1150,6 +1169,7 @@ button, input, select, textarea { font: inherit; }
       <div class="live-indicator"><span class="dot live-dot"></span><span>API connected</span></div>
       <span id="server-version" class="server-version"></span>
       <span id="updated" class="clock"></span>
+      <button class="btn" id="btn-ai-workspace" onclick="openAIWorkspace()">AI Operations</button>
       <button class="btn btn-primary btn-publish" id="btn-publish" onclick="openPublishModal()">Open Publish Workspace</button>
       <form id="console-logout" action="/console/logout" method="post"><button class="btn" type="submit">Sign out</button></form>
     </div>
@@ -1539,6 +1559,124 @@ button, input, select, textarea { font: inherit; }
       <nav class="console-pagination" data-page="audit" aria-label="Audit pages"></nav>
     </div>
   </div>
+
+  <div id="ai-workspace" class="ops-view ai-workspace" hidden>
+    <div class="ai-header">
+      <div><div class="eyebrow">Workspace / AI operations</div><h1>AI Operations</h1><p class="heading-note">Moderation review, transcripts, analysis sessions, voice calls, quotas, and privacy consent.</p></div>
+      <div class="ai-header-actions"><button class="btn" type="button" id="ai-refresh">Refresh all</button><a class="back-link" id="ai-back-console" href="/console">&#8592; Back to Console</a></div>
+    </div>
+    <div class="ops-error" id="ai-error" role="alert"></div>
+
+    <section class="ops-section" id="ai-moderation-section">
+      <div class="ops-section-title">Moderation review queue</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Open hits</div><div class="stat-value accent" id="ai-mod-open">0</div></div>
+        <div class="stat-card"><div class="stat-label">Retained hits</div><div class="stat-value" id="ai-mod-retained">0</div></div>
+        <div class="stat-card"><div class="stat-label">Kicks / mutes / cuts</div><div class="stat-value" id="ai-mod-enforcement">0 / 0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Reviewed</div><div class="stat-value" id="ai-mod-reviewed">0</div></div>
+      </div>
+      <form id="ai-moderation-filter" class="audit-filters">
+        <select class="ops-input" id="ai-moderation-status" aria-label="Review status"><option value="open">open</option><option value="acknowledged">acknowledged</option><option value="resolved">resolved</option><option value="all">all</option></select>
+        <input class="ops-input" id="ai-moderation-stream" placeholder="Stream key" aria-label="Stream key filter">
+        <input class="ops-input" id="ai-moderation-note" placeholder="Reviewer note (optional)" aria-label="Reviewer note">
+        <button class="btn" type="submit">Load queue</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Stream</th><th>Rule</th><th>Evidence</th><th>Action</th><th>Status</th><th>Review</th><th>Actions</th></tr></thead><tbody id="ai-moderation-tbody"></tbody></table><div id="ai-moderation-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No moderation hits</div></div></div>
+      <div class="ops-section-title">Recent captures</div>
+      <div class="table-wrap"><table><thead><tr><th>Created</th><th>Kind</th><th>Stream</th><th>State</th><th>Size</th><th>Duration</th><th>Content</th></tr></thead><tbody id="ai-captures-tbody"></tbody></table><div id="ai-captures-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No captures</div></div></div>
+    </section>
+
+    <section class="ops-section" id="ai-transcript-section">
+      <div class="ops-section-title">Transcript live view</div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Transcript module</span><span class="ops-field-value" id="ai-transcript-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Streams / segments</span><span class="ops-field-value mono" id="ai-transcript-counts">0 / 0</span></div>
+        <div class="ops-field"><span class="ops-field-label">Accepted / dropped</span><span class="ops-field-value mono" id="ai-transcript-counters">0 / 0</span></div>
+        <div class="ops-field"><span class="ops-field-label">From analysis</span><span class="ops-field-value" id="ai-transcript-source">-</span></div>
+      </div>
+      <form id="ai-transcript-form" class="audit-filters">
+        <input class="ops-input" id="ai-transcript-stream" placeholder="Stream key (e.g. live/test)" aria-label="Transcript stream key">
+        <button class="btn" type="submit">Show transcript</button>
+        <label><input type="checkbox" id="ai-transcript-follow" checked> Follow live</label>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Start</th><th>End</th><th>Speaker</th><th>Text</th><th>Language</th><th>Confidence</th><th>Source</th></tr></thead><tbody id="ai-transcript-tbody"></tbody></table><div id="ai-transcript-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a stream key to view its transcript</div></div></div>
+      <div class="ops-capability" id="ai-transcript-note"></div>
+    </section>
+
+    <section class="ops-section" id="ai-analyze-section">
+      <div class="ops-section-title">Analysis sessions</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Active sessions</div><div class="stat-value accent" id="ai-analyze-active">0</div></div>
+        <div class="stat-card"><div class="stat-label">Jobs sent / failed</div><div class="stat-value" id="ai-analyze-jobs">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Events emitted</div><div class="stat-value" id="ai-analyze-events">0</div></div>
+        <div class="stat-card"><div class="stat-label">Consent / quota skips</div><div class="stat-value" id="ai-analyze-skips">0 / 0</div></div>
+      </div>
+      <form id="ai-analyze-form" class="audit-filters">
+        <input class="ops-input" id="ai-analyze-stream" placeholder="Stream key" aria-label="Analyze stream key">
+        <input class="ops-input" id="ai-analyze-backend" list="ai-analyze-backends" placeholder="Default backend" aria-label="Analyze backend">
+        <datalist id="ai-analyze-backends"></datalist>
+        <select class="ops-input" id="ai-analyze-mode" aria-label="Analyze tracks"><option value="">Backend default tracks</option><option value="video">Video only</option><option value="audio">Audio only</option><option value="both">Video and audio</option></select>
+        <input class="ops-input" id="ai-analyze-duration" type="number" min="1" placeholder="Duration (s)" aria-label="Analyze duration seconds">
+        <button class="btn btn-primary" id="ai-analyze-start" type="submit" data-permission="operator">Start session</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Session</th><th>Stream</th><th>Backend</th><th>Trigger</th><th>Mode</th><th>State</th><th>Windows</th><th>Events</th><th>Started</th><th>Expires</th><th>Actions</th></tr></thead><tbody id="ai-analyze-tbody"></tbody></table><div id="ai-analyze-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No analysis sessions</div></div></div>
+    </section>
+
+    <section class="ops-section" id="ai-voice-section">
+      <div class="ops-section-title">Voice AI calls</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Active calls</div><div class="stat-value accent" id="ai-voice-active">0</div></div>
+        <div class="stat-card"><div class="stat-label">Frames sent</div><div class="stat-value" id="ai-voice-frames">0</div></div>
+        <div class="stat-card"><div class="stat-label">Barge-ins / clears</div><div class="stat-value" id="ai-voice-bargeins">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Reconnects</div><div class="stat-value" id="ai-voice-reconnects">0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Voice AI bridge</span><span class="ops-field-value" id="ai-voice-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Endpoint</span><span class="ops-field-value mono" id="ai-voice-endpoint">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Protocol / sample rate</span><span class="ops-field-value mono" id="ai-voice-protocol">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Outbound dialing</span><span class="ops-field-value" id="ai-voice-outbound">-</span></div>
+      </div>
+      <form id="ai-voice-dial-form" class="audit-filters">
+        <input class="ops-input" id="ai-voice-target" placeholder="Target (e.g. sip:1001@host)" aria-label="Voice call target">
+        <input class="ops-input" id="ai-voice-stream" placeholder="Stream key" aria-label="Voice call stream key">
+        <button class="btn btn-primary" id="ai-voice-dial" type="submit" data-permission="operator">Dial outbound call</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Call ID</th><th>Direction</th><th>State</th><th>Started</th><th>Reconnects</th><th>Frames sent</th><th>Actions</th></tr></thead><tbody id="ai-voice-tbody"></tbody></table><div id="ai-voice-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No voice AI calls</div></div></div>
+    </section>
+
+    <section class="ops-section" id="ai-quota-section">
+      <div class="ops-section-title">Tenant quotas</div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Quota enforcement</span><span class="ops-field-value" id="ai-quota-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Cost window</span><span class="ops-field-value mono" id="ai-quota-window">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Rejected pub / sub / analyze</span><span class="ops-field-value mono" id="ai-quota-rejected">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Rejected voice / capture</span><span class="ops-field-value mono" id="ai-quota-rejected-cost">-</span></div>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Tenant</th><th>Pattern</th><th>Publishers</th><th>Subscribers</th><th>Analyze</th><th>Voice calls</th><th>Capture bytes</th><th>Analyze bytes</th><th>Voice seconds</th><th>Admitted / rejected</th></tr></thead><tbody id="ai-quota-tbody"></tbody></table><div id="ai-quota-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No quota tenants</div></div></div>
+    </section>
+
+    <section class="ops-section" id="ai-privacy-section">
+      <div class="ops-section-title">Privacy consent</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Consent records</div><div class="stat-value accent" id="ai-privacy-count">0</div></div>
+        <div class="stat-card"><div class="stat-label">Default decision</div><div class="stat-value" id="ai-privacy-default">-</div></div>
+        <div class="stat-card"><div class="stat-label">Redaction</div><div class="stat-value" id="ai-privacy-redaction">-</div></div>
+        <div class="stat-card"><div class="stat-label">Patterns</div><div class="stat-value" id="ai-privacy-patterns">0</div></div>
+      </div>
+      <form id="ai-privacy-form" class="audit-filters">
+        <input class="ops-input" id="ai-privacy-stream" placeholder="Stream key" aria-label="Consent stream key">
+        <select class="ops-input" id="ai-privacy-status" aria-label="Consent status"><option value="granted">granted</option><option value="denied">denied</option></select>
+        <input class="ops-input" id="ai-privacy-purposes" placeholder="Purposes: analyze,transcript,recording" aria-label="Consent purposes">
+        <input class="ops-input" id="ai-privacy-note" placeholder="Note" aria-label="Consent note">
+        <button class="btn" type="submit" id="ai-privacy-load">Load consent</button>
+        <button class="btn btn-primary" type="button" id="ai-privacy-save" data-permission="operator">Save consent</button>
+      </form>
+      <pre class="ops-detail" id="ai-privacy-record">Enter a stream key to load its consent record</pre>
+      <div class="ops-section-title">Stored consent decisions</div>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Status</th><th>Purposes</th><th>Updated</th><th>Updated by</th><th>Note</th><th>Actions</th></tr></thead><tbody id="ai-privacy-tbody"></tbody></table><div id="ai-privacy-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No stored consent records</div></div></div>
+      <button class="btn btn-danger" id="ai-privacy-erase-all" type="button" data-permission="operator">Erase all consent records</button>
+    </section>
+  </div>
 </div>
 
 <!-- Confirm modal -->
@@ -1692,6 +1830,7 @@ button, input, select, textarea { font: inherit; }
 <script src="/console/static/console-management.js"></script>
 <script src="/console/static/console-config.js"></script>
 <script src="/console/static/console-lists.js"></script>
+<script src="/console/static/console-ai.js"></script>
 <script src="/console/static/console-init.js"></script>
 </body>
 </html>

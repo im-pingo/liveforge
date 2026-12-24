@@ -975,7 +975,8 @@
       "g711_preview": "Audio-only PCMA/PCMU streams use the audio element and WHEP; HTTP muxers do not promise G.711 browser playback",
       "fmp4_effective_audio": "For G.711 sources the Console declares AAC to MSE only when server-info capabilities.audio_transcoding is true; portable builds retain video-only output and MIME declaration",
       "whep_autoplay": "WHEP preview starts muted when asynchronous audio delivery would otherwise be blocked by browser autoplay policy and exposes an explicit Unmute/Mute control",
-      "media_endpoint_discovery": "GET /api/v1/server/info reports the active bound HTTP/WebRTC listener when available; wildcard listeners are normalized by the Console to the host serving the Console. A different process on that host and port can still intercept browser media requests."
+      "media_endpoint_discovery": "GET /api/v1/server/info reports the active bound HTTP/WebRTC listener when available; wildcard listeners are normalized by the Console to the host serving the Console. A different process on that host and port can still intercept browser media requests.",
+      "ai_workspace": "GET /console/ai serves a standalone AI operations workspace (not an extra tab): moderation review queue with acknowledge/resolve/reopen, snapshot and clip evidence, and erase; recent captures with authenticated content links; transcript live view with follow; analysis session start/stop; voice AI call dial/hangup; tenant quotas; and privacy consent load/save/withdraw/erase. Viewers are read-only, operator actions are permission-aware, polling stops when hidden or expired, and login preserves redirect=/console/ai."
     },
     "recording": {
       "status": "available",
@@ -1215,6 +1216,7 @@
     "docs/recipes/aigc-labeling.md",
     "docs/recipes/pre-air-moderation.md",
     "docs/recipes/ai-data-persistence.md",
-    "docs/recipes/ai-metrics.md"
+    "docs/recipes/ai-metrics.md",
+    "docs/recipes/console-ai-operations.md"
   ]
 }

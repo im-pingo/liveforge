@@ -259,7 +259,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 		if !customAPI && strings.HasPrefix(r.URL.Path, "/console") && !strings.HasPrefix(r.URL.Path, "/console/static/") {
 			if cfg.Console.Username != "" && !validateSession(r, cfg.Console) {
 				loginURL := "/console/login"
-				if r.URL.Path == "/console/publish" {
+				if consoleShellRoute(r.URL.Path) {
 					loginURL += "?redirect=" + url.QueryEscape(r.URL.Path)
 				}
 				http.Redirect(w, r, loginURL, http.StatusFound)
