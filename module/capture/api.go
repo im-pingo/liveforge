@@ -70,18 +70,22 @@ func (m *Module) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	started := time.Now()
 	artifact, err := m.store.create(KindSnapshot, key)
 	if err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	if err := m.captureSnapshot(r.Context(), stream, artifact); err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		m.failArtifact(artifact.ID, err)
 		failed, _ := m.store.get(artifact.ID)
 		writeJSON(w, captureHTTPStatus(err), failed)
 		return
 	}
+	m.observeSnapshot(time.Since(started), nil)
 	m.snapshots.Add(1)
 	ready, _ := m.store.get(artifact.ID)
 	writeJSON(w, http.StatusOK, ready)

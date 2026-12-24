@@ -86,6 +86,7 @@ Release artifacts remain conditional: source builds are available from the repos
 - Named backends and triggers: `analyze.backends` defines named backends that inherit top-level settings and override transport, sampling, tracks, and headers; publish events start one session per matching backend. `analyze.triggers` starts bounded sessions on alarm or moderation events, resolving alarm `device_id` through gb28181 when no stream key is present, with per-stream/event cooldown and `trigger_started`/`trigger_skipped` counters. See `docs/recipes/analyze-sampling.md`.
 - Cluster dedup: with a shared `cluster.relay_token`, RTMP relay pushes carry an HMAC-SHA256 marker over the stream key; the receiving cluster module verifies it in a synchronous publish hook and sets `cluster_relay=true`. `analyze.cluster_dedup` (default true) skips those publishers, incrementing `cluster_skips`, so origin and edge nodes do not analyze the same stream twice. A missing or mismatched token disables marking; RTSP/SRT/RTP/GB relays are not tagged.
 - Sessions starting mid-GOP backfill the cached GOP before the live cursor, so the first window begins on a keyframe with decoder context. Session views report state, counters, and a bounded last error; status adds `mode` and stream counters.
+- AI latency metrics: when the metrics module is enabled, each jobs or stream round-trip is recorded in `liveforge_analyze_roundtrip_seconds` (`mode`, `backend`, `result`). Backend responses may include an optional `gen_ai` block (`operation`, `provider`, `request_model`, `response_model`, `input_tokens`, `output_tokens`); with `metrics.otel_genai: true` (restart-required, default false) it feeds the OpenTelemetry GenAI histograms `gen_ai_client_operation_duration_seconds` and `gen_ai_client_token_usage` with sanitized, bounded labels. See `docs/recipes/ai-metrics.md`.
 
 ### Media Capture (Optional)
 
@@ -95,6 +96,7 @@ Release artifacts remain conditional: source builds are available from the repos
 - Rewind clips accept `from`/`to` as RFC 3339 wall-clock times or non-negative media DTS milliseconds in one time domain (or `from` plus `duration_seconds`/`default_clip_duration`); the capture module selects retained DVR segments through `core.DVRClipSource`, starts at the last keyframe at or before `from` for decoder context, excludes frames at or after `to`, normalizes the output timeline to zero, and sets `truncated` when only part of the range is retained. DVR unavailable returns 409 and an unretained range returns 422.
 - Artifacts use generated `cap_` IDs under `capture.output_dir`, are evicted oldest-first at `max_artifacts`, and are reaped after `retention`. Metadata is in memory. Capture and artifact reads require `streams:read`; status requires `server:read` and JSON responses use `Cache-Control: no-store`.
 - `capture.storage: s3` uploads completed artifacts to the S3-compatible bucket configured under `storage.s3` (endpoint, region, bucket, prefix, credential environment variable names, path style) and serves them through ranged GET reads behind `http.ServeContent`. Eviction and retention delete remote objects; startup lists the prefix and reaps objects older than `retention`. Recordings and DVR remain local in this release.
+- Snapshot latency is recorded in `liveforge_capture_snapshot_seconds{result}` from slot admission to a ready JPEG or failure when the metrics module is enabled; capacity rejections are not observed. See `docs/recipes/ai-metrics.md`.
 
 ### HLS WebVTT Subtitles (Optional)
 
@@ -168,6 +170,7 @@ Release artifacts remain conditional: source builds are available from the repos
 - AI notice: `voiceai.aigc_notice.enabled` sends a single-line notice `text` (up to 512 bytes, default `This call is handled by an AI assistant.`) in the start message, and an optional 16-bit mono PCM WAV `audio` at 8, 16, or 24 kHz (up to 30s) is resampled, encoded with the call codec, and played in paced 20 ms frames before the backend is dialed.
 - Twilio hang-up: the self-authenticated `POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}` endpoint (Basic auth with `voiceai.twilio.account_sid` and `voiceai.twilio.auth_token`; only when `protocol: twilio`) stops matching bridges, hangs up the SIP call, releases quota, and returns Twilio-shaped JSON errors (20404/20003/20001/21220).
 - `GET /api/v1/voiceai/status` reports protocol, effective sample rate, a credential-redacted endpoint, bounded counters (`marks`, `transfer_rejects`, `transfer_rate_limited`, `dial_rejects`, `dial_rate_limited`, and the existing counters), `aigc_notice_enabled`, and `aigc_notices` under `server:read` with `Cache-Control: no-store`.
+- Voice latency metrics: with the metrics module enabled, `liveforge_voiceai_turn_seconds` measures VAD `speech_end` to the first queued agent audio frame, `liveforge_voiceai_bargein_seconds` measures caller speech onset to playback cleared, and `liveforge_voiceai_asr_seconds{result}` measures recording transcription round-trips. The transcription response accepts an optional `gen_ai` block for the OTel GenAI histograms. See `docs/recipes/ai-metrics.md`.
 
 ### Tenant Quotas (Optional)
 
@@ -248,6 +251,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 | ARCH-033 unified HTTP header and idle timeouts | `module/api`, `module/webrtc`, and `module/metrics` `TestHTTPServerTimeouts`; `docs/recipes/auth-and-tls.md` |
 | PERF-001 bounded Stream ingress concurrency | `core/stream_capacity_test.go`, `core/stream_test.go`, and `BenchmarkStreamIngressMatrix` covering 1/8/32 streams with 0/4/16 readers under default and race suites |
 | PERF-007 bounded Prometheus cardinality and concurrent Gather | `module/metrics/metrics_test.go`, `module/metrics/collector_benchmark_test.go`, `TestMetricsConcurrentGatherProgressesWhileAdmissionLockHeld`, and `BenchmarkMetricsCardinalityMatrix` |
+| AI latency histograms and optional OTel GenAI metrics | `internal/genai/genai_test.go`, `module/analyze/metrics_test.go`, `module/voiceai/metrics_test.go`, `module/capture/metrics_test.go`, `module/metrics/metrics_test.go` (`TestMetricsOtelGenAIRequiresOptIn`), and `docs/recipes/ai-metrics.md` |
 
 ## Operations Documentation
 
@@ -261,6 +265,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - SIP Gateway: `docs/recipes/sipgateway-management.md`
 - Cluster relay: `docs/recipes/cluster-relay-operations.md`
 - Release artifact verification: `docs/recipes/release-verification.md`
+- AI latency metrics and OTel GenAI semantics: `docs/recipes/ai-metrics.md`
 
 Every operations recipe uses loopback-safe examples, authenticated requests, expected success/failure codes, diagnostics/metrics, rollback, and recovery. Each warns that `configs/liveforge.yaml` disables TLS/auth and uses `admin/admin`, so it must never be publicly exposed unchanged.
 

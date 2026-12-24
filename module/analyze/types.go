@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"path"
 
 	"github.com/im-pingo/liveforge/config"
@@ -70,6 +71,7 @@ type streamEventMessage struct {
 	JobID  string          `json:"job_id,omitempty"`
 	Window *jobWindow      `json:"window,omitempty"`
 	Events []analysisEvent `json:"events"`
+	GenAI  json.RawMessage `json:"gen_ai,omitempty"`
 }
 
 type jobWindow struct {

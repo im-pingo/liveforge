@@ -34,6 +34,7 @@ type Module struct {
 	cfg     atomic.Pointer[config.CaptureConfig]
 	store   *Store
 	command commandFunc
+	metrics *captureMetrics
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -74,6 +75,7 @@ func NewModule() *Module {
 		ctx:     ctx,
 		cancel:  cancel,
 		command: exec.CommandContext,
+		metrics: newCaptureMetrics(),
 		clips:   make(chan *clipRequest),
 	}
 	m.lastError.Store("")

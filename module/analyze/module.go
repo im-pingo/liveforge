@@ -16,6 +16,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 )
 
 // Module implements the optional out-of-process media analysis pipeline. It
@@ -26,6 +27,7 @@ type Module struct {
 	cfg     atomic.Pointer[config.AnalyzeConfig]
 	client  *http.Client
 	command commandFunc
+	metrics *analyzeMetrics
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -101,6 +103,7 @@ func NewModule() *Module {
 		sessions:  make(map[string]*session),
 		cooldowns: make(map[string]time.Time),
 		command:   exec.CommandContext,
+		metrics:   newAnalyzeMetrics(),
 		ctx:       ctx,
 		cancel:    cancel,
 		client: &http.Client{
@@ -438,13 +441,21 @@ func (m *Module) process(j *job) {
 	ctx, cancel := context.WithTimeout(m.ctx, timeout)
 	defer cancel()
 
-	events, err := postJob(ctx, m.client, backendCfg, j)
+	started := time.Now()
+	events, usage, hasUsage, err := postJob(ctx, m.client, backendCfg, j)
+	elapsed := time.Since(started)
+	m.observeRoundtrip(modeJobs, j.Backend, elapsed, err)
 	if err != nil {
+		genai.ObserveOperation(operationAnalyze, elapsed, genai.Usage{}, err)
 		m.jobsFailed.Add(1)
 		m.setLastError(err.Error())
 		slog.Warn("analysis job failed", "module", "analyze", "stream", j.StreamKey, "job", j.JobID, "error", err)
 		return
 	}
+	if !hasUsage {
+		usage = genai.Usage{}
+	}
+	genai.ObserveOperation(operationAnalyze, elapsed, usage, nil)
 	m.jobsSent.Add(1)
 	if len(events) == 0 {
 		return

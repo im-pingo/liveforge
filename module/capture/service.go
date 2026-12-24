@@ -38,16 +38,20 @@ func (m *Module) Snapshot(ctx context.Context, streamKey string) (core.CaptureAr
 		return core.CaptureArtifact{}, errors.New("capture capacity is exhausted")
 	}
 
+	started := time.Now()
 	artifact, err := m.store.create(KindSnapshot, streamKey)
 	if err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		return core.CaptureArtifact{}, err
 	}
 	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	if err := m.captureSnapshot(ctx, stream, artifact); err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		m.failArtifact(artifact.ID, err)
 		failed, _ := m.store.get(artifact.ID)
 		return captureArtifact(failed), err
 	}
+	m.observeSnapshot(time.Since(started), nil)
 	m.snapshots.Add(1)
 	ready, _ := m.store.get(artifact.ID)
 	return captureArtifact(ready), nil

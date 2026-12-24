@@ -396,6 +396,7 @@ func (b *bridge) twilioReadLoop(ctx context.Context, conn *websocket.Conn) {
 					continue
 				}
 				b.module.playback.Add(1)
+				b.recordTurn()
 				b.marks.add(payloadDuration(b.codec, callPayload))
 			}
 		case "clear":

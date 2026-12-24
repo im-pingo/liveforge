@@ -915,7 +915,12 @@
       "without_allowlist": "active scalar stream keys are admitted in creation order up to stream_detail_limit for one Collector lifetime; admitted keys are never evicted or replaced by churn",
       "with_allowlist": "only exact configured keys are eligible; the list is deduplicated and sorted once, and stream_detail_limit bounds each gather",
       "admission_snapshot": "first-time admission publishes an immutable atomic key snapshot; stable Gather resolves that snapshot without holding the admission mutex, while every lookup still validates the current stream instance and destroying state",
-      "operator_tradeoff": "use the management API for current stream detail or an exact allowlist for selected Prometheus labels"
+      "operator_tradeoff": "use the management API for current stream detail or an exact allowlist for selected Prometheus labels",
+      "ai_latency_histograms": "liveforge_analyze_roundtrip_seconds{mode,backend,result}, liveforge_voiceai_turn_seconds, liveforge_voiceai_bargein_seconds, liveforge_voiceai_asr_seconds{result}, and liveforge_capture_snapshot_seconds{result} are exported whenever the metrics module is enabled",
+      "otel_genai_default": false,
+      "otel_genai": "metrics.otel_genai: true (restart-required) registers gen_ai_client_operation_duration_seconds and gen_ai_client_token_usage with sanitized, bounded GenAI labels; disabled by default",
+      "gen_ai_contract": "analysis job responses, analysis stream events messages, and voiceai transcription responses accept an optional lenient gen_ai block with operation, provider, request_model, response_model, input_tokens, and output_tokens",
+      "ai_metrics_docs": "docs/recipes/ai-metrics.md"
     },
     "console": {
       "status": "available",
@@ -1209,6 +1214,7 @@
     "docs/recipes/privacy-controls.md",
     "docs/recipes/aigc-labeling.md",
     "docs/recipes/pre-air-moderation.md",
-    "docs/recipes/ai-data-persistence.md"
+    "docs/recipes/ai-data-persistence.md",
+    "docs/recipes/ai-metrics.md"
   ]
 }

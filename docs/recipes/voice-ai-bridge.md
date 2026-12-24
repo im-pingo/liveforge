@@ -201,7 +201,7 @@ With `transcribe.enabled`, the completed WAV is posted to `transcribe.endpoint` 
 {"segments":[{"start_ms":0,"end_ms":1200,"text":"hello","speaker":"caller","confidence":0.9}]}
 ```
 
-A single `{"text":"..."}` response is also accepted and becomes one segment covering the recording. Segments are written into the `transcript` module under the call's stream key with source `voiceai`, stable IDs (`call-<call_id>-<n>`), so a retried upload replaces rather than duplicates them. Reading them uses the normal transcript API or the `liveforge_get_transcript` MCP tool. The transcript module must be enabled; otherwise transcription fails and is counted in `transcribe_failures`.
+A single `{"text":"..."}` response is also accepted and becomes one segment covering the recording. Segments are written into the `transcript` module under the call's stream key with source `voiceai`, stable IDs (`call-<call_id>-<n>`), so a retried upload replaces rather than duplicates them. Reading them uses the normal transcript API or the `liveforge_get_transcript` MCP tool. The transcript module must be enabled; otherwise transcription fails and is counted in `transcribe_failures`. The response may also include an optional `gen_ai` object (`operation`, `provider`, `request_model`, `response_model`, `input_tokens`, `output_tokens`) that feeds the opt-in OTel GenAI histograms; it is ignored when malformed. See [ai-metrics.md](ai-metrics.md).
 
 With `aigc_notice.enabled`, the notice text is added to the backend `start` message (`aigc_notice`, and `customParameters.aigc_notice` in Twilio mode). When `aigc_notice.audio` is set, that 16-bit mono PCM WAV (8, 16, or 24 kHz, up to 30 seconds) is resampled to the bridge rate and played to the caller before the backend is dialed.
 
@@ -215,6 +215,8 @@ With `aigc_notice.enabled`, the notice text is added to the backend `start` mess
 ## Endpoint
 
 `GET /api/v1/voiceai/status` requires `server:read` and uses `Cache-Control: no-store`. It reports `enabled`, a credential-redacted `endpoint`, `protocol`, `sample_rate`, `stream_pattern`, `outbound_enabled`, `outbound_stream_prefix`, `active_calls`, `frames_sent`, `bytes_sent`, `playback_frames`, `clears`, `reconnects`, `speech_starts`, `barge_ins`, `dtmf_received`, `dtmf_sent`, `transfers`, `transfer_rejects`, `transfer_rate_limited`, `dial_rejects`, `dial_rate_limited`, `marks`, `recordings`, `recording_ms`, `transcriptions`, `transcribe_failures`, `archive_failures`, `dropped`, `quota_rejects`, `consent_skips`, `aigc_notice_enabled`, `aigc_notices`, and a bounded `last_error`.
+
+When the metrics module is enabled, latency histograms are also exported: `liveforge_voiceai_turn_seconds` (VAD `speech_end` to first agent audio queued), `liveforge_voiceai_bargein_seconds` (caller speech onset to playback cleared), and `liveforge_voiceai_asr_seconds{result}` (recording transcription round-trip). See [ai-metrics.md](ai-metrics.md) for buckets, labels, and acceptance queries.
 
 ## Limits
 

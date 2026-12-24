@@ -936,6 +936,7 @@ type MetricsConfig struct {
 	StreamDetail          bool     `yaml:"stream_detail"`
 	StreamDetailLimit     int      `yaml:"stream_detail_limit"`
 	StreamDetailAllowlist []string `yaml:"stream_detail_allowlist"`
+	OtelGenAI             bool     `yaml:"otel_genai"`
 }
 
 // APIConfig holds the management API settings.

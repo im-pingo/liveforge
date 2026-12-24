@@ -13,12 +13,15 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 )
 
 const (
 	streamReadLimit  = 4 << 20
 	streamMinBackoff = time.Second
 	streamMaxBackoff = 30 * time.Second
+	// maxPendingWindows bounds send timestamps kept for round-trip metrics.
+	maxPendingWindows = 256
 )
 
 // streamSession keeps one WebSocket session with an external analysis backend.
@@ -34,6 +37,9 @@ type streamSession struct {
 	done     chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	pendingMu sync.Mutex
+	pending   map[string]time.Time
 }
 
 func newStreamSession(s *session, startMsg *streamStart) *streamSession {
@@ -57,6 +63,7 @@ func newStreamSession(s *session, startMsg *streamStart) *streamSession {
 		timeout:  timeout,
 		queue:    make(chan *job, queueSize),
 		done:     make(chan struct{}),
+		pending:  make(map[string]time.Time),
 	}
 }
 
@@ -141,6 +148,7 @@ func (s *streamSession) run() {
 		s.session.setState("streaming")
 		err = s.pump(conn)
 		_ = conn.Close(websocket.StatusNormalClosure, "")
+		s.clearPending()
 		if s.isDone() {
 			return
 		}
@@ -247,6 +255,7 @@ func (s *streamSession) pump(conn *websocket.Conn) error {
 			if err != nil {
 				return err
 			}
+			s.recordSent(j.JobID)
 			s.session.windowsSent.Add(1)
 			if j.MediaBytes > 0 {
 				s.session.mediaBytes.Add(uint64(j.MediaBytes)) // #nosec G115 -- MediaBytes sums non-negative frame payload sizes.
@@ -262,10 +271,59 @@ func (s *streamSession) writeStop(conn *websocket.Conn) {
 	_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"stop"}`))
 }
 
+// recordSent remembers when one window was written so the matching events
+// response can be timed. The map is bounded; the oldest admitted window is
+// evicted when it is full.
+func (s *streamSession) recordSent(jobID string) {
+	if jobID == "" {
+		return
+	}
+	now := time.Now()
+	s.pendingMu.Lock()
+	if s.pending == nil {
+		s.pending = make(map[string]time.Time)
+	}
+	if len(s.pending) >= maxPendingWindows {
+		for id := range s.pending {
+			delete(s.pending, id)
+			break
+		}
+	}
+	s.pending[jobID] = now
+	s.pendingMu.Unlock()
+}
+
+func (s *streamSession) takeSent(jobID string) (time.Time, bool) {
+	if jobID == "" {
+		return time.Time{}, false
+	}
+	s.pendingMu.Lock()
+	sent, ok := s.pending[jobID]
+	if ok {
+		delete(s.pending, jobID)
+	}
+	s.pendingMu.Unlock()
+	return sent, ok
+}
+
+func (s *streamSession) clearPending() {
+	s.pendingMu.Lock()
+	clear(s.pending)
+	s.pendingMu.Unlock()
+}
+
 func (s *streamSession) handleMessage(data []byte) {
 	var message streamEventMessage
 	if err := json.Unmarshal(data, &message); err != nil {
 		return
+	}
+	if message.Type == "events" {
+		if sent, ok := s.takeSent(message.JobID); ok {
+			elapsed := time.Since(sent)
+			s.session.module.observeRoundtrip(modeStream, s.session.backend, elapsed, nil)
+			usage, _ := genai.Parse(message.GenAI)
+			genai.ObserveOperation(operationAnalyze, elapsed, usage, nil)
+		}
 	}
 	if message.Type != "events" || len(message.Events) == 0 {
 		return

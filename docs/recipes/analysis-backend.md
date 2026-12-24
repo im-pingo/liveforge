@@ -144,6 +144,38 @@ Limits enforced by LiveForge:
 - `data` is dropped when its JSON exceeds 8192 bytes.
 - Non-2xx responses, invalid JSON, and timeouts are counted as `jobs_failed`; the media path is unaffected.
 
+The response may include an optional `gen_ai` object reporting model usage;
+it is parsed leniently and never fails the job:
+
+```json
+{
+  "events": [{"type": "transcript", "text": "hello world"}],
+  "gen_ai": {
+    "operation": "chat",
+    "provider": "openai",
+    "request_model": "gpt-4o",
+    "response_model": "gpt-4o-2024-08-06",
+    "input_tokens": 120,
+    "output_tokens": 30
+  }
+}
+```
+
+Stream-mode `events` messages accept the same `gen_ai` object next to `job_id`
+and `events`. See [ai-metrics.md](ai-metrics.md) for the OTel GenAI histograms
+and label rules.
+
+## Metrics
+
+When the metrics module is enabled, each job or stream window round-trip is
+recorded in `liveforge_analyze_roundtrip_seconds` with `mode` (`jobs` or
+`stream`), `backend`, and `result` (`ok` or `error`) labels. Stream-mode
+round-trips measure from the window write until the matching `events` message
+arrives; unmatched or duplicate events are ignored. With
+`metrics.otel_genai: true`, the same calls also record
+`gen_ai_client_operation_duration_seconds` and `gen_ai_client_token_usage`
+when the backend returns a `gen_ai` block. See [ai-metrics.md](ai-metrics.md).
+
 ## Event Delivery
 
 Each non-empty result emits `core.EventAnalysisResult`. The notification module maps it to `on_analysis`:
@@ -237,7 +269,8 @@ CGO_ENABLED=0 go test ./... -count=1
   process; `pcm16k` converts G.711 in-process and other compressed audio only
   with the `audiocodec` build tag.
 - No backend-side job acknowledgement in jobs mode.
-- No Prometheus counters yet; use the status endpoint.
+- Latency and failures are exposed as Prometheus histograms when the metrics
+  module is enabled; per-job detail remains in the status endpoint and logs.
 - Streaming sessions are live-only; a disconnected backend misses windows
   instead of receiving a replay. Tune `queue_size` if short gaps are expected.
 - Jobs carry encoded media over HTTP; use TLS and a private network for production backends.

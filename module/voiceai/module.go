@@ -46,6 +46,7 @@ type Module struct {
 	server  *core.Server
 	gateway audioBridge
 	cfg     atomic.Pointer[config.VoiceAIConfig]
+	metrics *voiceaiMetrics
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -145,6 +146,7 @@ func NewModule(gateway audioBridge) *Module {
 	m := &Module{
 		gateway: gateway,
 		bridges: make(map[string]*bridge),
+		metrics: newVoiceAIMetrics(),
 		ctx:     ctx,
 		cancel:  cancel,
 	}
@@ -281,9 +283,11 @@ func (m *Module) processRecording(streamKey, callID, path string, duration time.
 	m.recordings.Add(1)
 	m.recordingMS.Add(uint64(duration.Milliseconds())) //nolint:gosec // recordings always report a positive duration
 	if cfg.Transcribe.Enabled {
+		started := time.Now()
 		ctx, cancel := context.WithTimeout(m.ctx, cfg.Transcribe.Timeout)
 		err := m.transcribeRecording(ctx, *cfg, streamKey, callID, path, duration)
 		cancel()
+		m.observeASR(time.Since(started), err)
 		if err != nil {
 			m.transcribeFailed.Add(1)
 			m.setLastError("voiceai transcribe: " + err.Error())

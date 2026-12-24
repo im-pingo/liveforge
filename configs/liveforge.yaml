@@ -625,6 +625,10 @@ metrics:
     stream_detail: false
     stream_detail_limit: 100
     stream_detail_allowlist: []
+    # Opt in to OpenTelemetry GenAI semantic-convention histograms for AI
+    # backend calls (gen_ai_client_operation_duration_seconds and
+    # gen_ai_client_token_usage). Requires a restart.
+    otel_genai: false
 api:
     enabled: true
     listen: ":8090"

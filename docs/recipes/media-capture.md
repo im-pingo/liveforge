@@ -232,5 +232,9 @@ the HTTP contract.
 - A publisher generation change or ring overwrite ends the current clip and
   marks it `truncated`; the artifact is still finalized when at least one frame
   was written.
+- When the metrics module is enabled, each snapshot request after slot
+  admission is recorded in `liveforge_capture_snapshot_seconds{result}` until
+  the JPEG is ready or fails; capacity rejections are not observed. See
+  [ai-metrics.md](ai-metrics.md).
 - The module is registered only when `capture.enabled` is true, before the API
   module snapshots routes.

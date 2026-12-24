@@ -89,6 +89,11 @@ type bridge struct {
 	connected  atomic.Bool
 	reconnects atomic.Uint64
 	framesSent atomic.Uint64
+
+	// turnStart is the Unix-nanosecond time when the caller's last speech run
+	// ended and the next agent audio is still awaited; zero means no turn is
+	// pending.
+	turnStart atomic.Int64
 }
 
 type startMessage struct {
@@ -253,14 +258,29 @@ func (b *bridge) detectSpeech(pcm []byte) {
 		b.module.speechStarts.Add(1)
 		bargeIn := b.cfg.VAD.BargeIn
 		if bargeIn && b.module.gateway != nil {
+			onset := b.vad.onset
 			b.stopPlayback()
 			b.module.bargeIns.Add(1)
+			if !onset.IsZero() {
+				b.module.observeBargeIn(time.Since(onset))
+			}
 		}
 		b.sendControl(controlMessage{Type: "speech_start", BargeIn: &bargeIn})
 	}
 	if ended {
+		b.turnStart.Store(time.Now().UnixNano())
 		b.sendControl(controlMessage{Type: "speech_end"})
 	}
+}
+
+// recordTurn observes the pending turn latency once agent audio is actually
+// queued into the call. Only the first accepted payload of a turn is timed.
+func (b *bridge) recordTurn() {
+	started := b.turnStart.Swap(0)
+	if started <= 0 {
+		return
+	}
+	b.module.observeTurn(time.Since(time.Unix(0, started)))
 }
 
 // sendControl queues one backend control message. Control messages are
@@ -278,6 +298,7 @@ func (b *bridge) stopPlayback() {
 	if b.module.gateway != nil {
 		b.module.gateway.ClearPlayback(b.key)
 	}
+	b.turnStart.Store(0)
 	for _, name := range b.marks.clear() {
 		b.emitMark(name)
 	}
@@ -610,6 +631,7 @@ func (b *bridge) readLoop(ctx context.Context, conn *websocket.Conn) {
 					continue
 				}
 				b.module.playback.Add(1)
+				b.recordTurn()
 				b.marks.add(payloadDuration(b.codec, payload))
 			}
 		case websocket.MessageText:

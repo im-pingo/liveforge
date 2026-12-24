@@ -202,12 +202,12 @@
     },
     "duration": {
       "type": "string",
-      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+      "pattern": "^-?(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
       "description": "Go time.Duration, for example 200ms, 30s, or 1h30m."
     },
     "nonnegative_duration": {
       "type": "string",
-      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$",
+      "pattern": "^(0|([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+)$",
       "description": "Non-negative Go time.Duration."
     },
     "nullable_boolean": {
@@ -2146,6 +2146,11 @@
           "uniqueItems": true,
           "default": [],
           "description": "Optional authoritative exact stream-key universe, deduplicated and sorted when the Collector is created, then subject to stream_detail_limit per scrape. When empty, lifetime creation-order admission applies."
+        },
+        "otel_genai": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt in to OpenTelemetry GenAI semantic-convention histograms (gen_ai_client_operation_duration_seconds and gen_ai_client_token_usage) for AI backend calls. Requires a restart; metrics must be enabled."
         }
       }
     },
