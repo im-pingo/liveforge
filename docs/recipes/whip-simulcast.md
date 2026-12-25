@@ -55,7 +55,7 @@ Omitted `layer`, `auto`, and `high` select the highest-ranked offered encoding.
 `low` selects the lowest-ranked encoding; an exact RID selects that encoding.
 The choice is fixed for that session. Unknown RIDs return 400; a non-Simulcast
 stream accepts only omitted `layer` or `auto`. Exhausted subscriber capacity
-returns 503. `GET /webrtc/session/{sessionId}/status` reports the selected RID in
+returns 503. `GET /webrtc/session/{resource}/status` reports the selected RID in
 the optional top-level `layer` field.
 
 All existing protocol outputs, recorders, and relays use the canonical parent

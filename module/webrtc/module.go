@@ -6,7 +6,6 @@ import (
 	"net"
 	"net/http"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +41,9 @@ type Module struct {
 	nextInitialBitrate   int64 // per-session override, set before NewPeerConnection
 	nextInitialBitrateMu sync.Mutex
 	whepTrackFactory     whepTrackFactory
+	// whepAdmissionHook is nil in production; tests set it to end a publisher
+	// generation at an exact WHEP admission stage.
+	whepAdmissionHook func(whepAdmissionStage)
 
 	metadataMu       sync.Mutex
 	metadataChannels map[string]map[*metadataChannel]struct{}
@@ -179,27 +181,32 @@ func (m *Module) Init(s *core.Server) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /webrtc/whip/{path...}", m.handleWHIP)
 	mux.HandleFunc("POST /webrtc/whep/{path...}", m.handleWHEP)
+	// GET patterns also serve HEAD.
+	mux.HandleFunc("GET /webrtc/whip/{path...}", m.handleWHIPEndpointGet)
+	mux.HandleFunc("GET /webrtc/whep/{path...}", m.handleWHEPEndpointGet)
+	mux.HandleFunc("GET /webrtc/session/{id}", m.handleSessionGet)
 	mux.HandleFunc("DELETE /webrtc/session/{id}", m.handleDelete)
 	mux.HandleFunc("PATCH /webrtc/session/{id}", m.handlePatch)
 	mux.HandleFunc("GET /webrtc/session/{id}/status", m.handleStatus)
 	mux.HandleFunc("OPTIONS /{path...}", m.handleOptions)
 
-	handler := corsMiddleware(mux)
 	if rl := cfg.Limits.RateLimit; rl.Enabled && rl.Rate > 0 {
 		m.limiter = ratelimit.NewWithTrustedProxies(rl.Rate, rl.Burst, rl.TrustedProxies)
 	}
 	m.rateCfg = cfg.Limits.RateLimit
+	// CORS wraps the rate limiter so browsers can read 429 responses.
+	limited := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m.limiterMu.RLock()
+		limiter := m.limiter
+		m.limiterMu.RUnlock()
+		if limiter != nil && !limiter.AllowRequest(r) {
+			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
 	m.httpSrv = &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			m.limiterMu.RLock()
-			limiter := m.limiter
-			m.limiterMu.RUnlock()
-			if limiter != nil && !limiter.AllowRequest(r) {
-				http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)
-				return
-			}
-			handler.ServeHTTP(w, r)
-		}),
+		Handler:           corsMiddleware(limited),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -368,21 +375,21 @@ func (m *Module) storeSession(s *Session) bool {
 	if m.closing || s.closed {
 		return false
 	}
-	m.sessions.Store(s.id, s)
+	m.sessions.Store(s.resource, s)
 	return true
 }
 
 // removeSession removes a session from the session map.
 func (m *Module) removeSession(s *Session) {
-	m.sessions.Delete(s.id)
+	m.sessions.Delete(s.resource)
 	if status, ok := s.statusResponse(); ok {
-		m.storeStatusTombstone(status)
+		m.storeStatusTombstone(s.resource, status)
 	}
 }
 
-// findSession looks up a session by ID.
-func (m *Module) findSession(id string) (*Session, bool) {
-	v, ok := m.sessions.Load(id)
+// findSession looks up a session by the resource segment of its URL.
+func (m *Module) findSession(resource string) (*Session, bool) {
+	v, ok := m.sessions.Load(resource)
 	if !ok {
 		return nil, false
 	}
@@ -409,39 +416,13 @@ func (m *Module) iceServersFromConfig() []webrtc.ICEServer {
 
 // handleDelete handles DELETE /webrtc/session/{id} to tear down a session.
 func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	sess, ok := m.findSession(id)
+	sess, ok := m.findSession(r.PathValue("id"))
 	if !ok {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
 	sess.Close()
 	w.WriteHeader(http.StatusOK)
-}
-
-// handlePatch handles PATCH /webrtc/session/{id} for ICE trickle candidates.
-func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	sess, ok := m.findSession(id)
-	if !ok {
-		http.Error(w, "session not found", http.StatusNotFound)
-		return
-	}
-
-	contentType := r.Header.Get("Content-Type")
-	if !strings.Contains(contentType, "application/trickle-ice-sdpfrag") {
-		http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
-		return
-	}
-
-	// For now, ICE trickle is optional. Just acknowledge the request.
-	_ = sess
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// handleOptions handles CORS preflight requests.
-func (m *Module) handleOptions(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // registerCodecs registers the codecs we support. Each codec gets exactly one
@@ -530,13 +511,19 @@ func registerCodecs(me *webrtc.MediaEngine) error {
 	return nil
 }
 
+// corsPreflightMaxAge lets browsers reuse a preflight result, so repeated
+// PATCH or DELETE requests to one session URL do not each spend a second
+// rate-limit token on OPTIONS. Chromium caps the value at 7200 seconds.
+const corsPreflightMaxAge = "7200"
+
 // corsMiddleware adds CORS headers for browser-based WebRTC clients.
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		w.Header().Set("Access-Control-Expose-Headers", "Location, Link")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-Match")
+		w.Header().Set("Access-Control-Expose-Headers", "Location, Link, ETag, Accept-Post, Accept-Patch, Retry-After")
+		w.Header().Set("Access-Control-Max-Age", corsPreflightMaxAge)
 		next.ServeHTTP(w, r)
 	})
 }

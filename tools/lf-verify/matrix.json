@@ -124,7 +124,33 @@
       {"package": "github.com/im-pingo/liveforge/module/voiceai", "test": "TestOutboundCallBridgesBackendAudio"},
       {"package": "github.com/im-pingo/liveforge/module/voiceai", "test": "TestBridgeBargeInClearsPlayback"}
     ],
-    "webrtc_metadata_channel": [{"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPMetadataDataChannel"}]
+    "webrtc_metadata_channel": [{"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPMetadataDataChannel"}],
+    "webrtc_conformance": [
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPAndWHEPResourcesAnswerGETWithoutContent"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPHeadAdvertisesDiscoveryProfile"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestOptionsAdvertisesAcceptedMediaTypes"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestOnReloadReplacesSignalingRateLimiter"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSessionURLIsNotThePublisherOrSubscriberID"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSDPContentTypeIsMatchedAsAMediaType"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPAnswerIsSendonlyForSendrecvOffer"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestBundleOnlySectionsCountAsActiveMedia"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPNotLiveReturnsConflictWithRetryAfter"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPGenerationRacesAreAnsweredAsNotLive"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPRejectsUnsupportedTrackCountsWith422"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSessionPatchFollowsTrickleICESemantics"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleBudgetStopsApplyingCandidates"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleCandidateBudgetIsPerSession"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleFragmentParserBoundsInput"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestCandidateSyntaxFollowsRFC8839"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestPeerConnectionTerminalStatesCloseSessions"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestCleanClientCloseReleasesSessions"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestDTLSFailureReleasesWHIPSession"},
+      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly"},
+      {"package": "github.com/im-pingo/liveforge/core", "test": "TestAddSubscriberForGenerationReportsInactiveGeneration"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestOpenAPIIncludesMiddlewareResponseStatuses"}
+    ]
   },
   "benchmarks": [
     {"name": "BenchmarkStreamIngressProductionStablePublisher", "max_ns_per_op": 150, "max_allocs_per_op": 0},

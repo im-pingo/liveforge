@@ -218,7 +218,13 @@
       "entrypoints": [
         "POST /webrtc/whip/{stream_key}",
         "POST /webrtc/whep/{stream_key}",
-        "GET /webrtc/session/{session_id}/status"
+        "GET|HEAD /webrtc/whip/{stream_key}",
+        "GET|HEAD /webrtc/whep/{stream_key}",
+        "GET|HEAD /webrtc/session/{resource}",
+        "PATCH /webrtc/session/{resource}",
+        "DELETE /webrtc/session/{resource}",
+        "OPTIONS /webrtc/whip/{stream_key}, /webrtc/whep/{stream_key}, /webrtc/session/{resource}",
+        "GET /webrtc/session/{resource}/status"
       ],
       "audio_codecs": [
         "opus",
@@ -233,6 +239,21 @@
       "negotiation": "Every source media kind requested by a non-zero receiving offer m-line must negotiate; media direction inherits session direction when absent, codec names must exactly match an rtpmap payload listed by that m-line, unsupported requested codecs return 415, internal track setup returns 500, and disabled or non-receiving source kinds remain intentionally omitted. When direct source audio is not offered, WHEP selects an offered Opus, PCMU, or PCMA target only when the configured audiocodec registry can convert it; target RTP formats are Opus 48 kHz stereo and G.711 8 kHz mono",
       "overwrite_recovery": "Atomic source and target-audio results preserve reader identity and exact overwrite counts; the retained result is discarded and only that reader advances to live. One pump exclusively owns each reader's condition wait, atomic read, and live advance. Source overwrite resets video pacing/DTS/PTS state, requests the TrackSender keyframe gate, refreshes latest same-generation parameter sets, and keeps established audio moving; audio-only resumes at the next live frame. Target-audio overwrite preserves clean video. Active expected target-audio EOF is target_audio_failed; close cancels and joins both reader pumps and releases target ownership once",
       "diagnostics": "WHEP status reports expected audio/video, first sample time and stable first_media_wait_ms, per-kind last-advance timestamps, generation, cursor, mode, recoverable no-input and media-stalled states, keyframe gate, target_audio_failed, negotiated-track media counters, actual RTP packets/bytes, received RTCP packets, codec validation, and bounded sample-write errors; real state transitions emit one structured contextual log while same-state frame updates do not; close captures one final monotonic transport snapshot; every expected kind must advance before playing and after a stall; mixed feeds remain waiting-keyframe while video interframes are discarded before the first IDR; Console names only stale expected kinds from server timestamps; terminal states reject ordinary late updates; closed sessions retain at most 64 status tombstones for up to two minutes",
+      "http_conformance": "WHIP follows RFC 9725 and WHEP follows draft-ietf-wish-whep-05 HTTP semantics: POST returns 201 with Content-Type application/sdp, Location /webrtc/session/{resource}, and a unique strong quoted ETag fixed for the session; {resource} is an unguessable 32-hex-digit token distinct from the publisher or subscriber ID, and that ID returns 404 on GET, HEAD, PATCH, DELETE, and status (OPTIONS preflights answer any path); the WHEP status session_id field is that subscriber ID, not a session URL token; GET and HEAD on WHIP endpoints and session URLs return 204 without content; GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel=\"profile\", HEAD carrying the same status and headers as GET; unknown sessions return 404; OPTIONS returns 200 with Accept-Post on endpoints and Accept-Patch only on session URLs; Content-Type is matched as a media type, case-insensitive with parameters ignored; CORS allows GET, HEAD, POST, PATCH, DELETE, OPTIONS, permits If-Match, exposes Location, Link, ETag, Accept-Post, Accept-Patch, Retry-After, sets Access-Control-Max-Age 7200 on preflights, and also covers rate-limited 429 responses; OPTIONS stays inside the limits.rate_limit signaling limiter, so a rate-limited preflight is a CORS failure in browsers",
+      "answer_direction": "WHIP answers sending audio and video m-lines as recvonly and returns 422 for zero or more than one sending audio/video m-line (simulcast offers allow one sending video plus at most one shared audio m-line); a section is active when its port is non-zero or it carries a=bundle-only, and its direction is the first media-level direction attribute, then the session-level one, then sendrecv; WHEP rewrites sendrecv audio/video sections to a single recvonly attribute so answers are sendonly; answers advertise a=rtcp-mux and never a=rtcp-mux-only; WHEP for a missing, non-publishing, or startup-unavailable stream, or when the publisher or simulcast generation ends during setup, returns 409 with Retry-After: 2; a non-SDP Content-Type returns 415 and an offer above 1 MiB returns 413",
+      "trickle_ice": "PATCH /webrtc/session/{resource} accepts application/trickle-ice-sdpfrag with media-type parameters ignored: 404 unknown session, 422 for an application/sdp body (no counter-offer pending), 415 for other media types, 412 when If-Match lists neither * nor a strongly matching tag (every field line and comma-separated entry is evaluated; weak tags never match), 413 above 64 KiB, 400 for malformed fragments, empty or conflicting ice-ufrag/ice-pwd, more than 256 candidates, or candidate lines missing the RFC 8839 mandatory fields, 422 for ICE restart with the session left up, and 204 without body or ETag for valid candidates; a missing If-Match is accepted; well-formed candidates with unsupported transport or unresolvable address are discarded silently, and each session applies at most 256 remote candidates over all PATCH requests and silently discards later ones",
+      "gathering": "answers wait up to 500 ms for ICE gathering completion; candidates discovered after the 201 answer are not trickled",
+      "session_lifetime": "WHIP and WHEP sessions close on DELETE, ICE failed or closed, or PeerConnection failed or closed; a clean client close sends DTLS close_notify and pion closes the PeerConnection (LiveForge does not set DisableCloseByDTLS), so the session is released within milliseconds; a DTLS handshake failure also releases it; an abrupt client loss is released when ICE fails, about 30 seconds with pion default timeouts (5 s to disconnected plus 25 s to failed), or at once by DELETE",
+      "unsupported": [
+        "ICE restart",
+        "Link rel=ice-server response headers; configure webrtc.ice_servers instead",
+        "server-side trickle after the 201 answer"
+      ],
+      "deviations": [
+        "a missing If-Match on trickle PATCH is accepted instead of answered with 428 (RFC 9725 section 4.3.1), because each session has exactly one ICE session",
+        "answers omit a=rtcp-mux-only, which RFC 9725 section 4.4.1 asks for but RFC 8858 sections 3 and 4.3 forbid in an SDP answer"
+      ],
+      "docs": "docs/recipes/webrtc-whip-whep-conformance.md",
       "verification": "The tagged Chromium matrix covers SIP publish to GB28181 receive plus WHEP, GB28181 publish to SIP receive plus WHEP, and WHIP H.264/Opus publish to SIP and GB28181 receive plus WHEP when Chromium advertises H.264; missing browser H.264 capability is an explicit environment skip, and Pion negotiation tests remain mandatory; set LIVEFORGE_PROTOCOL_MATRIX_SOAK to extend per-second advancement checks"
     },
     {
@@ -769,7 +790,7 @@
       "server_info": "GET /api/v1/server/info includes capabilities.audio_transcoding, which is true only when configured G.711 A-law and mu-law to AAC paths are available in this process; endpoint_schemes.dvr reports the actual http/https scheme of the bound DVR listener and endpoints.dvr reports its non-zero bound port after initialization",
       "recording_media": "Only completed recordings are downloadable or playable; active and failed recordings return HTTP 409 with a JSON error and no media body",
       "gb28181": "protocol-specific device/channel endpoints may return direct JSON",
-      "webrtc": "SDP success and plain-text errors; requested WHEP codec mismatch returns 415, internal track setup returns 500, and WHEP session status returns JSON diagnostics"
+      "webrtc": "SDP success and plain-text errors; WHIP POST returns 201 with Content-Type application/sdp, an opaque Location session URL, and a strong ETag, and 422 for unsupported sending track counts; WHEP POST returns 201 with the same headers, 409 with Retry-After: 2 while the stream is not live or its generation ends during setup, and 415 for a requested codec mismatch; GET and HEAD on WHIP endpoints and session URLs return 204 without content, while GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and the WHEP profile Link; OPTIONS returns 200 with Accept-Post or Accept-Patch; PATCH /webrtc/session/{resource} returns 204, 400, 404, 412, 413, 415, or 422; DELETE returns 200 or 404; internal track setup returns 500, and WHEP session status returns JSON diagnostics"
     },
     "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled and a target matching voiceai.outbound.allowlist, bounded by voiceai.outbound.rate_limit per rate_window; 403 outside the allowlist, 429 when rate-limited, over quota, or the gateway is at capacity); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} is the Twilio-compatible Basic-authenticated hang-up endpoint used by voiceai.protocol=twilio backends (self-authenticated without a management token; 404 when twilio.auth_token is unset or the call is unknown); JSON responses use Cache-Control: no-store"
   },
@@ -1115,6 +1136,26 @@
       "fmp4": "emsg events with scheme urn:liveforge:aigc:2026 and JSON data for labels whose DTS falls in the window",
       "metadata": "capture artifacts and recording .liveforge.json metadata include the stream's aigc state at creation; GET /api/v1/streams includes aigc when present",
       "docs": "docs/recipes/aigc-labeling.md"
+    },
+    "webrtc_conformance": {
+      "status": "WHIP RFC 9725 and WHEP draft-ietf-wish-whep-05 HTTP semantics",
+      "resources": "POST /webrtc/whip/{stream_key} and POST /webrtc/whep/{stream_key} return 201 with Content-Type application/sdp, Location /webrtc/session/{resource}, and a strong quoted ETag; {resource} is an unguessable 32-hex-digit token distinct from the publisher or subscriber ID, and that ID returns 404 on GET, HEAD, PATCH, DELETE, and status (OPTIONS preflights answer any path); GET and HEAD on WHIP endpoints and session URLs return 204 without content; GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel=\"profile\", HEAD carrying the same status and headers as GET; unknown sessions return 404; OPTIONS returns 200 with Accept-Post on endpoints and Accept-Patch only on session URLs; DELETE /webrtc/session/{resource} closes the session and returns 200",
+      "cors": "GET, HEAD, POST, PATCH, DELETE, OPTIONS; allows If-Match; exposes Location, Link, ETag, Accept-Post, Accept-Patch, Retry-After; preflights carry Access-Control-Max-Age 7200; rate-limited 429 responses carry CORS headers; OPTIONS shares the limits.rate_limit signaling limiter, so a rate-limited preflight surfaces as a CORS failure in browsers",
+      "answers": "WHIP answers sending audio and video m-lines as recvonly and returns 422 for zero or more than one sending audio/video m-line (simulcast offers allow one sending video plus at most one shared audio m-line); a section is active when its port is non-zero or it carries a=bundle-only, and its direction is the first media-level direction attribute, then the session-level one, then sendrecv; WHEP rewrites sendrecv audio/video sections to a single recvonly attribute so answers are sendonly; answers advertise a=rtcp-mux and never a=rtcp-mux-only; WHEP for a missing, non-publishing, or startup-unavailable stream, or when the publisher or simulcast generation ends during setup, returns 409 with Retry-After: 2; a non-SDP Content-Type returns 415 and an offer above 1 MiB returns 413",
+      "trickle_patch": "PATCH /webrtc/session/{resource} accepts application/trickle-ice-sdpfrag with media-type parameters ignored: 404 unknown session, 422 for an application/sdp body (no counter-offer pending), 415 for other media types, 412 when If-Match lists neither * nor a strongly matching tag (every field line and comma-separated entry is evaluated; weak tags never match), 413 above 64 KiB, 400 for malformed fragments, empty or conflicting ice-ufrag/ice-pwd, more than 256 candidates, or candidate lines missing the RFC 8839 mandatory fields, 422 for ICE restart with the session left up, and 204 without body or ETag for valid candidates; a missing If-Match is accepted; well-formed candidates with unsupported transport or unresolvable address are discarded silently, and each session applies at most 256 remote candidates over all PATCH requests and silently discards later ones",
+      "gathering": "answers wait up to 500 ms for ICE gathering completion; candidates discovered after the 201 answer are not trickled",
+      "session_lifetime": "WHIP and WHEP sessions close on DELETE, ICE failed or closed, or PeerConnection failed or closed; a clean client close sends DTLS close_notify and pion closes the PeerConnection (LiveForge does not set DisableCloseByDTLS), so the session is released within milliseconds; a DTLS handshake failure also releases it; an abrupt client loss is released when ICE fails, about 30 seconds with pion default timeouts (5 s to disconnected plus 25 s to failed), or at once by DELETE",
+      "unsupported": [
+        "ICE restart",
+        "Link rel=ice-server response headers; configure webrtc.ice_servers instead",
+        "server-side trickle after the 201 answer"
+      ],
+      "deviations": [
+        "a missing If-Match on trickle PATCH is accepted instead of answered with 428 (RFC 9725 section 4.3.1), because each session has exactly one ICE session",
+        "answers omit a=rtcp-mux-only, which RFC 9725 section 4.4.1 asks for but RFC 8858 sections 3 and 4.3 forbid in an SDP answer"
+      ],
+      "verification": "CGO_ENABLED=0 go test ./module/webrtc -run 'TestWHIPAndWHEPResourcesAnswerGETWithoutContent|TestWHEPHeadAdvertisesDiscoveryProfile|TestOptionsAdvertisesAcceptedMediaTypes|TestOnReloadReplacesSignalingRateLimiter|TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer|TestSessionURLIsNotThePublisherOrSubscriberID|TestSDPContentTypeIsMatchedAsAMediaType|TestWHEPAnswerIsSendonlyForSendrecvOffer|TestBundleOnlySectionsCountAsActiveMedia|TestWHEPNotLiveReturnsConflictWithRetryAfter|TestWHEPGenerationRacesAreAnsweredAsNotLive|TestWHIPRejectsUnsupportedTrackCountsWith422|TestSessionPatchFollowsTrickleICESemantics|TestTrickleBudgetStopsApplyingCandidates|TestTrickleCandidateBudgetIsPerSession|TestTrickleFragmentParserBoundsInput|TestCandidateSyntaxFollowsRFC8839|TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia|TestPeerConnectionTerminalStatesCloseSessions|TestCleanClientCloseReleasesSessions|TestDTLSFailureReleasesWHIPSession|TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly' -count=1; CGO_ENABLED=0 go test ./core -run 'TestAddSubscriberForGenerationReportsInactiveGeneration|TestSimulcast' -count=1; CGO_ENABLED=0 go test ./module/api -run 'TestOpenAPIIncludesMiddlewareResponseStatuses' -count=1",
+      "docs": "docs/recipes/webrtc-whip-whep-conformance.md"
     }
   },
   "review_hardening": {
@@ -1206,6 +1247,25 @@
     "WebRTC browser publishing and playback require correct ICE/TURN and secure-context configuration in real deployments.",
     "Simulcast selection is fixed per WHEP session; local pause does not control upstream encoders or guarantee network bandwidth savings."
   ],
+  "watch_list": [
+    {
+      "topic": "Media over QUIC (MoQ)",
+      "status": "not implemented; MoQ Transport is draft-ietf-moq-transport-23 (2026-11-02) and not an RFC; drafts 14, 16, 17, and 23 do not interoperate",
+      "signals": "Meta Instagram Live MoQ ingest (2026-10-12), MediaMTX native MoQ (2026-08-05), Cloudflare MoQ relay API beta (2026-07-31), Pipecat MOQTransport",
+      "re_evaluate": "when MoQ Transport is published as an RFC or a frozen draft with at least two interoperable implementations you must talk to, or when a target CDN, player, or deployment needs a MoQ relay"
+    },
+    {
+      "topic": "C2PA live video",
+      "status": "not implemented; C2PA 2.3 Chapter 19 Live Video and C2PA 2.5 section 16 Live Media exist, but c2pa-rs keeps live video behind the unstable_live_video feature flag (PR #2631), c2patool exposes live-video-sign, and the dash.js live integration is open PR #5102",
+      "alternative": "LiveForge labels AI-generated streams in-band with H.264/H.265 SEI, fMP4 emsg, HLS EXT-X-DATERANGE, and optional burn-in",
+      "re_evaluate": "when c2pa-rs removes the unstable_live_video gate and a stable live HLS/DASH signing and validation path exists"
+    },
+    {
+      "topic": "WHEP draft",
+      "status": "implemented against draft-ietf-wish-whep-05 (document dated 2026-10-11, posted 2026-10-12; IESG state AD Evaluation::Revised I-D Needed on 2026-12-25, so a revised draft is expected), which may change before publication; WHIP is RFC 9725 (2025-03)",
+      "re_evaluate": "when a new WHEP draft or the RFC is published; diff HTTP resources, trickle PATCH, and the conformance matrix in docs/recipes/webrtc-whip-whep-conformance.md, then rerun its verification"
+    }
+  ],
   "recipes": [
     "docs/recipes/source-build.md",
     "docs/recipes/docker-local.md",
@@ -1247,6 +1307,7 @@
     "docs/recipes/ai-metrics.md",
     "docs/recipes/console-ai-operations.md",
     "docs/recipes/ai-backend-examples.md",
-    "docs/recipes/gb28181-voice-broadcast-cascade.md"
+    "docs/recipes/gb28181-voice-broadcast-cascade.md",
+    "docs/recipes/webrtc-whip-whep-conformance.md"
   ]
 }

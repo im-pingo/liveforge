@@ -164,7 +164,7 @@ func TestWHIPSimulcastReplacementJoinsIngestAndRejectsLateTracks(t *testing.T) {
 	family := awaitSimulcast(t, server, "live/replace-layers", func(*core.SimulcastFamily) bool { return true })
 	parent, _ := server.StreamHub().Find("live/replace-layers")
 	old := parent.Publisher()
-	sess, ok := m.findSession(old.ID())
+	sess, ok := findSessionByID(m, old.ID())
 	if !ok {
 		t.Fatal("WHIP session missing")
 	}

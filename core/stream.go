@@ -1320,13 +1320,28 @@ func (s *Stream) addSubscriberLocked(protocol string) error {
 	return nil
 }
 
+// ErrPublisherGenerationInactive reports that the publisher generation a
+// caller captured has ended or been replaced; callers may retry against the
+// next generation.
+var ErrPublisherGenerationInactive = errors.New("publisher generation is no longer active")
+
+type inactiveGenerationError struct{ generation uint64 }
+
+func (e inactiveGenerationError) Error() string {
+	return fmt.Sprintf("publisher generation %d is no longer active", e.generation)
+}
+
+func (e inactiveGenerationError) Is(target error) bool {
+	return target == ErrPublisherGenerationInactive
+}
+
 // AddSubscriberForGeneration admits a subscriber and returns a release function
 // that can only remove the lease created for this publisher generation.
 func (s *Stream) AddSubscriberForGeneration(protocol string, generation uint64) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state != StreamStatePublishing || s.publisherGeneration != generation {
-		return nil, fmt.Errorf("publisher generation %d is no longer active", generation)
+		return nil, inactiveGenerationError{generation: generation}
 	}
 	if err := s.addSubscriberLocked(protocol); err != nil {
 		return nil, err

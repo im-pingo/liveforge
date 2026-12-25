@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/im-pingo/liveforge/core"
@@ -18,6 +17,29 @@ import (
 )
 
 type whepTrackFactory func(*webrtc.PeerConnection, webrtc.RTPCodecCapability, string, string, string) (*TrackSender, error)
+
+// whepAdmissionStage names a point in WHEP admission after which the source
+// publisher generation can still end before the request commits to it.
+type whepAdmissionStage int
+
+const (
+	// whepStageBeforeAcquire: a simulcast family was found but not acquired.
+	whepStageBeforeAcquire whepAdmissionStage = iota
+	// whepStageBeforeStartupWait: the pending startup was captured but not
+	// yet awaited.
+	whepStageBeforeStartupWait
+	// whepStageBeforeSubscribe: startup is ready but the subscriber is not
+	// yet admitted to its generation.
+	whepStageBeforeSubscribe
+)
+
+// atWHEPAdmissionStage runs the test hook for stage; it does nothing in
+// production, where the hook is nil.
+func (m *Module) atWHEPAdmissionStage(stage whepAdmissionStage) {
+	if m.whepAdmissionHook != nil {
+		m.whepAdmissionHook(stage)
+	}
+}
 
 // handleWHEP handles POST /webrtc/whep/{path...} for WHEP playback.
 func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
@@ -51,8 +73,7 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 		releaseConnOnce.Do(m.server.ReleaseConn)
 	}
 
-	contentType := r.Header.Get("Content-Type")
-	if !strings.Contains(contentType, "application/sdp") {
+	if !isSDPContentType(r.Header.Get("Content-Type")) {
 		releaseConn()
 		http.Error(w, "Content-Type must be application/sdp", http.StatusUnsupportedMediaType)
 		return
@@ -76,12 +97,13 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 
 	// Normalize H264 fmtp in the offer so pion can match it.
 	offer.SDP = normalizeH264Offer(offer.SDP)
+	offer.SDP = receiveOnlyWHEPOffer(offer.SDP)
 
 	// Find the stream.
 	stream, ok := m.server.StreamHub().Find(streamKey)
 	if !ok || stream.State() != core.StreamStatePublishing {
 		releaseConn()
-		http.Error(w, "stream not found or not publishing", http.StatusNotFound)
+		rejectWHEPNotLive(w, "stream not found or not publishing")
 		return
 	}
 	parentStream := stream
@@ -91,15 +113,19 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 	var selectedLayer string
 	if family := stream.Simulcast(); family != nil {
 		selectedFamily = family
+		m.atWHEPAdmissionStage(whepStageBeforeAcquire)
 		var err error
 		stream, selectedLayer, releaseSubscriber, err = family.Acquire(r.URL.Query().Get("layer"), "webrtc")
 		if err != nil {
 			releaseConn()
-			status := http.StatusServiceUnavailable
-			if errors.Is(err, core.ErrUnknownSimulcastLayer) {
-				status = http.StatusBadRequest
+			switch {
+			case errors.Is(err, core.ErrUnknownSimulcastLayer):
+				http.Error(w, err.Error(), http.StatusBadRequest)
+			case generationEnded(err):
+				rejectWHEPNotLive(w, err.Error())
+			default:
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			}
-			http.Error(w, err.Error(), status)
 			return
 		}
 	} else if layer := r.URL.Query().Get("layer"); layer != "" && layer != "auto" {
@@ -120,22 +146,23 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 		pending, lifecycleStartup, active = captureWHEPSimulcastStartup(parentStream, stream, selectedFamily)
 		if !active {
 			releaseConn()
-			http.Error(w, "simulcast publisher generation ended", http.StatusNotFound)
+			rejectWHEPNotLive(w, "simulcast publisher generation ended")
 			return
 		}
 	}
 	if pending.Generation == 0 || !stream.IsPublisherGeneration(pending.Generation) {
 		releaseConn()
-		http.Error(w, "stream startup unavailable", http.StatusNotFound)
+		rejectWHEPNotLive(w, "stream startup unavailable")
 		return
 	}
+	m.atWHEPAdmissionStage(whepStageBeforeStartupWait)
 	startup, ready := waitWHEPStartup(r.Context(), stream, pending)
 	if !ready {
 		releaseConn()
 		if r.Context().Err() != nil {
 			http.Error(w, "WHEP startup canceled", http.StatusServiceUnavailable)
 		} else {
-			http.Error(w, "stream startup unavailable", http.StatusNotFound)
+			rejectWHEPNotLive(w, "stream startup unavailable")
 		}
 		return
 	}
@@ -146,11 +173,16 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 
 	// Track subscriber limit.
 	if releaseSubscriber == nil {
+		m.atWHEPAdmissionStage(whepStageBeforeSubscribe)
 		var err error
 		releaseSubscriber, err = stream.AddSubscriberForGeneration("webrtc", startup.Generation)
 		if err != nil {
 			releaseConn()
-			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			if generationEnded(err) {
+				rejectWHEPNotLive(w, err.Error())
+			} else {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			}
 			return
 		}
 	}
@@ -331,10 +363,10 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		slog.Debug("WHEP peer connection state", "module", "webrtc", "session", sessionID, "state", state)
-		switch state {
-		case webrtc.PeerConnectionStateConnected:
+		if state == webrtc.PeerConnectionStateConnected {
 			markConnected()
-		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
+		}
+		if closesSession(state) {
 			sess.Close()
 		}
 	})
@@ -352,31 +384,13 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	gatherComplete := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(answer); err != nil {
 		sess.Close()
 		http.Error(w, fmt.Sprintf("set local description: %v", err), http.StatusInternalServerError)
 		return
 	}
-
-	// Wait for at least one ICE candidate or gathering complete,
-	// whichever comes first. Avoids blocking on slow STUN/TURN
-	// servers in LAN environments where host candidates suffice.
-	gatherDone := make(chan struct{})
-	var gatherOnce sync.Once
-	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil { // gathering complete
-			gatherOnce.Do(func() { close(gatherDone) })
-		}
-	})
-	pc.OnICEGatheringStateChange(func(state webrtc.ICEGatheringState) {
-		if state == webrtc.ICEGatheringStateComplete {
-			gatherOnce.Do(func() { close(gatherDone) })
-		}
-	})
-	select {
-	case <-gatherDone:
-	case <-time.After(500 * time.Millisecond):
-	}
+	waitForICEGathering(gatherComplete)
 
 	// "live" (default): send GOP cache like other protocols for immediate
 	// playback. "realtime" is explicit low-latency mode and waits for the next
@@ -399,8 +413,9 @@ func (m *Module) handleWHEP(w http.ResponseWriter, r *http.Request) {
 		sess.Close()
 	}()
 
-	w.Header().Set("Content-Type", "application/sdp")
-	w.Header().Set("Location", "/webrtc/session/"+sessionID)
+	w.Header().Set("Content-Type", sdpContentType)
+	w.Header().Set("Location", "/webrtc/session/"+sess.resource)
+	w.Header().Set("ETag", sess.etag)
 	w.WriteHeader(http.StatusCreated)
 	w.Write([]byte(pc.LocalDescription().SDP))
 
@@ -415,11 +430,14 @@ func (m *Module) createWHEPTrackSender(pc *webrtc.PeerConnection, capability web
 	if err != nil {
 		return nil, fmt.Errorf("create local track: %w", err)
 	}
-	sender, err := pc.AddTrack(track)
+	// WHEP answers are sendonly (draft-ietf-wish-whep-05 §4.3.6).
+	transceiver, err := pc.AddTransceiverFromTrack(track, webrtc.RTPTransceiverInit{
+		Direction: webrtc.RTPTransceiverDirectionSendonly,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("add local track: %w", err)
 	}
-	return NewTrackSender(sessionID, track, sender), nil
+	return NewTrackSender(sessionID, track, transceiver.Sender()), nil
 }
 
 func normalizeWHEPMode(value string) string {
@@ -562,7 +580,7 @@ func offerRequestsMedia(parsed *sdp.SessionDescription, media string) bool {
 }
 
 func mediaDescriptionRequestsReceive(parsed *sdp.SessionDescription, description *sdp.MediaDescription) bool {
-	if description.MediaName.Port.Value == 0 {
+	if !mediaSectionActive(description) {
 		return false
 	}
 	if receives, specified := directionRequestsReceive(description.Attributes); specified {

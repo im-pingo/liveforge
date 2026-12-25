@@ -2203,7 +2203,7 @@ paths:
       tags: [webrtc]
       operationId: publishWHIP
       summary: Publish with a WHIP SDP offer
-      description: RID simulcast requires stream.simulcast.enabled and one active video m-line with one to three configured sending RIDs. Each RID must appear exactly once in the simulcast send list. Disabled, malformed, unknown, duplicate, initially paused, alternative, or legacy SSRC SIM offers return 400 before publisher/session allocation. Highest configured max_bitrate among offered RIDs is canonical, with lexical RID tie-break; bitrate values rank layers and do not configure the sender encoder.
+      description: RID simulcast requires stream.simulcast.enabled and one active video m-line with one to three configured sending RIDs. Each RID must appear exactly once in the simulcast send list. Disabled, malformed, unknown, duplicate, initially paused, alternative, or legacy SSRC SIM offers return 400 before publisher/session allocation. Highest configured max_bitrate among offered RIDs is canonical, with lexical RID tie-break; bitrate values rank layers and do not configure the sender encoder. At most one sending video and one sending audio m-line are accepted; more or none return 422. Answers are recvonly and carry a strong ETag for trickle ICE.
       security: [{streamBearerAuth: []}, {streamToken: []}, {}]
       requestBody: {required: true, description: SDP offer body; limited to 1 MiB (1048576 bytes)., content: {application/sdp: {schema: {type: string}}}}
       responses:
@@ -2213,16 +2213,36 @@ paths:
         '408': {$ref: '#/components/responses/MediaRequestTimeout'}
         '413': {$ref: '#/components/responses/MediaTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/MediaUnprocessableOffer'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
         '500': {$ref: '#/components/responses/MediaInternalError'}
         '503': {$ref: '#/components/responses/MediaUnavailable'}
+    get:
+      tags: [webrtc]
+      operationId: getWHIPEndpoint
+      summary: Probe a WHIP endpoint
+      description: GET returns 204 without content; a WHIP endpoint has no representation (RFC 9725 §4.1).
+      security: []
+      responses:
+        '204': {description: WHIP endpoint exists; no content}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWHIPEndpoint
+      summary: Probe a WHIP endpoint without a body
+      description: HEAD returns 204 without content, like GET.
+      security: []
+      responses:
+        '204': {description: WHIP endpoint exists; no content}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWHIP
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Post application/sdp (RFC 9725 §4.2). A preflight rejected by the per-IP rate limiter fails in browsers as a CORS error, because preflights need a 2xx status.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Post: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
   /webrtc/whep/{streamKey}:
     servers:
@@ -2236,6 +2256,7 @@ paths:
       tags: [webrtc]
       operationId: playWHEP
       summary: Play with a WHEP SDP offer
+      description: Answers are sendonly; sendrecv offer sections are treated as recvonly. A stream without a live publisher returns 409 with Retry-After (draft-ietf-wish-whep-05 §4.3.6, §4.3.9), and the 201 response carries a strong ETag for trickle ICE.
       parameters:
         - name: layer
           in: query
@@ -2247,33 +2268,73 @@ paths:
         '201': {$ref: '#/components/responses/SDPAnswer'}
         '400': {$ref: '#/components/responses/MediaBadRequest'}
         '401': {$ref: '#/components/responses/MediaUnauthorized'}
-        '404': {$ref: '#/components/responses/MediaNotFound'}
         '408': {$ref: '#/components/responses/MediaRequestTimeout'}
+        '409': {$ref: '#/components/responses/MediaConflict'}
         '413': {$ref: '#/components/responses/MediaTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
         '500': {$ref: '#/components/responses/MediaInternalError'}
         '503': {$ref: '#/components/responses/MediaUnavailable'}
+    get:
+      tags: [webrtc]
+      operationId: getWHEPEndpoint
+      summary: Probe a WHEP endpoint
+      description: GET returns 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel="profile" (draft-ietf-wish-whep-05 §4.1). HEAD returns the same status and headers.
+      security: []
+      responses:
+        '200': {description: WHEP endpoint exists; no content, headers: {Link: {required: true, schema: {type: string}}, Content-Type: {required: true, schema: {type: string}}}}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWHEPEndpoint
+      summary: Discover a WHEP endpoint
+      description: HEAD returns the same status and headers as GET, 200 with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel="profile", and no body, advertising the WHEP discovery profile (draft-ietf-wish-whep-05 §4.2).
+      security: []
+      responses:
+        '200': {description: WHEP endpoint exists; advertises the WHEP discovery profile, headers: {Link: {required: true, schema: {type: string}}, Content-Type: {required: true, schema: {type: string}}}}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWHEP
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Post application/sdp (draft-ietf-wish-whep-05 §4.4). A preflight rejected by the per-IP rate limiter fails in browsers as a CORS error, because preflights need a 2xx status.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Post: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
-  /webrtc/session/{sessionId}:
+  /webrtc/session/{resource}:
     servers:
       - url: '{scheme}://127.0.0.1:8443'
         description: Local WebRTC signaling listener; the checked-in sample uses plain HTTP.
         variables:
           scheme: {default: http, enum: [http, https], description: Select https when WebRTC TLS is enabled.}
     parameters:
-      - {$ref: '#/components/parameters/SessionId'}
+      - {$ref: '#/components/parameters/WebRTCSessionResource'}
+    get:
+      tags: [webrtc]
+      operationId: getWebRTCSession
+      summary: Probe a WHIP or WHEP session resource
+      description: GET returns 204 without content for an existing session and 404 for an unknown or closed one (RFC 9725 §4.1).
+      security: []
+      responses:
+        '204': {description: Session exists; no content}
+        '404': {$ref: '#/components/responses/MediaNotFound'}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWebRTCSession
+      summary: Probe a WHIP or WHEP session resource without a body
+      description: HEAD returns 204 for an existing session and 404 for an unknown or closed one, like GET.
+      security: []
+      responses:
+        '204': {description: Session exists; no content}
+        '404': {$ref: '#/components/responses/MediaNotFound'}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     delete:
       tags: [webrtc]
       operationId: deleteWebRTCSession
       summary: Close a WHIP or WHEP session
+      description: Closes the session named by the Location URL from the 201 response. The publisher or subscriber ID shown by management APIs and events does not address the session and returns 404.
       security: []
       responses:
         '200': {description: Session closed}
@@ -2282,30 +2343,42 @@ paths:
     patch:
       tags: [webrtc]
       operationId: patchWebRTCSession
-      summary: Acknowledge a trickle ICE SDP fragment
+      summary: Apply trickle ICE candidates to a session
+      description: Accepts an application/trickle-ice-sdpfrag body of at most 64 KiB (65536 bytes) and 256 candidates; other media types return 415. A malformed candidate line (RFC 8839 §5.1 mandatory fields) returns 400. Well-formed candidates with an unsupported transport or an unresolvable address are discarded silently (RFC 9725 §4.3.2), and a session applies at most 256 remote candidates over all PATCH requests, discarding later ones silently. ICE restarts are not supported and return 422 without terminating the session (RFC 9725 §4.3.1, §4.3.3); an application/sdp body also returns 422 because no counter-offer is pending (draft-ietf-wish-whep-05 §4.5.1).
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: Strong entity-tag of the ICE session from the 201 response. All field lines and comma-separated entries are evaluated; the request proceeds when any entry is * or strongly matches the ETag and returns 412 otherwise, including for weak W/ tags. A missing If-Match is accepted. RFC 9725 §4.3.1 answers it with 428, but each LiveForge session has exactly one ICE session, so trickle requests without a tag are deliberately applied.
+          schema: {type: string}
       security: []
-      requestBody: {required: true, content: {application/trickle-ice-sdpfrag: {schema: {type: string}}}}
+      requestBody: {required: true, description: SDP fragment; limited to 64 KiB (65536 bytes)., content: {application/trickle-ice-sdpfrag: {schema: {type: string}}}}
       responses:
-        '204': {description: Fragment accepted}
+        '204': {description: Candidates applied; no body and no ETag}
+        '400': {$ref: '#/components/responses/MediaBadRequest'}
         '404': {$ref: '#/components/responses/MediaNotFound'}
+        '412': {$ref: '#/components/responses/MediaPreconditionFailed'}
+        '413': {$ref: '#/components/responses/FragmentTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/MediaUnprocessablePatch'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWebRTCSession
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Patch application/trickle-ice-sdpfrag (RFC 5789 §3.1). The status sub-resource does not advertise Accept-Patch.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Patch: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
-  /webrtc/session/{sessionId}/status:
+  /webrtc/session/{resource}/status:
     servers:
       - url: '{scheme}://127.0.0.1:8443'
         description: Local WebRTC signaling listener; the checked-in sample uses plain HTTP.
         variables:
           scheme: {default: http, enum: [http, https], description: Select https when WebRTC TLS is enabled.}
     parameters:
-      - {$ref: '#/components/parameters/SessionId'}
+      - {$ref: '#/components/parameters/WebRTCSessionResource'}
     get:
       tags: [webrtc]
       operationId: getWebRTCSessionStatus
@@ -2345,6 +2418,7 @@ components:
     ChannelId: {name: channelId, in: path, required: true, schema: {type: string}}
     ChannelOrDeviceId: {name: channelOrDeviceId, in: path, required: true, description: A channel ID (resolved to its parent device) or a device ID., schema: {type: string}}
     SessionId: {name: sessionId, in: path, required: true, schema: {type: string}}
+    WebRTCSessionResource: {name: resource, in: path, required: true, description: Opaque, unguessable session token taken from the Location header of the WHIP or WHEP 201 response. It differs from the publisher or subscriber ID that management APIs and events expose; that ID does not address the session., schema: {type: string}}
     CallId: {name: callId, in: path, required: true, schema: {type: string}}
     LabSessionId: {name: labSessionId, in: path, required: true, schema: {type: string}}
     SubtitleLanguage: {name: language, in: query, required: false, description: Optional BCP-47-like subtitle language tag; canonicalized to lowercase language, TitleCase scripts, and uppercase regions. Absent selects the default track (und when present, otherwise the lexically first language)., schema: {type: string, maxLength: 35}}
@@ -2376,8 +2450,8 @@ components:
     RelayNotAcceptable: {description: No supported codec in the RTP SDP offer, content: {text/plain: {schema: {type: string}}}}
     RelayUnavailable: {description: Relay port allocation or setup unavailable, content: {text/plain: {schema: {type: string}}}}
     SDPAnswer:
-      description: SDP answer; Location identifies the session resource.
-      headers: {Location: {required: true, schema: {type: string}}}
+      description: SDP answer; Location is the opaque session URL (/webrtc/session/{token}) used for GET, PATCH, DELETE, and status, and ETag is the strong entity-tag for trickle ICE PATCH requests.
+      headers: {Location: {required: true, schema: {type: string}}, ETag: {required: true, schema: {type: string}}}
       content: {application/sdp: {schema: {type: string}}}
     MediaBadRequest: {description: Invalid stream key, body, or SDP, content: {text/plain: {schema: {type: string}}}}
     MediaUnauthorized: {description: Publish or subscribe authorization rejected, content: {text/plain: {schema: {type: string}}}}
@@ -2388,6 +2462,11 @@ components:
     MediaRateLimited: {description: Per-IP signaling limit exceeded, content: {text/plain: {schema: {type: string}}}}
     MediaInternalError: {description: Peer connection or SDP answer failure, content: {text/plain: {schema: {type: string}}}}
     MediaUnavailable: {description: Server draining, connection limit reached, or session setup aborted, content: {text/plain: {schema: {type: string}}}}
+    MediaConflict: {description: Stream has no live publisher; Retry-After gives the minimum seconds before retrying (draft-ietf-wish-whep-05 §4.3.9), headers: {Retry-After: {required: true, schema: {type: string}}}, content: {text/plain: {schema: {type: string}}}}
+    MediaPreconditionFailed: {description: If-Match lists no * and no entity-tag that strongly matches the session entity-tag, content: {text/plain: {schema: {type: string}}}}
+    FragmentTooLarge: {description: Trickle ICE fragment exceeds 64 KiB (65536 bytes), content: {text/plain: {schema: {type: string}}}}
+    MediaUnprocessableOffer: {description: SDP offer the WHIP endpoint cannot represent, such as more than one sending video or audio m-line or no sending media (RFC 9725 §4.4.2), content: {text/plain: {schema: {type: string}}}}
+    MediaUnprocessablePatch: {description: ICE restart when only trickle ICE is supported (RFC 9725 §4.3.1), or an application/sdp body without a pending counter-offer (draft-ietf-wish-whep-05 §4.5.1), content: {text/plain: {schema: {type: string}}}}
   schemas:
     OAuthProtectedResourceMetadata:
       type: object
@@ -3068,4 +3147,4 @@ components:
     GBLabSessionsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [sessions], properties: {sessions: {type: array, items: {$ref: '#/components/schemas/GBLabSessionView'}}}}}}]}
     GBLabSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/GBLabSessionView'}}}]}
     WHEPFeedStatus: {type: object, required: [generation, cursor, mode, state, first_media_wait_ms, updated_at, expected_video, expected_audio], properties: {generation: {type: integer, format: int64}, cursor: {type: integer, format: int64}, mode: {type: string, enum: [live, realtime]}, state: {type: string, enum: [waiting_keyframe, playing, no_media_input, media_stalled, codec_mismatch, sample_write_failed, generation_ended, closed]}, first_media_at: {type: string, format: date-time, description: Time of the first successfully emitted audio or video sample.}, first_media_wait_ms: {type: integer, format: int64, minimum: 0, description: Stable delay from feed status creation to the first successfully emitted audio or video sample; zero before the first sample.}, last_video_at: {type: string, format: date-time, description: Last successfully emitted video sample for this feed.}, last_audio_at: {type: string, format: date-time, description: Last successfully emitted audio sample for this feed.}, updated_at: {type: string, format: date-time}, expected_video: {type: boolean}, expected_audio: {type: boolean}, video_frames: {type: integer, format: int64}, audio_frames: {type: integer, format: int64}, dropped_video: {type: integer, format: int64, description: Dropped frames for the negotiated video track only.}, dropped_audio: {type: integer, format: int64, description: Dropped frames for the negotiated audio track only.}, source_overwrites: {type: integer, format: int64, description: Source-ring positions lost during overwrite recovery; mixed source positions are not classified as video or audio drops.}, rtp_packets_sent: {type: integer, format: int64, description: RTP packets successfully written by the PeerConnection interceptor for this feed; session close captures one final monotonic snapshot.}, rtp_bytes_sent: {type: integer, format: int64, description: RTP header plus payload bytes successfully written for this feed; session close captures one final monotonic snapshot.}, rtcp_packets_received: {type: integer, format: int64, description: Valid RTCP packets read by the outbound track sender; session close captures one final monotonic snapshot.}, last_error: {type: string, description: Bounded terminal media error}}}
-    WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}
+    WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string, description: Subscriber ID shown by management APIs and lifecycle events. It is not the session URL token and returns 404 when used in a /webrtc/session URL.}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}

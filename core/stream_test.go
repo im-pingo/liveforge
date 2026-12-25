@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"reflect"
 	"runtime"
@@ -1578,6 +1579,26 @@ func TestStreamGenerationSubscriberReleaseDoesNotTouchReplacement(t *testing.T) 
 	releaseB()
 	if got := s.Subscribers()["sipgateway"]; got != 0 {
 		t.Fatalf("subscriber count after replacement release = %d, want 0", got)
+	}
+}
+
+func TestAddSubscriberForGenerationReportsInactiveGeneration(t *testing.T) {
+	s := NewStream("live/inactive-generation", newTestStreamConfig(), config.LimitsConfig{}, NewEventBus())
+	first := &testPublisher{id: "first", info: &avframe.MediaInfo{AudioCodec: avframe.CodecMP3}}
+	if err := s.SetPublisher(first); err != nil {
+		t.Fatal(err)
+	}
+	generation := s.StartupSnapshot().Generation
+	s.RemovePublisherIf(first)
+	if err := s.SetPublisher(&testPublisher{id: "second", info: &avframe.MediaInfo{AudioCodec: avframe.CodecMP3}}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.AddSubscriberForGeneration("webrtc", generation)
+	if !errors.Is(err, ErrPublisherGenerationInactive) {
+		t.Fatalf("error = %v, want ErrPublisherGenerationInactive", err)
+	}
+	if want := fmt.Sprintf("publisher generation %d is no longer active", generation); err.Error() != want {
+		t.Fatalf("error text = %q, want %q", err.Error(), want)
 	}
 }
 
