@@ -24,17 +24,17 @@ func formatHLSProgramDateTime(t time.Time) string {
 // aigcEffectiveMetadata picks the label advertised as the stream's AIGC
 // declaration. A declaration wins over an inbound publisher label; when only
 // an inbound label exists it is advertised with source "inbound".
-func aigcEffectiveMetadata(state *core.AIGCState) (*core.AIGCMetadata, string, time.Time) {
+func aigcEffectiveMetadata(state *core.AIGCState) (*core.AIGCMetadata, string) {
 	if state == nil {
-		return nil, "", time.Time{}
+		return nil, ""
 	}
 	if state.Declared != nil {
-		return state.Declared, "declared", state.DeclaredAt
+		return state.Declared, "declared"
 	}
 	if state.Inbound != nil {
-		return state.Inbound, "inbound", state.InboundAt
+		return state.Inbound, "inbound"
 	}
-	return nil, "", time.Time{}
+	return nil, ""
 }
 
 // sanitizeHLSQuoted makes a value safe for an HLS quoted-string attribute.
@@ -109,7 +109,7 @@ func formatAIGCDateRanges(state *core.AIGCState) string {
 // buildAIGCSessionData renders EXT-X-SESSION-DATA tags for the HLS master
 // playlist describing the stream's AIGC label.
 func buildAIGCSessionData(state *core.AIGCState) string {
-	meta, source, _ := aigcEffectiveMetadata(state)
+	meta, source := aigcEffectiveMetadata(state)
 	if meta == nil {
 		return ""
 	}
@@ -183,7 +183,7 @@ func buildAIGCEmsg(meta *core.AIGCMetadata, source string, dts int64, at time.Ti
 	if err != nil {
 		return fmp4.Emsg{}, false
 	}
-	id := uint32(at.Unix())
+	id := uint32(at.Unix()) // #nosec G115 -- Unix seconds fit until 2106; a wrapped id is still a valid emsg id
 	if id == 0 {
 		id = 1
 	}
@@ -211,7 +211,7 @@ func (m *Module) aigcBurnInCue(streamKey string, startMS, endMS int64) (Subtitle
 	if state == nil {
 		return SubtitleCue{}, false
 	}
-	meta, _, _ := aigcEffectiveMetadata(state)
+	meta, _ := aigcEffectiveMetadata(state)
 	if meta == nil {
 		return SubtitleCue{}, false
 	}

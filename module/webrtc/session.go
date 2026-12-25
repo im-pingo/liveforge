@@ -47,22 +47,22 @@ type Session struct {
 
 	// trickleCandidates counts remote candidates accepted from PATCH
 	// requests against maxSessionTrickleCandidates.
-	trickleCandidates atomic.Int32
+	trickleCandidates atomic.Int64
 }
 
 // claimTrickleCandidates reserves up to n remote candidates from the
 // session's trickle budget and returns how many may be applied.
 func (s *Session) claimTrickleCandidates(n int) int {
+	if n <= 0 {
+		return 0
+	}
 	for {
 		used := s.trickleCandidates.Load()
-		remaining := int32(maxSessionTrickleCandidates) - used
-		if remaining <= 0 || n <= 0 {
+		remaining := maxSessionTrickleCandidates - used
+		if remaining <= 0 {
 			return 0
 		}
-		take := remaining
-		if int32(n) < take {
-			take = int32(n)
-		}
+		take := min(int64(n), remaining)
 		if s.trickleCandidates.CompareAndSwap(used, used+take) {
 			return int(take)
 		}

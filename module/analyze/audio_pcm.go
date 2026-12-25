@@ -105,21 +105,10 @@ func decodeALawSample(encoded byte) int16 {
 	return int16(-sample)
 }
 
-func pcmBytesToSamples(pcm []byte) ([]int16, bool) {
-	if len(pcm)%2 != 0 {
-		return nil, false
-	}
-	samples := make([]int16, len(pcm)/2)
-	for i := range samples {
-		samples[i] = int16(binary.LittleEndian.Uint16(pcm[i*2:]))
-	}
-	return samples, true
-}
-
 func pcmSamplesToBytes(samples []int16) []byte {
 	out := make([]byte, len(samples)*2)
 	for i, sample := range samples {
-		binary.LittleEndian.PutUint16(out[i*2:], uint16(sample))
+		binary.LittleEndian.PutUint16(out[i*2:], uint16(sample)) //nolint:gosec // reinterpret 16-bit PCM bytes
 	}
 	return out
 }
@@ -240,7 +229,7 @@ func pcmDBFS16(pcm []byte) float64 {
 	}
 	var sum float64
 	for i := 0; i < count; i++ {
-		sample := float64(int16(binary.LittleEndian.Uint16(pcm[i*2:])))
+		sample := float64(int16(binary.LittleEndian.Uint16(pcm[i*2:]))) //nolint:gosec // reinterpret 16-bit PCM bytes
 		sum += sample * sample
 	}
 	rms := math.Sqrt(sum / float64(count))

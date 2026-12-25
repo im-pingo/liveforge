@@ -51,7 +51,7 @@ func decodeBroadcastAudio(data []byte, contentType string) ([]int16, error) {
 			}
 			rate = parsed
 		}
-		samples, err := decodeRawPCM16(data, rate)
+		samples, err := decodeRawPCM16(data)
 		if err != nil {
 			return nil, err
 		}
@@ -88,7 +88,7 @@ func isRawPCMContentType(mediaType string) bool {
 	return false
 }
 
-func decodeRawPCM16(data []byte, sampleRate int) ([]int16, error) {
+func decodeRawPCM16(data []byte) ([]int16, error) {
 	if len(data)%2 != 0 {
 		return nil, fmt.Errorf("%w: PCM16 payload has an odd byte length", ErrVoiceBroadcastInvalid)
 	}

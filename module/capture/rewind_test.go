@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -199,7 +200,7 @@ func writeTSSegment(t *testing.T, path string, startDTS int64) {
 // installDVRSegments writes three 960 ms TS segments at DTS 0, 1000 and 2000
 // (one second apart on the wall clock) and registers a fake DVR module that
 // serves them for live/rewind.
-func installDVRSegments(t *testing.T, module *Module, server *core.Server) time.Time {
+func installDVRSegments(t *testing.T, server *core.Server) {
 	t.Helper()
 	dir := t.TempDir()
 	t0 := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
@@ -223,12 +224,11 @@ func installDVRSegments(t *testing.T, module *Module, server *core.Server) time.
 	}
 	dvr := &fakeDVR{segments: map[string][]core.DVRClipSegment{"live/rewind": segments}}
 	server.RegisterModule(dvr)
-	return t0
 }
 
 func TestHandleCreateClipRewindFromDVRSegments(t *testing.T) {
 	module, server, _ := newCaptureTest(t, nil)
-	installDVRSegments(t, module, server)
+	installDVRSegments(t, server)
 
 	accepted := acceptClip(t, module, "live/rewind", `{"from":500,"to":1500}`)
 	ready := waitForArtifact(t, module, accepted.ID, 5*time.Second)
@@ -253,7 +253,7 @@ func TestHandleCreateClipRewindFromDVRSegments(t *testing.T) {
 
 func TestHandleCreateClipRewindWallClock(t *testing.T) {
 	module, server, _ := newCaptureTest(t, nil)
-	installDVRSegments(t, module, server)
+	installDVRSegments(t, server)
 
 	accepted := acceptClip(t, module, "live/rewind",
 		`{"from":"2026-12-24T00:00:01.2Z","to":"2026-12-24T00:00:02.4Z"}`)
@@ -282,7 +282,7 @@ func TestHandleCreateClipRewindWallClock(t *testing.T) {
 
 func TestHandleCreateClipRewindTruncatedRange(t *testing.T) {
 	module, server, _ := newCaptureTest(t, nil)
-	installDVRSegments(t, module, server)
+	installDVRSegments(t, server)
 
 	t.Run("starts before retention", func(t *testing.T) {
 		accepted := acceptClip(t, module, "live/rewind",
@@ -327,7 +327,7 @@ func TestHandleCreateClipRewindTruncatedRange(t *testing.T) {
 
 func TestHandleCreateClipRewindFromWithDurationSeconds(t *testing.T) {
 	module, server, _ := newCaptureTest(t, nil)
-	installDVRSegments(t, module, server)
+	installDVRSegments(t, server)
 
 	accepted := acceptClip(t, module, "live/rewind", `{"from":500,"duration_seconds":2}`)
 	ready := waitForArtifact(t, module, accepted.ID, 5*time.Second)
@@ -347,7 +347,7 @@ func TestHandleCreateClipRewindFromWithDurationSeconds(t *testing.T) {
 
 func TestHandleCreateClipRejectsInvalidRange(t *testing.T) {
 	module, server, _ := newCaptureTest(t, nil)
-	installDVRSegments(t, module, server)
+	installDVRSegments(t, server)
 
 	for _, body := range []string{
 		`{"to":1000}`,
@@ -392,7 +392,7 @@ func TestHandleCreateClipRewindUnavailable(t *testing.T) {
 
 	t.Run("stream has no retained segments", func(t *testing.T) {
 		module, server, _ := newCaptureTest(t, nil)
-		installDVRSegments(t, module, server)
+		installDVRSegments(t, server)
 		recorder := postClip(t, module, "live/missing", `{"from":500,"to":1500}`)
 		if recorder.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, body = %s, want 422", recorder.Code, recorder.Body.String())
@@ -401,7 +401,7 @@ func TestHandleCreateClipRewindUnavailable(t *testing.T) {
 
 	t.Run("range is outside retention", func(t *testing.T) {
 		module, server, _ := newCaptureTest(t, nil)
-		installDVRSegments(t, module, server)
+		installDVRSegments(t, server)
 		recorder := postClip(t, module, "live/rewind", `{"from":5000,"to":6000}`)
 		if recorder.Code != http.StatusUnprocessableEntity {
 			t.Fatalf("status = %d, body = %s, want 422", recorder.Code, recorder.Body.String())
@@ -470,12 +470,12 @@ func TestResolveRewindRange(t *testing.T) {
 			{SeqNum: 1, StartTime: t0, StartDTS: 0, DurationMS: 960, Path: "a.ts"},
 			{SeqNum: 2, StartTime: t0.Add(2 * time.Second), StartDTS: 2000, DurationMS: 960, Path: "b.ts"},
 		}, clipRange{from: clipPoint{dts: 1200}, to: clipPoint{dts: 1800}})
-		if err != errClipRangeUnavailable {
+		if !errors.Is(err, errClipRangeUnavailable) {
 			t.Fatalf("err = %v, want errClipRangeUnavailable", err)
 		}
 	})
 	t.Run("no retained data", func(t *testing.T) {
-		if _, err := resolveRewindRange(nil, clipRange{from: clipPoint{dts: 0}, to: clipPoint{dts: 1000}}); err != errClipRangeUnavailable {
+		if _, err := resolveRewindRange(nil, clipRange{from: clipPoint{dts: 0}, to: clipPoint{dts: 1000}}); !errors.Is(err, errClipRangeUnavailable) {
 			t.Fatalf("err = %v, want errClipRangeUnavailable", err)
 		}
 	})

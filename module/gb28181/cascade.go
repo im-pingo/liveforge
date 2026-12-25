@@ -501,7 +501,7 @@ func (c *cascadeClient) unregister() {
 }
 
 func (c *cascadeClient) sendKeepalive(ctx context.Context) error {
-	body := BuildKeepaliveNotify(int(c.keepaliveSN.Add(1)), c.localID)
+	body := BuildKeepaliveNotify(int(c.keepaliveSN.Add(1)), c.localID) // #nosec G115 -- per-process message counter, cannot reach MaxInt
 	reqCtx, cancel := context.WithTimeout(ctx, c.requestTimeout)
 	defer cancel()
 	return c.sendUpperMessage(reqCtx, body)
@@ -1050,7 +1050,7 @@ func (s *cascadeSession) resolveSource(device *Device) (gbOutboundMediaSource, e
 		return gbOutboundMediaSource{}, fmt.Errorf("cascade downstream invite: %w", err)
 	}
 	s.setDownstream(downstream)
-	if err := s.ctx.Err(); err != nil {
+	if err = s.ctx.Err(); err != nil {
 		return gbOutboundMediaSource{}, err
 	}
 	stream := downstream.Snapshot().Stream
@@ -1059,7 +1059,7 @@ func (s *cascadeSession) resolveSource(device *Device) (gbOutboundMediaSource, e
 	}
 	// The device only starts sending PS after the INVITE completes, so the
 	// stream has no media description yet. Wait for real video first.
-	if err := c.waitForSourceVideo(s.ctx, stream); err != nil {
+	if err = c.waitForSourceVideo(s.ctx, stream); err != nil {
 		return gbOutboundMediaSource{}, err
 	}
 	source, err := c.module.prepareGBOutboundMedia(s.ctx, s.streamKey)

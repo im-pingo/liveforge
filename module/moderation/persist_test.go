@@ -89,10 +89,10 @@ func TestModerationHitsPersistAcrossRestart(t *testing.T) {
 		t.Fatalf("hits = %+v err=%v", hits, err)
 	}
 	first := hits[0]
-	if _, err := m.ReviewModerationHit(first.ID, "acknowledged", "checking", "alice"); err != nil {
+	if _, err = m.ReviewModerationHit(first.ID, "acknowledged", "checking", "alice"); err != nil {
 		t.Fatalf("review: %v", err)
 	}
-	if err := m.Close(); err != nil {
+	if err = m.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -192,8 +192,8 @@ func TestModerationHistoryEvictionDeletesDocument(t *testing.T) {
 func TestModerationPersistSweep(t *testing.T) {
 	dir := t.TempDir()
 	m := startModerationModule(t, moderationPersistConfig(dir, time.Hour, 8))
-	fresh, _ := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
-	old, _ := m.recordHit(Hit{Time: time.Now().UTC().Add(-2 * time.Hour), StreamKey: "live/b", Rule: "nsfw", Action: "event"})
+	fresh := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
+	old := m.recordHit(Hit{Time: time.Now().UTC().Add(-2 * time.Hour), StreamKey: "live/b", Rule: "nsfw", Action: "event"})
 	m.sweep()
 	if st := m.status(); st.Retained != 1 || st.Persist.Expired != 1 {
 		t.Fatalf("status after sweep: retained=%d expired=%d", st.Retained, st.Persist.Expired)
@@ -269,7 +269,7 @@ func TestModerationPersistFailure(t *testing.T) {
 	// New hit persistence is best-effort: the hit stays in memory and the
 	// failure is reported through status.
 	stub.set(true, false, false)
-	hit, _ := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
+	hit := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
 	if m.hits.len() != 1 || m.status().Persist.LastError == "" {
 		t.Fatalf("retained=%d last_error=%q", m.hits.len(), m.status().Persist.LastError)
 	}
@@ -342,8 +342,8 @@ func TestModerationPersistLoadFailureFailsInit(t *testing.T) {
 func TestModerationExportAndDeleteAPI(t *testing.T) {
 	dir := t.TempDir()
 	m := startModerationModule(t, moderationPersistConfig(dir, 0, 8))
-	first, _ := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
-	second, _ := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/b", Rule: "spam", Action: "event"})
+	first := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/a", Rule: "nsfw", Action: "event"})
+	second := m.recordHit(Hit{Time: time.Now().UTC(), StreamKey: "live/b", Rule: "spam", Action: "event"})
 
 	w := reviewRequest(m.handleExport, http.MethodGet, "/api/v1/moderation/export", "", "", nil)
 	if w.Code != http.StatusOK {

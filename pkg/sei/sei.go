@@ -36,7 +36,7 @@ func AppendUserDataSEI(payload []byte, h265 bool, uuid [16]byte, data []byte) []
 	out := make([]byte, 0, len(payload)+4+len(nal))
 	out = append(out, payload...)
 	var length [4]byte
-	binary.BigEndian.PutUint32(length[:], uint32(len(nal)))
+	binary.BigEndian.PutUint32(length[:], uint32(len(nal))) // #nosec G115 -- SEI carries small metadata, far below the 4-byte length limit
 	out = append(out, length[:]...)
 	out = append(out, nal...)
 	return out
@@ -73,7 +73,7 @@ func appendSEIValue(dst []byte, value int) []byte {
 		dst = append(dst, 0xFF)
 		value -= 255
 	}
-	return append(dst, byte(value))
+	return append(dst, byte(value)) // #nosec G115 -- the loop leaves 0 <= value < 255 for the non-negative sizes callers pass
 }
 
 // FindUserDataSEI scans a length-prefixed access unit for a

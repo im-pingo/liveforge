@@ -10,6 +10,8 @@ import (
 )
 
 // buildTestWAV encodes interleaved 16-bit PCM samples as a RIFF/WAVE file.
+//
+//nolint:gosec // G115: WAV header fields are small, test-controlled values.
 func buildTestWAV(samples []int16, sampleRate, channels int) []byte {
 	var data bytes.Buffer
 	for _, sample := range samples {

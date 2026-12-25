@@ -62,7 +62,7 @@ func TestStreamHubUsageObserverReportsPublishersAndSubscribers(t *testing.T) {
 	hub.SetUsageObserver(observer)
 
 	pub := &testPublisher{id: "pub-1", info: &avframe.MediaInfo{}}
-	if err := early.SetPublisher(pub); err != nil {
+	if err = early.SetPublisher(pub); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := early.StartupSnapshot()

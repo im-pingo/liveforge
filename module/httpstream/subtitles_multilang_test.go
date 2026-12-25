@@ -2,6 +2,7 @@ package httpstream
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -64,7 +65,7 @@ func TestSubtitleRegistryLanguages(t *testing.T) {
 	if got := registry.defaultLanguage("live/test"); got != "en" {
 		t.Fatalf("default language = %q, want en", got)
 	}
-	if _, err := registry.addLanguage("live/test", "fr", []SubtitleCue{{StartMS: 0, EndMS: 1, Text: "bonjour"}}, 8, 2); err != errSubtitleLanguageLimit {
+	if _, err := registry.addLanguage("live/test", "fr", []SubtitleCue{{StartMS: 0, EndMS: 1, Text: "bonjour"}}, 8, 2); !errors.Is(err, errSubtitleLanguageLimit) {
 		t.Fatalf("third language error = %v, want errSubtitleLanguageLimit", err)
 	}
 	if got := registry.languages("live/test"); len(got) != 2 {
@@ -111,7 +112,7 @@ func TestSubtitleRegistryLegacyTrackIsUnd(t *testing.T) {
 	if got := registry.languages("live/test"); len(got) != 1 || got[0] != "und" {
 		t.Fatalf("languages = %v, want [und]", got)
 	}
-	if cues := registry.snapshot("live/test"); len(cues) != 1 || cues[0].Text != "legacy" {
+	if cues := registry.snapshotLanguage("live/test", subtitleLanguageUnd); len(cues) != 1 || cues[0].Text != "legacy" {
 		t.Fatalf("snapshot = %+v", cues)
 	}
 }
@@ -318,16 +319,16 @@ func TestSubtitleAPILanguages(t *testing.T) {
 	if ingest.Language != "ja" || ingest.Accepted != 1 || ingest.Total != 1 {
 		t.Fatalf("ja ingest response = %+v", ingest)
 	}
-	if recorder := post(`{"language":"JA","cues":[{"start_ms":3000,"end_ms":4000,"text":"またね"}]}`); recorder.Code != http.StatusOK {
+	if recorder = post(`{"language":"JA","cues":[{"start_ms":3000,"end_ms":4000,"text":"またね"}]}`); recorder.Code != http.StatusOK {
 		t.Fatalf("canonicalized ja ingest status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder := post(`{"language":"en-US","cues":[{"start_ms":1000,"end_ms":2000,"text":"hello"}]}`); recorder.Code != http.StatusOK {
+	if recorder = post(`{"language":"en-US","cues":[{"start_ms":1000,"end_ms":2000,"text":"hello"}]}`); recorder.Code != http.StatusOK {
 		t.Fatalf("en-US ingest status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder := post(`{"language":"fr","cues":[{"start_ms":0,"end_ms":1,"text":"bonjour"}]}`); recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "at most 2") {
+	if recorder = post(`{"language":"fr","cues":[{"start_ms":0,"end_ms":1,"text":"bonjour"}]}`); recorder.Code != http.StatusUnprocessableEntity || !strings.Contains(recorder.Body.String(), "at most 2") {
 		t.Fatalf("language limit status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder := post(`{"language":"bad_lang","cues":[{"start_ms":0,"end_ms":1,"text":"x"}]}`); recorder.Code != http.StatusBadRequest {
+	if recorder = post(`{"language":"bad_lang","cues":[{"start_ms":0,"end_ms":1,"text":"x"}]}`); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("invalid language status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 

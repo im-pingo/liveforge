@@ -26,7 +26,14 @@ func oauthEnabledConfig() *config.Config {
 	return cfg
 }
 
-func mcpOAuthRequest(t *testing.T, method, url, token, body string) (*http.Response, []byte) {
+// mcpOAuthResponse keeps the parts of a response the OAuth tests inspect; the
+// body is read and closed inside mcpOAuthRequest.
+type mcpOAuthResponse struct {
+	StatusCode int
+	Header     http.Header
+}
+
+func mcpOAuthRequest(t *testing.T, method, url, token, body string) (mcpOAuthResponse, []byte) {
 	t.Helper()
 	var reader io.Reader
 	if body != "" {
@@ -52,10 +59,10 @@ func mcpOAuthRequest(t *testing.T, method, url, token, body string) (*http.Respo
 	if err != nil {
 		t.Fatal(err)
 	}
-	return resp, data
+	return mcpOAuthResponse{StatusCode: resp.StatusCode, Header: resp.Header}, data
 }
 
-func parseMCPChallenge(t *testing.T, resp *http.Response) oauthex.Challenge {
+func parseMCPChallenge(t *testing.T, resp mcpOAuthResponse) oauthex.Challenge {
 	t.Helper()
 	values := resp.Header.Values("WWW-Authenticate")
 	if len(values) == 0 {
@@ -266,8 +273,8 @@ func TestProtectedResourceMetadataURL(t *testing.T) {
 func TestMCPTokenResourceAudience(t *testing.T) {
 	cfg := oauthEnabledConfig()
 	cfg.API.Auth.Tokens = []config.APIAuthToken{
-		{Name: "mcp-only", Token: "mcp-only-token", Role: "viewer", Resources: []string{"https://mcp.example.com"}},
-		{Name: "mcp-slash", Token: "mcp-slash-token", Role: "viewer", Resources: []string{"https://mcp.example.com/"}},
+		{Name: "mcp-only", Token: "mcp-only-token", Role: "viewer", Resources: []string{"https://mcp.example.com"}},    // #nosec G101 -- test fixture, not a credential.
+		{Name: "mcp-slash", Token: "mcp-slash-token", Role: "viewer", Resources: []string{"https://mcp.example.com/"}}, // #nosec G101 -- test fixture, not a credential.
 		{Name: "other", Token: "other-token", Role: "viewer", Resources: []string{"https://other.example.com"}},
 		{Name: "any", Token: "any-token", Role: "viewer"},
 	}

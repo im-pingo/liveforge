@@ -23,7 +23,8 @@ import (
 func writeNoticeWAV(t *testing.T, rate, channels, bits uint16, data []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "notice.wav")
-	header := make([]byte, wavHeaderSize)
+	file := make([]byte, wavHeaderSize+len(data))
+	header := file[:wavHeaderSize]
 	copy(header[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(header[4:8], 36+uint32(len(data))) //nolint:gosec // test payload is small
 	copy(header[8:12], "WAVE")
@@ -37,7 +38,8 @@ func writeNoticeWAV(t *testing.T, rate, channels, bits uint16, data []byte) stri
 	binary.LittleEndian.PutUint16(header[34:36], bits)
 	copy(header[36:40], "data")
 	binary.LittleEndian.PutUint32(header[40:44], uint32(len(data))) //nolint:gosec // test payload is small
-	if err := os.WriteFile(path, append(header, data...), 0o600); err != nil {
+	copy(file[wavHeaderSize:], data)
+	if err := os.WriteFile(path, file, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

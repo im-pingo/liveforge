@@ -54,7 +54,7 @@ func startSamplingSession(t *testing.T, cfg config.AnalyzeConfig, key string, in
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetPublisher(&testPublisher{id: "pub-1", info: info}); err != nil {
+	if err = stream.SetPublisher(&testPublisher{id: "pub-1", info: info}); err != nil {
 		t.Fatal(err)
 	}
 	for _, frame := range before {
@@ -321,7 +321,7 @@ func TestSessionFPSSamplingRaw(t *testing.T) {
 	)
 
 	for _, dts := range []int64{0, 50, 100, 150, 200, 1200} {
-		stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe, dts, dts, []byte{byte(dts)}))
+		stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe, dts, dts, []byte{byte(dts)})) // #nosec G115 -- payload marker; truncation is harmless
 	}
 
 	j := waitForJob(t, m.jobs)
@@ -521,6 +521,7 @@ func TestVADGate(t *testing.T) {
 	}
 }
 
+//nolint:gosec // G115: splits a two's-complement PCM sample into bytes.
 func pcmConstantChunk(sample int16) []byte {
 	chunk := make([]byte, vadChunkBytes)
 	for i := 0; i+1 < len(chunk); i += 2 {
@@ -666,7 +667,7 @@ func TestManualSessionBackendsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetPublisher(&testPublisher{id: "pub-1", info: &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecAAC, SampleRate: 44100, Channels: 2}}); err != nil {
+	if err = stream.SetPublisher(&testPublisher{id: "pub-1", info: &avframe.MediaInfo{VideoCodec: avframe.CodecH264, AudioCodec: avframe.CodecAAC, SampleRate: 44100, Channels: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeSequenceHeader, 0, 0, []byte{0x67, 0x42}))

@@ -140,14 +140,12 @@ func upperVideoOffer(port int, withAudio bool) []byte {
 	return []byte(b.String())
 }
 
-func registerResponder(t *testing.T, challenge string, challengeStatus int, grantedExpires string) (func(*sip.Request) (*sip.Response, error), *atomic.Int32) {
+func registerResponder(t *testing.T, challenge string, challengeStatus int, grantedExpires string) func(*sip.Request) (*sip.Response, error) {
 	t.Helper()
-	var registers atomic.Int32
 	return func(req *sip.Request) (*sip.Response, error) {
 		if req.Method != sip.REGISTER {
 			return sip.NewResponseFromRequest(req, 200, "OK", nil), nil
 		}
-		registers.Add(1)
 		authHeader := "Authorization"
 		challengeHeader := "WWW-Authenticate"
 		if challengeStatus == 407 {
@@ -163,7 +161,7 @@ func registerResponder(t *testing.T, challenge string, challengeStatus int, gran
 			resp.AppendHeader(sip.NewHeader("Expires", grantedExpires))
 		}
 		return resp, nil
-	}, &registers
+	}
 }
 
 func TestCascadeRegisterAnswersDigestChallenge(t *testing.T) {
@@ -177,7 +175,7 @@ func TestCascadeRegisterAnswersDigestChallenge(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newCascadeHarness(t, nil)
-			responder, _ := registerResponder(t, `Digest realm="4401000000", nonce="nonce-abc", algorithm=MD5`, tc.challengeStatus, "120")
+			responder := registerResponder(t, `Digest realm="4401000000", nonce="nonce-abc", algorithm=MD5`, tc.challengeStatus, "120")
 			h.sip.setResponder(responder)
 
 			lifetime, err := h.client.register(context.Background())
@@ -278,7 +276,7 @@ func TestCascadeRegisterFailures(t *testing.T) {
 	})
 	t.Run("unsupported-challenge", func(t *testing.T) {
 		h := newCascadeHarness(t, nil)
-		responder, _ := registerResponder(t, `Digest realm="r", nonce="n", algorithm=SHA-256`, 401, "")
+		responder := registerResponder(t, `Digest realm="r", nonce="n", algorithm=SHA-256`, 401, "")
 		h.sip.setResponder(responder)
 		if _, err := h.client.register(context.Background()); err == nil {
 			t.Fatal("register accepted an unsupported digest algorithm")
@@ -315,7 +313,7 @@ func TestCascadeRunLoopRegistersKeepsAliveAndUnregisters(t *testing.T) {
 	})
 	var failRegisters atomic.Int32
 	failRegisters.Store(1)
-	responder, _ := registerResponder(t, `Digest realm="4401000000", nonce="n1"`, 401, "")
+	responder := registerResponder(t, `Digest realm="4401000000", nonce="n1"`, 401, "")
 	h.sip.setResponder(func(req *sip.Request) (*sip.Response, error) {
 		if req.Method == sip.REGISTER && failRegisters.Add(-1) >= 0 {
 			return nil, errors.New("upper platform offline")
@@ -484,24 +482,24 @@ func TestNewCascadeClientValidation(t *testing.T) {
 	module := &Module{handler: h}
 	valid := config.GB28181CascadeConfig{Enabled: true, UpperSIPID: cascadeTestUpperID, UpperSIPAddr: "127.0.0.1:15060"}
 
-	if client, err := newCascadeClient(config.GB28181CascadeConfig{}, sipSvc, registry, h, module); client != nil || err != nil {
-		t.Fatalf("disabled config = %v, %v; want nil, nil", client, err)
+	if client, clientErr := newCascadeClient(config.GB28181CascadeConfig{}, sipSvc, registry, h, module); client != nil || clientErr != nil {
+		t.Fatalf("disabled config = %v, %v; want nil, nil", client, clientErr)
 	}
-	if _, err := newCascadeClient(valid, nil, registry, h, module); err == nil {
+	if _, err = newCascadeClient(valid, nil, registry, h, module); err == nil {
 		t.Fatal("missing SIP service accepted")
 	}
-	if _, err := newCascadeClient(valid, sipSvc, registry, &handler{}, module); err == nil {
+	if _, err = newCascadeClient(valid, sipSvc, registry, &handler{}, module); err == nil {
 		t.Fatal("missing media ports accepted")
 	}
 	bad := valid
 	bad.UpperSIPAddr = ""
-	if _, err := newCascadeClient(bad, sipSvc, registry, h, module); err == nil {
+	if _, err = newCascadeClient(bad, sipSvc, registry, h, module); err == nil {
 		t.Fatal("missing upper address accepted")
 	}
 
 	noID := newRecordingSIPService()
 	noID.serverID = ""
-	if _, err := newCascadeClient(valid, noID, registry, h, module); err == nil {
+	if _, err = newCascadeClient(valid, noID, registry, h, module); err == nil {
 		t.Fatal("missing local SIP ID accepted")
 	}
 
@@ -757,7 +755,6 @@ type cascadeDownstreamDevice struct {
 	t        *testing.T
 	sipSvc   *recordingSIPService
 	invites  atomic.Int32
-	byes     atomic.Int32
 	mu       sync.Mutex
 	inviteTo *net.UDPAddr
 	dialog   *successfulInviteDialog
@@ -1083,7 +1080,7 @@ func TestCascadeReusesPublishedStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetPublisher(&gbOutboundTestPublisher{id: "already-live", info: &avframe.MediaInfo{
+	if err = stream.SetPublisher(&gbOutboundTestPublisher{id: "already-live", info: &avframe.MediaInfo{
 		VideoCodec:          avframe.CodecH264,
 		VideoSequenceHeader: labmedia.VideoFrame(0).Payload,
 	}}); err != nil {
@@ -1145,7 +1142,7 @@ func TestCascadeSourceWithoutVideoTimesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetPublisher(&gbOutboundTestPublisher{id: "audio-only", info: &avframe.MediaInfo{
+	if err = stream.SetPublisher(&gbOutboundTestPublisher{id: "audio-only", info: &avframe.MediaInfo{
 		AudioCodec: avframe.CodecG711A, SampleRate: 8000, Channels: 1,
 	}}); err != nil {
 		t.Fatal(err)
@@ -1226,7 +1223,7 @@ func TestBuildCascadeAnswerSDPAndFindVideoMedia(t *testing.T) {
 			t.Fatalf("answer missing %q:\n%s", want, answer)
 		}
 	}
-	if _, err := sdp.Parse([]byte(answer)); err != nil {
+	if _, err = sdp.Parse([]byte(answer)); err != nil {
 		t.Fatalf("answer SDP does not parse: %v", err)
 	}
 

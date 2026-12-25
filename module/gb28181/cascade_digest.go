@@ -1,7 +1,7 @@
 package gb28181
 
 import (
-	"crypto/md5"
+	"crypto/md5" //nolint:gosec // G501: SIP digest authentication (RFC 2617, RFC 3261 section 22) requires MD5
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"

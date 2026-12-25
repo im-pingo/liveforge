@@ -1951,7 +1951,7 @@ func TestRecordSessionStoresAIGCMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.SetPublisher(&testPublisher{
+	if err = stream.SetPublisher(&testPublisher{
 		id:   "pub-rec-aigc",
 		info: &avframe.MediaInfo{VideoCodec: avframe.CodecH264},
 	}); err != nil {

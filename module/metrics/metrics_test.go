@@ -763,7 +763,7 @@ func TestMetricsOtelGenAIRequiresOptIn(t *testing.T) {
 	s = core.NewServer(cfg)
 	m = NewModule()
 	s.RegisterModule(m)
-	if err := s.Init(); err != nil {
+	if err = s.Init(); err != nil {
 		t.Fatal(err)
 	}
 	defer s.Shutdown()

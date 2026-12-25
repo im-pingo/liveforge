@@ -14,14 +14,13 @@ import (
 // recordingSIPService is a SIPService fake that records outgoing requests and
 // answers them through an optional responder.
 type recordingSIPService struct {
-	mu         sync.Mutex
-	requests   []*sip.Request
-	responder  func(req *sip.Request) (*sip.Response, error)
-	inviteErr  error
-	inviteHook func(ctx context.Context, req *sip.Request) error
-	serverID   string
-	domain     string
-	localAddr  string
+	mu        sync.Mutex
+	requests  []*sip.Request
+	responder func(req *sip.Request) (*sip.Response, error)
+	inviteErr error
+	serverID  string
+	domain    string
+	localAddr string
 }
 
 func newRecordingSIPService() *recordingSIPService {
@@ -61,13 +60,7 @@ func (f *recordingSIPService) SendInvite(ctx context.Context, req *sip.Request) 
 	f.mu.Lock()
 	f.requests = append(f.requests, req.Clone())
 	inviteErr := f.inviteErr
-	inviteHook := f.inviteHook
 	f.mu.Unlock()
-	if inviteHook != nil {
-		if err := inviteHook(ctx, req); err != nil {
-			return nil, err
-		}
-	}
 	if inviteErr != nil {
 		return nil, inviteErr
 	}
@@ -81,12 +74,6 @@ func (f *recordingSIPService) Domain() string    { return f.domain }
 func (f *recordingSIPService) setResponder(responder func(req *sip.Request) (*sip.Response, error)) {
 	f.mu.Lock()
 	f.responder = responder
-	f.mu.Unlock()
-}
-
-func (f *recordingSIPService) setInviteHook(hook func(ctx context.Context, req *sip.Request) error) {
-	f.mu.Lock()
-	f.inviteHook = hook
 	f.mu.Unlock()
 }
 

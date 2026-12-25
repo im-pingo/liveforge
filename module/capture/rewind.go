@@ -128,9 +128,9 @@ func parseClipPlan(r *http.Request, w http.ResponseWriter, cfg *config.CaptureCo
 		if hasTo {
 			return clipPlan{}, errors.New("to requires from")
 		}
-		duration, err := clipDurationValue(body.DurationSeconds, cfg)
-		if err != nil {
-			return clipPlan{}, err
+		duration, durationErr := clipDurationValue(body.DurationSeconds, cfg)
+		if durationErr != nil {
+			return clipPlan{}, durationErr
 		}
 		return clipPlan{duration: duration}, nil
 	}
@@ -379,7 +379,7 @@ func (m *Module) writeRewindClip(ctx context.Context, req *clipRequest, cfg conf
 			truncated = true
 			break
 		}
-		if err := remux.readSegment(ctx, seg); err != nil {
+		if err = remux.readSegment(ctx, seg); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				// Retention removed the segment after the plan was built.
 				truncated = true
@@ -391,13 +391,13 @@ func (m *Module) writeRewindClip(ctx context.Context, req *clipRequest, cfg conf
 			break
 		}
 	}
-	if err := remux.finish(); err != nil {
+	if err = remux.finish(); err != nil {
 		return err
 	}
 	if remux.truncated {
 		truncated = true
 	}
-	if err := file.Close(); err != nil {
+	if err = file.Close(); err != nil {
 		return fmt.Errorf("close clip: %w", err)
 	}
 	closed = true

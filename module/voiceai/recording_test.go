@@ -257,18 +257,18 @@ func TestCallRecorderDuplexWritesStereoWAV(t *testing.T) {
 	if len(payload) != 1280+640 {
 		t.Fatalf("payload = %d bytes, want %d", len(payload), 1280+640)
 	}
-	if l := int16(binary.LittleEndian.Uint16(payload[0:2])); l != 1000 {
+	if l := pcm16At(payload, 0); l != 1000 {
 		t.Fatalf("left sample 0 = %d, want 1000", l)
 	}
-	if r := int16(binary.LittleEndian.Uint16(payload[2:4])); r != -1000 {
+	if r := pcm16At(payload, 2); r != -1000 {
 		t.Fatalf("right sample 0 = %d, want -1000", r)
 	}
 	// Trailing 160 samples: caller side is silent, agent side carries audio.
 	offset := 1280
-	if l := int16(binary.LittleEndian.Uint16(payload[offset : offset+2])); l != 0 {
+	if l := pcm16At(payload, offset); l != 0 {
 		t.Fatalf("padded left sample = %d, want 0", l)
 	}
-	if r := int16(binary.LittleEndian.Uint16(payload[offset+2 : offset+4])); r != 500 {
+	if r := pcm16At(payload, offset+2); r != 500 {
 		t.Fatalf("trailing right sample = %d, want 500", r)
 	}
 }
@@ -284,4 +284,9 @@ func TestWAVHeaderWidebandMono(t *testing.T) {
 	if channels := binary.LittleEndian.Uint16(header[22:24]); channels != 1 {
 		t.Fatalf("channels = %d, want 1", channels)
 	}
+}
+
+// pcm16At reads the little-endian 16-bit PCM sample at offset.
+func pcm16At(payload []byte, offset int) int16 {
+	return int16(binary.LittleEndian.Uint16(payload[offset : offset+2])) //nolint:gosec // reinterpret 16-bit PCM bytes
 }

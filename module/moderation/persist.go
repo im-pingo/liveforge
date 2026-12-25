@@ -168,12 +168,12 @@ func (m *Module) deletePersistedHit(ctx context.Context, id string) {
 // the hit evicted by the history budget. Persistence is best-effort for new
 // hits: failures are logged and surfaced in status because the moderation
 // action has already been applied.
-func (m *Module) recordHit(hit Hit) (Hit, *Hit) {
+func (m *Module) recordHit(hit Hit) Hit {
 	m.persistMu.Lock()
 	defer m.persistMu.Unlock()
 	added, evicted := m.hits.addWithEvicted(hit)
 	if m.docs == nil {
-		return added, evicted
+		return added
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 	defer cancel()
@@ -181,7 +181,7 @@ func (m *Module) recordHit(hit Hit) (Hit, *Hit) {
 	if evicted != nil && evicted.ID != "" && evicted.ID != added.ID {
 		_ = m.deleteHitDocLocked(ctx, evicted.ID)
 	}
-	return added, evicted
+	return added
 }
 
 func (m *Module) persistHitLocked(ctx context.Context, hit Hit) error {

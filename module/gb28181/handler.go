@@ -348,11 +348,11 @@ func isLoopbackSIPSource(source string) bool {
 func (h *handler) handleBye(req *sip.Request, tx sip.ServerTransaction) {
 	callID := getCallID(req)
 	if h.broadcast != nil && h.broadcast.handleBye(callID) {
-		tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
 		return
 	}
 	if h.cascade != nil && h.cascade.handleUpperBye(callID) {
-		tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
+		_ = tx.Respond(sip.NewResponseFromRequest(req, 200, "OK", nil))
 		return
 	}
 	session := h.sessions.Get(callID)

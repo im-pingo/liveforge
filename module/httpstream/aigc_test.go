@@ -56,7 +56,7 @@ func TestHLSPlaylistEmitsProgramDateTimeAndAIGCDateRange(t *testing.T) {
 	seqIdx := strings.Index(playlist, "#EXT-X-MEDIA-SEQUENCE")
 	dateIdx := strings.Index(playlist, "#EXT-X-DATERANGE")
 	infIdx := strings.Index(playlist, "#EXTINF")
-	if !(seqIdx >= 0 && dateIdx > seqIdx && dateIdx < infIdx) {
+	if seqIdx < 0 || dateIdx <= seqIdx || dateIdx >= infIdx {
 		t.Fatalf("DATERANGE ordering wrong:\n%s", playlist)
 	}
 }

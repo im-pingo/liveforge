@@ -47,7 +47,7 @@ func newCompressedAudioTranscoder(codec avframe.CodecType, info trackInfo) (audi
 	}
 	decoder, err := audiocodec.Global().NewDecoder(codec)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", errAudioCodecUnsupported, codec, err)
+		return nil, fmt.Errorf("%w: %s: %w", errAudioCodecUnsupported, codec, err)
 	}
 	if active, ok := decoder.(interface{ Active() bool }); ok && !active.Active() {
 		decoder.Close()

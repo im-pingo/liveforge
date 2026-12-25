@@ -37,8 +37,7 @@ func quotaTenant(name, pattern string) config.QuotaTenantConfig {
 }
 
 type testPublisher struct {
-	id    string
-	relay bool
+	id string
 }
 
 func (p *testPublisher) ID() string                    { return p.id }
@@ -266,7 +265,7 @@ func TestClusterRelaysAreNotTenantUsage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := relayStream.SetPublisher(&relayPublisher{testPublisher{id: "relay"}}); err != nil {
+	if err = relayStream.SetPublisher(&relayPublisher{testPublisher{id: "relay"}}); err != nil {
 		t.Fatal(err)
 	}
 	// Relay legs that feed other nodes are not viewers.
@@ -301,7 +300,7 @@ func TestSubscribeLimitReleasesOnSubscriberDetach(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first subscriber: %v", err)
 	}
-	if _, err := subscribe(t, server, stream, "hls"); !errors.Is(err, core.ErrQuotaExceeded) {
+	if _, err = subscribe(t, server, stream, "hls"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("second subscriber error = %v, want ErrQuotaExceeded", err)
 	}
 	// SubscribeStop is asynchronous in every protocol; releasing the stream

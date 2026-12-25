@@ -120,7 +120,7 @@ func (m *Module) handleCreateClip(w http.ResponseWriter, r *http.Request) {
 		// Rewind clips read retained DVR segments, so the stream itself may be
 		// idle or already gone. Resolve the range now to report coverage errors
 		// synchronously; the worker resolves again when it starts.
-		if _, err := m.resolveRewindClip(key, *plan.rewind); err != nil {
+		if _, err = m.resolveRewindClip(key, *plan.rewind); err != nil {
 			writeJSON(w, captureHTTPStatus(err), map[string]string{"error": err.Error()})
 			return
 		}

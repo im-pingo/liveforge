@@ -464,7 +464,7 @@ func (m *Module) apiBroadcast(w http.ResponseWriter, r *http.Request, channelID 
 	writeJSON(w, http.StatusOK, result)
 }
 
-func (m *Module) apiStopBroadcast(w http.ResponseWriter, r *http.Request, channelID string) {
+func (m *Module) apiStopBroadcast(w http.ResponseWriter, _ *http.Request, channelID string) {
 	if m.broadcast == nil || !m.broadcast.cfg.Enabled {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gb28181 voice broadcast is disabled"})
 		return

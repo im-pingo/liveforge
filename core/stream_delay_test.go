@@ -11,8 +11,8 @@ import (
 	"github.com/im-pingo/liveforge/pkg/avframe"
 )
 
-func delayTestVideo(codec avframe.CodecType, frameType avframe.FrameType, dts int64, payload string) *avframe.AVFrame {
-	return avframe.NewAVFrame(avframe.MediaTypeVideo, codec, frameType, dts, dts, []byte(payload))
+func delayTestVideo(frameType avframe.FrameType, dts int64, payload string) *avframe.AVFrame {
+	return avframe.NewAVFrame(avframe.MediaTypeVideo, avframe.CodecH264, frameType, dts, dts, []byte(payload))
 }
 
 func delayTestAudio(codec avframe.CodecType, dts int64, payload []byte) *avframe.AVFrame {
@@ -42,10 +42,10 @@ func newDelayTestStream(t *testing.T, delayMS int, ringSize int) *Stream {
 // writeVideoKeyframe writes a video sequence header once, then a keyframe.
 func writeVideoStartup(t *testing.T, s *Stream) {
 	t.Helper()
-	if !s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeSequenceHeader, 0, "sps")) {
+	if !s.WriteFrame(delayTestVideo(avframe.FrameTypeSequenceHeader, 0, "sps")) {
 		t.Fatal("sequence header rejected")
 	}
-	if !s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeKeyframe, 0, "key-0")) {
+	if !s.WriteFrame(delayTestVideo(avframe.FrameTypeKeyframe, 0, "key-0")) {
 		t.Fatal("keyframe rejected")
 	}
 }
@@ -57,7 +57,7 @@ func TestStreamDelayReleasesViewerFramesAfterConfiguredDelay(t *testing.T) {
 	dts := int64(0)
 	for i := 0; i < 30; i++ {
 		dts += 100
-		if !s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, dts, "inter")) {
+		if !s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, dts, "inter")) {
 			t.Fatalf("interframe at %d rejected", dts)
 		}
 	}
@@ -96,7 +96,7 @@ func TestStreamDelayReleasesViewerFramesAfterConfiguredDelay(t *testing.T) {
 	// Advance live by 1000ms so release passes the next pending frame.
 	for i := 0; i < 10; i++ {
 		dts += 100
-		s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, dts, "inter"))
+		s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, dts, "inter"))
 	}
 	// Newest DTS 4000 -> released DTS <= 3000 -> cursors 0..31, pending 32.
 	next := s.ViewerSnapshot()
@@ -113,10 +113,10 @@ func TestStreamDelayViewerSnapshotReplaysFromNewestKeyframe(t *testing.T) {
 	s := newDelayTestStream(t, 500, 128)
 	writeVideoStartup(t, s)
 	// Second GOP starting at DTS 1000, then interframes.
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 200, "old-inter"))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeKeyframe, 1000, "key-1"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 200, "old-inter"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeKeyframe, 1000, "key-1"))
 	for i := 1; i <= 15; i++ {
-		s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, int64(1000+i*100), "inter"))
+		s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, int64(1000+i*100), "inter"))
 	}
 	// Newest DTS 2500 -> release DTS <= 2000. Latest keyframe <= release is
 	// DTS 1000 (cursor 3), so replay starts there.
@@ -159,7 +159,7 @@ func TestStreamDelayDisabledViewerSnapshotMatchesLive(t *testing.T) {
 func TestStreamDelayReleasesOnGenerationClose(t *testing.T) {
 	s := newDelayTestStream(t, 5000, 64)
 	writeVideoStartup(t, s)
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 100, "inter"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 100, "inter"))
 
 	viewer := s.ViewerSnapshot()
 	if viewer.LiveCursor != 0 {
@@ -183,7 +183,7 @@ func TestStreamDelayReleasesOnGenerationClose(t *testing.T) {
 func TestStreamDelayUpdatePolicyResetsRelease(t *testing.T) {
 	s := newDelayTestStream(t, 5000, 64)
 	writeVideoStartup(t, s)
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 100, "inter"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 100, "inter"))
 	if viewer := s.ViewerSnapshot(); viewer.LiveCursor != 0 {
 		t.Fatalf("viewer LiveCursor before update = %d, want 0", viewer.LiveCursor)
 	}
@@ -198,7 +198,7 @@ func TestStreamDelayUpdatePolicyResetsRelease(t *testing.T) {
 func TestStreamDelayReaderWaitsUntilReleaseAdvances(t *testing.T) {
 	s := newDelayTestStream(t, 1000, 64)
 	writeVideoStartup(t, s)
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 100, "inter"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 100, "inter"))
 
 	reader := s.ViewerReaderAt(0)
 	defer reader.Close()
@@ -209,7 +209,7 @@ func TestStreamDelayReaderWaitsUntilReleaseAdvances(t *testing.T) {
 	}
 
 	// Advance DTS by 1000ms to release cursor 0.
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 1100, "inter"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 1100, "inter"))
 	readCtx, readCancel := context.WithTimeout(context.Background(), time.Second)
 	defer readCancel()
 	got, ok := reader.ReadContext(readCtx)
@@ -303,13 +303,13 @@ func TestStreamMuteDirectiveDropsUnsupportedCodecAudio(t *testing.T) {
 func TestStreamCutDirectiveDropsUntilNextKeyframe(t *testing.T) {
 	s := newDelayTestStream(t, 0, 64)
 	writeVideoStartup(t, s)
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 50, "i50"))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 150, "i150"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 50, "i50"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 150, "i150"))
 	s.WriteFrame(delayTestAudio(avframe.CodecG711A, 160, []byte{1, 2}))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeKeyframe, 400, "k400"))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 450, "i450"))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeKeyframe, 1000, "k1000"))
-	s.WriteFrame(delayTestVideo(avframe.CodecH264, avframe.FrameTypeInterframe, 1050, "i1050"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeKeyframe, 400, "k400"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 450, "i450"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeKeyframe, 1000, "k1000"))
+	s.WriteFrame(delayTestVideo(avframe.FrameTypeInterframe, 1050, "i1050"))
 
 	if !s.AddOutputDirective("cut", 100, 500) {
 		t.Fatal("AddOutputDirective(cut) rejected")

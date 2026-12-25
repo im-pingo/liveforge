@@ -91,14 +91,14 @@ func TestBridgeTwilioSessionExchange(t *testing.T) {
 
 	// connected then start, as Twilio sends when the stream opens.
 	var connected twilioConnectedEvent
-	if err := json.Unmarshal(nextTwilioRaw(t, events), &connected); err != nil {
+	if err = json.Unmarshal(nextTwilioRaw(t, events), &connected); err != nil {
 		t.Fatalf("connected event: %v", err)
 	}
 	if connected.Event != "connected" || connected.Protocol != "Call" {
 		t.Fatalf("connected event = %+v", connected)
 	}
 	var start twilioStartEvent
-	if err := json.Unmarshal(nextTwilioRaw(t, events), &start); err != nil {
+	if err = json.Unmarshal(nextTwilioRaw(t, events), &start); err != nil {
 		t.Fatalf("start event: %v", err)
 	}
 	if start.Event != "start" || start.Start.AccountSid != accountSID || start.Start.CallSid != callID ||
@@ -124,7 +124,7 @@ func TestBridgeTwilioSessionExchange(t *testing.T) {
 	}
 	stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeAudio, avframe.CodecG711U, avframe.FrameTypeInterframe, 0, 0, callerPayload))
 	var media twilioMediaMessage
-	if err := json.Unmarshal(nextTwilioRaw(t, events), &media); err != nil {
+	if err = json.Unmarshal(nextTwilioRaw(t, events), &media); err != nil {
 		t.Fatalf("media event: %v", err)
 	}
 	decodedMedia, err := base64.StdEncoding.DecodeString(media.Media.Payload)
@@ -139,9 +139,10 @@ func TestBridgeTwilioSessionExchange(t *testing.T) {
 	}
 
 	// Agent audio from the backend (μ-law base64) is played back into the call.
+	// A sawtooth from -24000 to 21600, inside the int16 range.
 	agentSamples := make([]int16, 160)
-	for i := range agentSamples {
-		agentSamples[i] = int16(8000 * ((i % 20) - 10))
+	for i := int16(0); i < 160; i++ {
+		agentSamples[i] = 2400 * (i%20 - 10)
 	}
 	agentPCM := pcmSamplesToBytes(agentSamples)
 	agentMulaw, _ := encodeSamples(avframe.CodecG711U, agentSamples)
@@ -374,7 +375,7 @@ func TestTwilioAgentRecording(t *testing.T) {
 	backendConn := <-conns
 	_ = nextTwilioRaw(t, events) // connected
 	var start twilioStartEvent
-	if err := json.Unmarshal(nextTwilioRaw(t, events), &start); err != nil {
+	if err = json.Unmarshal(nextTwilioRaw(t, events), &start); err != nil {
 		t.Fatal(err)
 	}
 
@@ -384,16 +385,17 @@ func TestTwilioAgentRecording(t *testing.T) {
 	}
 	stream.WriteFrame(avframe.NewAVFrame(avframe.MediaTypeAudio, avframe.CodecG711U, avframe.FrameTypeInterframe, 0, 0, caller))
 
+	// A sawtooth from -15000 to 13500, inside the int16 range.
 	agentSamples := make([]int16, 160)
-	for i := range agentSamples {
-		agentSamples[i] = int16(5000 * ((i % 20) - 10))
+	for i := int16(0); i < 160; i++ {
+		agentSamples[i] = 1500 * (i%20 - 10)
 	}
 	agentMulaw, _ := encodeSamples(avframe.CodecG711U, agentSamples)
 	agentEvent, _ := json.Marshal(map[string]any{
 		"event": "media", "streamSid": start.StreamSid,
 		"media": map[string]any{"payload": base64.StdEncoding.EncodeToString(agentMulaw)},
 	})
-	if err := backendConn.Write(t.Context(), websocket.MessageText, agentEvent); err != nil {
+	if err = backendConn.Write(t.Context(), websocket.MessageText, agentEvent); err != nil {
 		t.Fatal(err)
 	}
 	select {

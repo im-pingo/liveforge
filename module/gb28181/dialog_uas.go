@@ -123,18 +123,16 @@ func (d *uasDialog) buildBYE() *sip.Request {
 
 // ensureResponseToTag gives a 200 OK a local To tag when the response builder
 // did not copy one from the request (incoming INVITEs normally carry none).
-func ensureResponseToTag(response *sip.Response) string {
+func ensureResponseToTag(response *sip.Response) {
 	if response == nil {
-		return ""
+		return
 	}
 	to := response.To()
 	if to == nil {
-		return ""
+		return
 	}
 	if tag, ok := to.Params.Get("tag"); ok && tag != "" {
-		return tag
+		return
 	}
-	tag := generateTag()
-	to.Params.Add("tag", tag)
-	return tag
+	to.Params.Add("tag", generateTag())
 }

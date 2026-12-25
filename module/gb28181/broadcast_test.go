@@ -91,12 +91,15 @@ func startAsyncBroadcast(ctx context.Context, bm *broadcastManager, req core.Voi
 	return ch
 }
 
-func awaitBroadcast(t *testing.T, ch <-chan broadcastResult, timeout time.Duration) broadcastResult {
+// broadcastTestTimeout bounds every wait for a broadcast result or RTP packet.
+const broadcastTestTimeout = 3 * time.Second
+
+func awaitBroadcast(t *testing.T, ch <-chan broadcastResult) broadcastResult {
 	t.Helper()
 	select {
 	case res := <-ch:
 		return res
-	case <-time.After(timeout):
+	case <-time.After(broadcastTestTimeout):
 		t.Fatal("timed out waiting for voice broadcast result")
 		return broadcastResult{}
 	}
@@ -112,11 +115,11 @@ func newDeviceAudioListener(t *testing.T) (*net.UDPConn, *net.UDPAddr) {
 	return conn, conn.LocalAddr().(*net.UDPAddr)
 }
 
-func readBroadcastRTP(t *testing.T, conn *net.UDPConn, count int, timeout time.Duration) []*pionrtp.Packet {
+func readBroadcastRTP(t *testing.T, conn *net.UDPConn, count int) []*pionrtp.Packet {
 	t.Helper()
 	packets := make([]*pionrtp.Packet, 0, count)
 	buf := make([]byte, 2048)
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(broadcastTestTimeout)
 	for len(packets) < count {
 		if err := conn.SetReadDeadline(deadline); err != nil {
 			t.Fatalf("set RTP read deadline: %v", err)
@@ -187,10 +190,6 @@ func waitForSIPRequest(t *testing.T, sipSvc *recordingSIPService, method sip.Req
 		return false
 	})
 	return found
-}
-
-func broadcastTestSubject(channelID string) string {
-	return fmt.Sprintf("%s:0,%s:0", channelID, "34020000002000000001")
 }
 
 func testBroadcastSamples(count int) []int16 {
@@ -273,7 +272,7 @@ func TestBroadcastStreamsG711ToDevice(t *testing.T) {
 		t.Fatalf("answer formats = %v, want [8]", answerMedia.Formats)
 	}
 
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
@@ -284,7 +283,7 @@ func TestBroadcastStreamsG711ToDevice(t *testing.T) {
 		t.Fatalf("broadcast result = %+v", res)
 	}
 
-	packets := readBroadcastRTP(t, listener, 2, 3*time.Second)
+	packets := readBroadcastRTP(t, listener, 2)
 	expected := encodeBroadcastG711(samples, broadcastCodecPCMA())
 	for i, pkt := range packets {
 		if pkt.Version != 2 || pkt.PayloadType != 8 || pkt.SSRC == 0 {
@@ -351,7 +350,7 @@ func TestBroadcastTimesOutWithoutInvite(t *testing.T) {
 	})
 	waitForSIPRequest(t, h.sip, sip.MESSAGE, nil)
 
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if !errors.Is(call.err, ErrVoiceBroadcastTimeout) {
 		t.Fatalf("broadcast error = %v, want timeout", call.err)
 	}
@@ -398,7 +397,7 @@ func TestBroadcastRejectsUnsupportedAudioOffer(t *testing.T) {
 	if answer == nil || answer.StatusCode != 488 {
 		t.Fatalf("opus audio INVITE answer = %v, want 488", answer)
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if !errors.Is(call.err, ErrVoiceBroadcastRejected) {
 		t.Fatalf("broadcast error = %v, want rejected", call.err)
 	}
@@ -434,7 +433,7 @@ func TestBroadcastRejectsOfferWithoutMediaAddress(t *testing.T) {
 	if answer == nil || answer.StatusCode != 488 {
 		t.Fatalf("address-less audio INVITE answer = %v, want 488", answer)
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if !errors.Is(call.err, ErrVoiceBroadcastRejected) {
 		t.Fatalf("broadcast error = %v, want rejected", call.err)
 	}
@@ -479,7 +478,7 @@ func TestBroadcastPortAllocationFailure(t *testing.T) {
 	if answer == nil || answer.StatusCode != 500 {
 		t.Fatalf("audio INVITE answer without ports = %v, want 500", answer)
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if call.err == nil || !strings.Contains(call.err.Error(), "allocate voice broadcast ports") {
 		t.Fatalf("broadcast error = %v, want port allocation failure", call.err)
 	}
@@ -499,7 +498,7 @@ func TestBroadcastStopCancelsPending(t *testing.T) {
 	if h.manager.Stop(broadcastTestChannelID) {
 		t.Fatal("second Stop = true, want false")
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if !errors.Is(call.err, ErrVoiceBroadcastCanceled) {
 		t.Fatalf("broadcast error = %v, want canceled", call.err)
 	}
@@ -530,10 +529,10 @@ func TestBroadcastStopTerminatesActiveSession(t *testing.T) {
 	if answer := tx.lastResponse(); answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("audio INVITE answer = %v, want 200", answer)
 	}
-	if call := awaitBroadcast(t, resultCh, 3*time.Second); call.err != nil {
+	if call := awaitBroadcast(t, resultCh); call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
-	readBroadcastRTP(t, listener, 1, 3*time.Second)
+	readBroadcastRTP(t, listener, 1)
 
 	waitForCondition(t, 2*time.Second, "streaming broadcast snapshot", func() bool {
 		list := h.manager.List()
@@ -585,10 +584,10 @@ func TestBroadcastDeviceByeEndsSession(t *testing.T) {
 	if answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("audio INVITE answer = %v, want 200", answer)
 	}
-	if call := awaitBroadcast(t, resultCh, 3*time.Second); call.err != nil {
+	if call := awaitBroadcast(t, resultCh); call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
-	readBroadcastRTP(t, listener, 1, 3*time.Second)
+	readBroadcastRTP(t, listener, 1)
 
 	bye := newGBLabDialogRequest(sip.BYE, invite, answer, 2)
 	byeTx := &captureServerTransaction{}
@@ -630,10 +629,10 @@ func TestBroadcastCloseTerminatesActiveSession(t *testing.T) {
 	if answer := tx.lastResponse(); answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("audio INVITE answer = %v, want 200", answer)
 	}
-	if call := awaitBroadcast(t, resultCh, 3*time.Second); call.err != nil {
+	if call := awaitBroadcast(t, resultCh); call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
-	readBroadcastRTP(t, listener, 1, 3*time.Second)
+	readBroadcastRTP(t, listener, 1)
 
 	h.manager.Close()
 	if list := h.manager.List(); len(list) != 0 {
@@ -666,10 +665,10 @@ func TestBroadcastReplacesActiveSession(t *testing.T) {
 	if answer := tx1.lastResponse(); answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("first audio INVITE answer = %v, want 200", answer)
 	}
-	if call := awaitBroadcast(t, resultCh1, 3*time.Second); call.err != nil {
+	if call := awaitBroadcast(t, resultCh1); call.err != nil {
 		t.Fatalf("first broadcast error: %v", call.err)
 	}
-	readBroadcastRTP(t, listener1, 1, 3*time.Second)
+	readBroadcastRTP(t, listener1, 1)
 
 	resultCh2 := startAsyncBroadcast(context.Background(), h.manager, core.VoiceBroadcastRequest{
 		ChannelID:   broadcastTestChannelID,
@@ -697,14 +696,14 @@ func TestBroadcastReplacesActiveSession(t *testing.T) {
 	if answer := tx2.lastResponse(); answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("second audio INVITE answer = %v, want 200", answer)
 	}
-	call2 := awaitBroadcast(t, resultCh2, 3*time.Second)
+	call2 := awaitBroadcast(t, resultCh2)
 	if call2.err != nil {
 		t.Fatalf("second broadcast error: %v", call2.err)
 	}
 	if call2.result.ID != "call-broadcast-new" {
 		t.Fatalf("second broadcast result = %+v", call2.result)
 	}
-	readBroadcastRTP(t, listener2, 2, 3*time.Second)
+	readBroadcastRTP(t, listener2, 2)
 
 	waitForSIPRequest(t, h.sip, sip.BYE, func(req *sip.Request) bool {
 		return req.CallID() != nil && req.CallID().Value() == "call-broadcast-new"
@@ -758,7 +757,7 @@ func TestBroadcastSpoofedInviteIsNotClaimed(t *testing.T) {
 	if !h.manager.Stop(broadcastTestChannelID) {
 		t.Fatal("Stop pending broadcast = false, want true")
 	}
-	if call := awaitBroadcast(t, resultCh, 3*time.Second); !errors.Is(call.err, ErrVoiceBroadcastCanceled) {
+	if call := awaitBroadcast(t, resultCh); !errors.Is(call.err, ErrVoiceBroadcastCanceled) {
 		t.Fatalf("broadcast error = %v, want canceled", call.err)
 	}
 }
@@ -927,8 +926,6 @@ func TestBroadcastTextUsesTTS(t *testing.T) {
 	)
 	ttsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
-		raw, _ := http.NewRequest(http.MethodGet, r.URL.String(), nil)
-		_ = raw
 		body := make([]byte, r.ContentLength)
 		_, _ = r.Body.Read(body)
 		_ = json.Unmarshal(body, &gotBody)
@@ -971,14 +968,14 @@ func TestBroadcastTextUsesTTS(t *testing.T) {
 	if answer := tx.lastResponse(); answer == nil || answer.StatusCode != 200 {
 		t.Fatalf("audio INVITE answer = %v, want 200", answer)
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
 	if call.result.AudioBytes != 2*broadcastFrameBytes || call.result.DurationMS != 40 || call.result.Text != "Alarm at the front gate" {
 		t.Fatalf("broadcast result = %+v", call.result)
 	}
-	packets := readBroadcastRTP(t, listener, 2, 3*time.Second)
+	packets := readBroadcastRTP(t, listener, 2)
 	expected := encodeBroadcastG711(samples, broadcastCodecPCMA())
 	if !bytes.Equal(packets[0].Payload, expected[:broadcastFrameBytes]) || !bytes.Equal(packets[1].Payload, expected[broadcastFrameBytes:]) {
 		t.Fatal("RTP payloads do not match TTS audio")
@@ -1045,14 +1042,14 @@ func TestBroadcastPCMUCodec(t *testing.T) {
 	if strings.Contains(answerBody, "PCMA") {
 		t.Fatalf("PCMU answer must not offer PCMA:\n%s", answerBody)
 	}
-	call := awaitBroadcast(t, resultCh, 3*time.Second)
+	call := awaitBroadcast(t, resultCh)
 	if call.err != nil {
 		t.Fatalf("broadcast error: %v", call.err)
 	}
 	if call.result.Codec != "pcmu" {
 		t.Fatalf("broadcast codec = %q, want pcmu", call.result.Codec)
 	}
-	packets := readBroadcastRTP(t, listener, 2, 3*time.Second)
+	packets := readBroadcastRTP(t, listener, 2)
 	expected := encodeBroadcastG711(samples, broadcastCodecPCMU())
 	for i, pkt := range packets {
 		if pkt.PayloadType != 0 {

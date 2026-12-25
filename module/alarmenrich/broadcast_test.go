@@ -47,7 +47,7 @@ func broadcastConfig() config.AlarmEnrichConfig {
 	return cfg
 }
 
-func newBroadcastTestModule(t *testing.T, cfg config.AlarmEnrichConfig) (*Module, *core.Server, <-chan *core.EventContext) {
+func newBroadcastTestModule(t *testing.T, cfg config.AlarmEnrichConfig) (*Module, <-chan *core.EventContext) {
 	t.Helper()
 	m, server := newTestModule(t, cfg)
 	streamKey := "gb28181/ch-1"
@@ -56,7 +56,7 @@ func newBroadcastTestModule(t *testing.T, cfg config.AlarmEnrichConfig) (*Module
 	}
 	m.resolver = &fakeResolver{keys: map[string][]string{"dev-1": {streamKey}}}
 	m.capture = &fakeCapture{}
-	return m, server, captureEnriched(t, server)
+	return m, captureEnriched(t, server)
 }
 
 func awaitEnriched(t *testing.T, enriched <-chan *core.EventContext) *core.EventContext {
@@ -71,7 +71,7 @@ func awaitEnriched(t *testing.T, enriched <-chan *core.EventContext) *core.Event
 }
 
 func TestAlarmBroadcastPlaysRenderedText(t *testing.T) {
-	m, _, enriched := newBroadcastTestModule(t, broadcastConfig())
+	m, enriched := newBroadcastTestModule(t, broadcastConfig())
 	broadcaster := &fakeBroadcaster{result: core.VoiceBroadcastResult{ID: "call-1", ChannelID: "ch-1", State: "streaming"}}
 	m.broadcast = broadcaster
 
@@ -108,7 +108,7 @@ func TestAlarmBroadcastPlaysRenderedText(t *testing.T) {
 }
 
 func TestAlarmBroadcastCooldownSkipsRepeats(t *testing.T) {
-	m, _, enriched := newBroadcastTestModule(t, broadcastConfig())
+	m, enriched := newBroadcastTestModule(t, broadcastConfig())
 	broadcaster := &fakeBroadcaster{}
 	m.broadcast = broadcaster
 
@@ -129,7 +129,7 @@ func TestAlarmBroadcastCooldownSkipsRepeats(t *testing.T) {
 func TestAlarmBroadcastWithoutCooldownAlwaysPlays(t *testing.T) {
 	cfg := broadcastConfig()
 	cfg.Broadcast.Cooldown = 0
-	m, _, enriched := newBroadcastTestModule(t, cfg)
+	m, enriched := newBroadcastTestModule(t, cfg)
 	broadcaster := &fakeBroadcaster{}
 	m.broadcast = broadcaster
 	for i := 0; i < 3; i++ {
@@ -144,7 +144,7 @@ func TestAlarmBroadcastWithoutCooldownAlwaysPlays(t *testing.T) {
 }
 
 func TestAlarmBroadcastFailureIsRecorded(t *testing.T) {
-	m, _, enriched := newBroadcastTestModule(t, broadcastConfig())
+	m, enriched := newBroadcastTestModule(t, broadcastConfig())
 	m.broadcast = &fakeBroadcaster{err: errors.New("device rejected broadcast")}
 	if err := m.onAlarm(alarmContext()); err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func TestAlarmBroadcastFailureIsRecorded(t *testing.T) {
 }
 
 func TestAlarmBroadcastWithoutServiceIsSkipped(t *testing.T) {
-	m, _, enriched := newBroadcastTestModule(t, broadcastConfig())
+	m, enriched := newBroadcastTestModule(t, broadcastConfig())
 	if err := m.onAlarm(alarmContext()); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestAlarmBroadcastWithoutServiceIsSkipped(t *testing.T) {
 func TestAlarmBroadcastEmptyTextIsSkipped(t *testing.T) {
 	cfg := broadcastConfig()
 	cfg.Broadcast.Text = "{alarm_time}"
-	m, _, enriched := newBroadcastTestModule(t, cfg)
+	m, enriched := newBroadcastTestModule(t, cfg)
 	broadcaster := &fakeBroadcaster{}
 	m.broadcast = broadcaster
 	if err := m.onAlarm(alarmContext()); err != nil {
@@ -200,7 +200,7 @@ func TestAlarmBroadcastEmptyTextIsSkipped(t *testing.T) {
 func TestAlarmBroadcastDisabledDoesNotCallService(t *testing.T) {
 	cfg := broadcastConfig()
 	cfg.Broadcast.Enabled = false
-	m, _, enriched := newBroadcastTestModule(t, cfg)
+	m, enriched := newBroadcastTestModule(t, cfg)
 	broadcaster := &fakeBroadcaster{}
 	m.broadcast = broadcaster
 	if err := m.onAlarm(alarmContext()); err != nil {

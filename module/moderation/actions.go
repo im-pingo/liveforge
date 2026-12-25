@@ -190,10 +190,10 @@ func (m *Module) runSlate(pub *slatePublisher, target, source *core.Stream, base
 		if !ok {
 			return
 		}
-		if vsh := snapshot.VideoSequenceHeader; vsh != nil && target.WriteFrameForPublisher(pub, rebase(vsh)) == false && target.Publisher() != pub {
+		if vsh := snapshot.VideoSequenceHeader; vsh != nil && !target.WriteFrameForPublisher(pub, rebase(vsh)) && target.Publisher() != pub {
 			return
 		}
-		if ash := snapshot.AudioSequenceHeader; ash != nil && target.WriteFrameForPublisher(pub, rebase(ash)) == false && target.Publisher() != pub {
+		if ash := snapshot.AudioSequenceHeader; ash != nil && !target.WriteFrameForPublisher(pub, rebase(ash)) && target.Publisher() != pub {
 			return
 		}
 		for _, frame := range snapshot.ReplayFrames {

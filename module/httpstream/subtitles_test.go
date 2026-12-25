@@ -182,12 +182,12 @@ func TestSubtitleRegistryBounds(t *testing.T) {
 	if total != 2 {
 		t.Fatalf("total = %d, want 2", total)
 	}
-	cues := registry.snapshot("live/test")
+	cues := registry.snapshotLanguage("live/test", subtitleLanguageUnd)
 	if len(cues) != 2 || cues[0].Text != "second" || cues[1].Text != "third" {
 		t.Fatalf("retained cues = %+v", cues)
 	}
 	registry.clear("live/test")
-	if got := registry.snapshot("live/test"); got != nil {
+	if got := registry.snapshotLanguage("live/test", subtitleLanguageUnd); got != nil {
 		t.Fatalf("cues after clear = %+v", got)
 	}
 }
@@ -266,7 +266,7 @@ func TestSubtitleIngestListAndClear(t *testing.T) {
 	if clearRecorder.Code != http.StatusOK {
 		t.Fatalf("clear status = %d", clearRecorder.Code)
 	}
-	if cues := module.subtitles.snapshot("live/test"); cues != nil {
+	if cues := module.subtitles.snapshotLanguage("live/test", subtitleLanguageUnd); cues != nil {
 		t.Fatalf("cues after clear = %+v", cues)
 	}
 }

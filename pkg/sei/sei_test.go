@@ -8,7 +8,7 @@ import (
 
 func avccNAL(nal []byte) []byte {
 	out := make([]byte, 4+len(nal))
-	binary.BigEndian.PutUint32(out[:4], uint32(len(nal)))
+	binary.BigEndian.PutUint32(out[:4], uint32(len(nal))) // #nosec G115 -- test NAL units are small
 	copy(out[4:], nal)
 	return out
 }

@@ -127,7 +127,7 @@ func TestMCPReadStreamsResources(t *testing.T) {
 	session := connectMCP(t, ts.URL, "viewer-token")
 
 	var list mcpListStreamsOutput
-	if err := json.Unmarshal([]byte(readMCPResourceText(t, session, mcpResourceStreams)), &list); err != nil {
+	if err = json.Unmarshal([]byte(readMCPResourceText(t, session, mcpResourceStreams)), &list); err != nil {
 		t.Fatalf("decode streams resource: %v", err)
 	}
 	if list.Total != 1 || len(list.Streams) != 1 {
@@ -139,7 +139,7 @@ func TestMCPReadStreamsResources(t *testing.T) {
 
 	var detail StreamInfo
 	uri := mcpResourceStreamsPrefix + "live/demo"
-	if err := json.Unmarshal([]byte(readMCPResourceText(t, session, uri)), &detail); err != nil {
+	if err = json.Unmarshal([]byte(readMCPResourceText(t, session, uri)), &detail); err != nil {
 		t.Fatalf("decode stream detail resource: %v", err)
 	}
 	if detail.Key != "live/demo" || detail.Publisher != "pub-2" {
@@ -155,9 +155,12 @@ func TestMCPReadStreamsResources(t *testing.T) {
 	}
 }
 
+// isMCPResourceNotFound matches mcp.ResourceNotFoundError. Since SEP-2164 the
+// SDK reports a missing resource as Invalid Params, so the message is checked
+// as well to keep the match specific.
 func isMCPResourceNotFound(err error) bool {
 	var rpcErr *jsonrpc.Error
-	return errors.As(err, &rpcErr) && rpcErr.Code == mcp.CodeResourceNotFound
+	return errors.As(err, &rpcErr) && rpcErr.Code == jsonrpc.CodeInvalidParams && rpcErr.Message == "Resource not found"
 }
 
 func TestMCPReadTranscriptResource(t *testing.T) {

@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -380,7 +381,7 @@ func TestPeersDisabledModuleReportsNothing(t *testing.T) {
 	if got := m.PeerTenantUsage("t"); got != (core.QuotaUsage{}) {
 		t.Fatalf("usage = %+v", got)
 	}
-	if _, err := m.ClusterAIEvents(context.Background(), core.ClusterAIEventQuery{}); err != core.ErrClusterPeersDisabled {
+	if _, err := m.ClusterAIEvents(context.Background(), core.ClusterAIEventQuery{}); !errors.Is(err, core.ErrClusterPeersDisabled) {
 		t.Fatalf("ClusterAIEvents error = %v", err)
 	}
 	if _, ok := server.APIHandlers()["GET "+peerStatePath]; ok {

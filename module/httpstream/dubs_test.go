@@ -427,7 +427,7 @@ func TestServeDubErrors(t *testing.T) {
 			disabled.serveDubSegment(w, httptest.NewRequest(http.MethodGet, "/live/test/dub/ja/0.m4s", nil), "live/test", "ja", 0, "m4s")
 		},
 	} {
-		rec := httptest.NewRecorder()
+		rec = httptest.NewRecorder()
 		call(rec)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("disabled %s status = %d, want 404", name, rec.Code)

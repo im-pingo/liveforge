@@ -196,11 +196,6 @@ func (r *subtitleRegistry) snapshotDefault(streamKey string) []SubtitleCue {
 	return r.snapshotLanguage(streamKey, lang)
 }
 
-// snapshot returns the legacy untagged track.
-func (r *subtitleRegistry) snapshot(streamKey string) []SubtitleCue {
-	return r.snapshotLanguage(streamKey, subtitleLanguageUnd)
-}
-
 // clearLanguage removes one language track and drops the stream entry when no
 // language remains.
 func (r *subtitleRegistry) clearLanguage(streamKey, language string) {

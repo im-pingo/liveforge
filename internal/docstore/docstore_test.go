@@ -41,14 +41,14 @@ func TestFileStoreRoundTrip(t *testing.T) {
 	keys := []string{"live/a", "直播/房间 1", strings.Repeat("k", MaxKeyBytes)}
 	docs := []string{`{"status":"granted","purposes":["analyze"]}`, `{"text":"hello"}`, `{"n":3}`}
 	for i, key := range keys {
-		if err := store.Put(ctx, key, []byte(docs[i])); err != nil {
+		if err = store.Put(ctx, key, []byte(docs[i])); err != nil {
 			t.Fatalf("Put(%q): %v", key, err)
 		}
 	}
 	for i, key := range keys {
-		doc, ok, err := store.Get(ctx, key)
-		if err != nil || !ok {
-			t.Fatalf("Get(%q) ok=%v err=%v", key, ok, err)
+		doc, ok, getErr := store.Get(ctx, key)
+		if getErr != nil || !ok {
+			t.Fatalf("Get(%q) ok=%v err=%v", key, ok, getErr)
 		}
 		if doc.Key != key || compactJSON(t, doc.Data) != compactJSON(t, []byte(docs[i])) {
 			t.Fatalf("Get(%q) = %+v", key, doc)
@@ -74,7 +74,7 @@ func TestFileStoreRoundTrip(t *testing.T) {
 		}
 	}
 
-	if err := store.Put(ctx, "live/a", []byte(`{"status":"denied"}`)); err != nil {
+	if err = store.Put(ctx, "live/a", []byte(`{"status":"denied"}`)); err != nil {
 		t.Fatalf("overwrite Put: %v", err)
 	}
 	doc, ok, err := store.Get(ctx, "live/a")
@@ -82,13 +82,13 @@ func TestFileStoreRoundTrip(t *testing.T) {
 		t.Fatalf("overwritten Get = %+v ok=%v err=%v", doc, ok, err)
 	}
 
-	if err := store.Delete(ctx, "live/a"); err != nil {
+	if err = store.Delete(ctx, "live/a"); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
-	if _, ok, err := store.Get(ctx, "live/a"); err != nil || ok {
+	if _, ok, err = store.Get(ctx, "live/a"); err != nil || ok {
 		t.Fatalf("Get after delete ok=%v err=%v", ok, err)
 	}
-	if err := store.Delete(ctx, "live/a"); err != nil {
+	if err = store.Delete(ctx, "live/a"); err != nil {
 		t.Fatalf("Delete missing: %v", err)
 	}
 
@@ -291,17 +291,17 @@ func TestS3StoreRoundTrip(t *testing.T) {
 		t.Fatalf("Backend() = %q", store.Backend())
 	}
 	ctx := context.Background()
-	if err := store.Put(ctx, "live/a", []byte(`{"segments":[]}`)); err != nil {
+	if err = store.Put(ctx, "live/a", []byte(`{"segments":[]}`)); err != nil {
 		t.Fatalf("Put: %v", err)
 	}
-	if err := store.Put(ctx, "live/b", []byte(`{"segments":[{"text":"hi"}]}`)); err != nil {
+	if err = store.Put(ctx, "live/b", []byte(`{"segments":[{"text":"hi"}]}`)); err != nil {
 		t.Fatalf("Put b: %v", err)
 	}
 	other, err := newS3StoreWithObjects(objects, "moderation/hits")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := other.Put(ctx, "live/a", []byte(`{"rule":"nsfw"}`)); err != nil {
+	if err = other.Put(ctx, "live/a", []byte(`{"rule":"nsfw"}`)); err != nil {
 		t.Fatalf("Put other: %v", err)
 	}
 

@@ -56,11 +56,11 @@ func (c *ttsClient) synthesize(ctx context.Context, cfg config.GB28181VoiceBroad
 		ResponseFormat: "wav",
 	})
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: encode request: %v", ErrVoiceBroadcastTTSFailed, err)
+		return nil, "", fmt.Errorf("%w: encode request: %w", ErrVoiceBroadcastTTSFailed, err)
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, cfg.TTSURL, bytes.NewReader(payload))
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: build request: %v", ErrVoiceBroadcastTTSFailed, err)
+		return nil, "", fmt.Errorf("%w: build request: %w", ErrVoiceBroadcastTTSFailed, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "audio/wav, audio/pcm, audio/l16")
@@ -73,7 +73,7 @@ func (c *ttsClient) synthesize(ctx context.Context, cfg config.GB28181VoiceBroad
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: request failed: %v", ErrVoiceBroadcastTTSFailed, err)
+		return nil, "", fmt.Errorf("%w: request failed: %w", ErrVoiceBroadcastTTSFailed, err)
 	}
 	defer resp.Body.Close()
 
@@ -87,7 +87,7 @@ func (c *ttsClient) synthesize(ctx context.Context, cfg config.GB28181VoiceBroad
 	}
 	audio, err := io.ReadAll(io.LimitReader(resp.Body, maxTTSResponseBytes+1))
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: read response: %v", ErrVoiceBroadcastTTSFailed, err)
+		return nil, "", fmt.Errorf("%w: read response: %w", ErrVoiceBroadcastTTSFailed, err)
 	}
 	if len(audio) > maxTTSResponseBytes {
 		return nil, "", fmt.Errorf("%w: synthesis response exceeds %d bytes", ErrVoiceBroadcastTTSFailed, maxTTSResponseBytes)

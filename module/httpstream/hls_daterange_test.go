@@ -87,7 +87,7 @@ func TestHLSPlaylistEmitsDateRangesForMetadataAndSubtitles(t *testing.T) {
 	meta2Idx := strings.Index(playlist, `ID="liveforge-metadata-2"`)
 	subIdx := strings.Index(playlist, `ID="`+subID+`"`)
 	infIdx := strings.Index(playlist, "#EXTINF")
-	if !(seqIdx >= 0 && seqIdx < metaIdx && metaIdx < meta2Idx && meta2Idx < subIdx && subIdx < infIdx) {
+	if seqIdx < 0 || seqIdx >= metaIdx || metaIdx >= meta2Idx || meta2Idx >= subIdx || subIdx >= infIdx {
 		t.Fatalf("date range ordering wrong (seq=%d meta=%d meta2=%d sub=%d inf=%d):\n%s", seqIdx, metaIdx, meta2Idx, subIdx, infIdx, playlist)
 	}
 
@@ -140,7 +140,8 @@ func TestHLSDateRangesWindowAndOverlap(t *testing.T) {
 
 func TestSubtitleDateRangeIDStable(t *testing.T) {
 	a := SubtitleCue{StartMS: 100, EndMS: 200, Text: "same"}
-	if subtitleDateRangeID("und", a) != subtitleDateRangeID("und", a) {
+	equal := SubtitleCue{StartMS: 100, EndMS: 200, Text: "same"}
+	if subtitleDateRangeID("und", a) != subtitleDateRangeID("und", equal) {
 		t.Fatal("subtitle date range ID is not deterministic")
 	}
 	if subtitleDateRangeID("und", a) == subtitleDateRangeID("und", SubtitleCue{StartMS: 100, EndMS: 200, Text: "other"}) {
@@ -212,7 +213,7 @@ func TestLLHLSPlaylistEmitsProgramDateTimeAndDateRanges(t *testing.T) {
 	pdtIdx := strings.Index(out, "#EXT-X-PROGRAM-DATE-TIME:2026-12-23T12:00:00.000Z")
 	partIdx := strings.Index(out, "#EXT-X-PART:")
 	curPDTIdx := strings.Index(out, "#EXT-X-PROGRAM-DATE-TIME:2026-12-23T12:00:08.000Z")
-	if !(dateIdx >= 0 && dateIdx < pdtIdx && pdtIdx < firstInf && partIdx > firstInf && curPDTIdx > firstInf && curPDTIdx < partIdx) {
+	if dateIdx < 0 || dateIdx >= pdtIdx || pdtIdx >= firstInf || partIdx <= firstInf || curPDTIdx <= firstInf || curPDTIdx >= partIdx {
 		t.Fatalf("unexpected tag ordering:\n%s", out)
 	}
 }

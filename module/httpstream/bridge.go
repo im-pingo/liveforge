@@ -168,7 +168,7 @@ func (m *Module) onAnalysisBridge(ctx *core.EventContext) error {
 				duration = maxDuration
 			}
 		}
-		data, fitted := buildAnalysisMetadataData(event, eventType, value, redactor, maxBytes)
+		data, fitted := buildAnalysisMetadataData(event, eventType, redactor, maxBytes)
 		if !fitted {
 			continue
 		}
@@ -192,7 +192,7 @@ func (m *Module) onAnalysisBridge(ctx *core.EventContext) error {
 // JSON object, redacting text, labels, and nested data strings, then fitting
 // the payload within maxBytes by dropping data, then labels, then shrinking
 // text. It reports false when the event cannot fit at all.
-func buildAnalysisMetadataData(event core.AnalysisEvent, eventType, value string, redactor core.TextRedactor, maxBytes int) (json.RawMessage, bool) {
+func buildAnalysisMetadataData(event core.AnalysisEvent, eventType string, redactor core.TextRedactor, maxBytes int) (json.RawMessage, bool) {
 	payload := map[string]any{"type": eventType}
 	if text := redactText(redactor, normalizeCueText(event.Text)); text != "" {
 		payload["text"] = text

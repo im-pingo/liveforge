@@ -545,7 +545,7 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 			return fmt.Errorf("voiceai.twilio.account_sid must be between 2 and 64 characters")
 		}
 		for _, char := range cfg.Twilio.AccountSID {
-			if !(char >= 'a' && char <= 'z') && !(char >= 'A' && char <= 'Z') && !(char >= '0' && char <= '9') && char != '_' {
+			if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '_' {
 				return fmt.Errorf("voiceai.twilio.account_sid must contain only letters, digits, and underscores")
 			}
 		}

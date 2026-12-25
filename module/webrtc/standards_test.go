@@ -55,7 +55,7 @@ func createOfferWithKinds(t *testing.T, direction webrtc.RTPTransceiverDirection
 	}
 	defer pc.Close()
 	for _, kind := range kinds {
-		if _, err := pc.AddTransceiverFromKind(kind, webrtc.RTPTransceiverInit{Direction: direction}); err != nil {
+		if _, err = pc.AddTransceiverFromKind(kind, webrtc.RTPTransceiverInit{Direction: direction}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -84,16 +84,16 @@ func createSendingOffer(t *testing.T, withDataChannel bool, mimeTypes ...string)
 		if strings.HasPrefix(mimeType, "audio/") {
 			capability = webrtc.RTPCodecCapability{MimeType: mimeType, ClockRate: 48000, Channels: 2}
 		}
-		track, err := webrtc.NewTrackLocalStaticSample(capability, fmt.Sprintf("track-%d", i), "offer")
-		if err != nil {
-			t.Fatal(err)
+		track, trackErr := webrtc.NewTrackLocalStaticSample(capability, fmt.Sprintf("track-%d", i), "offer")
+		if trackErr != nil {
+			t.Fatal(trackErr)
 		}
-		if _, err := pc.AddTransceiverFromTrack(track, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly}); err != nil {
+		if _, err = pc.AddTransceiverFromTrack(track, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionSendonly}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if withDataChannel {
-		if _, err := pc.CreateDataChannel("probe", nil); err != nil {
+		if _, err = pc.CreateDataChannel("probe", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

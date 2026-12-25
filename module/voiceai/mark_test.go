@@ -139,7 +139,7 @@ type rejectingBridge struct{}
 func (rejectingBridge) PlayAudio(string, []byte) bool { return false }
 func (rejectingBridge) ClearPlayback(string)          {}
 
-func newNativeMarkTestBridge(t *testing.T, gateway audioBridge, backendURL string) (*Module, *bridge) {
+func newNativeMarkTestBridge(t *testing.T, gateway audioBridge, backendURL string) *Module {
 	t.Helper()
 	m := NewModule(gateway)
 	m.server = core.NewServer(config.Defaults())
@@ -161,7 +161,7 @@ func newNativeMarkTestBridge(t *testing.T, gateway audioBridge, backendURL strin
 		b.stop()
 		b.wait()
 	})
-	return m, b
+	return m
 }
 
 func TestBridgeNativeMarkReceipts(t *testing.T) {
@@ -211,7 +211,7 @@ func TestBridgeNativeMarkReceipts(t *testing.T) {
 	defer backend.Close()
 
 	fake := &fakeBridge{played: make(chan []byte, 16), cleared: make(chan string, 4)}
-	m, _ := newNativeMarkTestBridge(t, fake, "ws"+strings.TrimPrefix(backend.URL, "http"))
+	m := newNativeMarkTestBridge(t, fake, "ws"+strings.TrimPrefix(backend.URL, "http"))
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
@@ -291,7 +291,7 @@ func TestBridgeClearSettlesPendingMarks(t *testing.T) {
 	defer backend.Close()
 
 	fake := &fakeBridge{played: make(chan []byte, 32), cleared: make(chan string, 4)}
-	m, _ := newNativeMarkTestBridge(t, fake, "ws"+strings.TrimPrefix(backend.URL, "http"))
+	m := newNativeMarkTestBridge(t, fake, "ws"+strings.TrimPrefix(backend.URL, "http"))
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
@@ -351,7 +351,7 @@ func TestBridgeMarkIsImmediateWhenPlaybackRejected(t *testing.T) {
 	}))
 	defer backend.Close()
 
-	m, _ := newNativeMarkTestBridge(t, rejectingBridge{}, "ws"+strings.TrimPrefix(backend.URL, "http"))
+	m := newNativeMarkTestBridge(t, rejectingBridge{}, "ws"+strings.TrimPrefix(backend.URL, "http"))
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):

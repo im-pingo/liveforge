@@ -89,7 +89,7 @@ func (m *Module) ReviewModerationHit(hitID, status, note, reviewer string) (core
 	next := applyReview(current, status, note, reviewer, now)
 	if m.docs != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
-		err := m.persistHitLocked(ctx, next)
+		err = m.persistHitLocked(ctx, next)
 		cancel()
 		if err != nil {
 			return core.ModerationHit{}, err

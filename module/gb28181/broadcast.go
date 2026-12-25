@@ -149,7 +149,7 @@ func (m *broadcastManager) Broadcast(ctx context.Context, req core.VoiceBroadcas
 
 	notifyCtx, cancelNotify := context.WithTimeout(ctx, broadcastNotifyTimeout)
 	notifyErr := sendSIPMessage(notifyCtx, m.sipService, device, channelID,
-		BuildBroadcastNotify(int(m.sn.Add(1)), m.sipService.ServerID(), channelID))
+		BuildBroadcastNotify(int(m.sn.Add(1)), m.sipService.ServerID(), channelID)) // #nosec G115 -- per-process message counter, cannot reach MaxInt
 	cancelNotify()
 	if notifyErr != nil {
 		m.cancelPending(pending)
@@ -280,7 +280,7 @@ func (m *broadcastManager) buildAudio(ctx context.Context, req core.VoiceBroadca
 		}
 		pcm, err = decodeBroadcastAudio(audio, contentType)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrVoiceBroadcastTTSFailed, err)
+			return nil, fmt.Errorf("%w: %w", ErrVoiceBroadcastTTSFailed, err)
 		}
 	} else {
 		return nil, fmt.Errorf("%w: text or audio is required", ErrVoiceBroadcastInvalid)

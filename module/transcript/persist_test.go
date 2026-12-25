@@ -18,7 +18,7 @@ import (
 	"github.com/im-pingo/liveforge/internal/docstore"
 )
 
-func transcriptPersistConfig(dir string, retention time.Duration) *config.Config {
+func transcriptPersistConfig(dir string) *config.Config {
 	cfg := config.Defaults()
 	cfg.Transcript.Enabled = true
 	cfg.Transcript.StreamPattern = "*"
@@ -30,10 +30,9 @@ func transcriptPersistConfig(dir string, retention time.Duration) *config.Config
 	cfg.Transcript.Retention = time.Hour
 	cfg.Transcript.MaxStreams = 4
 	cfg.Transcript.Persist = config.PersistConfig{
-		Enabled:   true,
-		Storage:   "file",
-		Path:      dir,
-		Retention: retention,
+		Enabled: true,
+		Storage: "file",
+		Path:    dir,
 	}
 	return cfg
 }
@@ -84,7 +83,7 @@ func storedTranscriptKeys(t *testing.T, dir string) []string {
 
 func TestTranscriptPersistsAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
-	cfg := transcriptPersistConfig(dir, 0)
+	cfg := transcriptPersistConfig(dir)
 	m := startTranscriptModule(t, cfg)
 	w := performRequest(t, m.handleIngest, http.MethodPost, "/api/v1/transcripts/live/a",
 		`{"segments":[{"id":"s1","start_ms":0,"end_ms":1000,"text":"hello"},{"start_ms":1000,"end_ms":2000,"text":"world"}]}`, "live/a")
@@ -150,7 +149,7 @@ func TestTranscriptPersistSkipsCorruptDocuments(t *testing.T) {
 	if err := store.Put(context.Background(), "live/corrupt", []byte(`{"stream_key":"live/corrupt","segments":"bad"}`)); err != nil {
 		t.Fatalf("seed corrupt: %v", err)
 	}
-	m := startTranscriptModule(t, transcriptPersistConfig(dir, 0))
+	m := startTranscriptModule(t, transcriptPersistConfig(dir))
 	st := m.status()
 	if st.Persist.Restored != 1 || st.Streams != 1 {
 		t.Fatalf("corrupt documents affected restore: %+v streams=%d", st.Persist, st.Streams)
@@ -170,7 +169,7 @@ func TestTranscriptPersistRetentionOnRestore(t *testing.T) {
 	seedTranscriptDoc(t, dir, "live/old", []core.TranscriptSegment{{ID: "o1", StartMS: 0, EndMS: 1000, Text: "old", ReceivedAt: now.Add(-2 * time.Hour)}})
 	seedTranscriptDoc(t, dir, "live/fresh", []core.TranscriptSegment{{ID: "f1", StartMS: 0, EndMS: 1000, Text: "fresh", ReceivedAt: now}})
 
-	m := startTranscriptModule(t, transcriptPersistConfig(dir, 0))
+	m := startTranscriptModule(t, transcriptPersistConfig(dir))
 	st := m.status()
 	if st.Persist.Restored != 1 || st.Persist.Expired != 1 || st.Streams != 1 {
 		t.Fatalf("unexpected retention status: %+v streams=%d", st.Persist, st.Streams)
@@ -190,7 +189,7 @@ func TestTranscriptPersistSweep(t *testing.T) {
 		{ID: "p1", StartMS: 0, EndMS: 1000, Text: "older", ReceivedAt: base.Add(-30 * time.Minute)},
 		{ID: "p2", StartMS: 1000, EndMS: 2000, Text: "newer", ReceivedAt: base},
 	})
-	m := startTranscriptModule(t, transcriptPersistConfig(dir, 0))
+	m := startTranscriptModule(t, transcriptPersistConfig(dir))
 	m.store.now = func() time.Time { return base.Add(40 * time.Minute) }
 	m.sweep()
 	if m.status().Streams != 1 || m.status().Segments != 1 {
@@ -269,7 +268,7 @@ func TestTranscriptPersistFailures(t *testing.T) {
 	openDocStore = func(config.PersistConfig, config.S3Config, string) (docstore.Store, error) { return stub, nil }
 	defer func() { openDocStore = previous }()
 
-	m := startTranscriptModule(t, transcriptPersistConfig(dir, 0))
+	m := startTranscriptModule(t, transcriptPersistConfig(dir))
 	stub.setFailPut(true)
 	w := performRequest(t, m.handleIngest, http.MethodPost, "/api/v1/transcripts/live/a",
 		`{"segments":[{"id":"s1","start_ms":0,"end_ms":1000,"text":"hello"}]}`, "live/a")
@@ -279,7 +278,7 @@ func TestTranscriptPersistFailures(t *testing.T) {
 	if m.status().Persist.LastError == "" {
 		t.Fatal("persistence failure was not recorded in status")
 	}
-	if _, err := m.Transcript("live/a", 0, 0, "", 10); err != nil {
+	if _, err = m.Transcript("live/a", 0, 0, "", 10); err != nil {
 		t.Fatalf("Transcript: %v", err)
 	}
 
@@ -310,7 +309,7 @@ func TestTranscriptPersistFailures(t *testing.T) {
 
 func TestTranscriptExportAndEraseAPI(t *testing.T) {
 	dir := t.TempDir()
-	m := startTranscriptModule(t, transcriptPersistConfig(dir, 0))
+	m := startTranscriptModule(t, transcriptPersistConfig(dir))
 	for _, key := range []string{"live/b", "live/a"} {
 		body := `{"segments":[{"id":"` + key + `-1","start_ms":0,"end_ms":1000,"text":"text ` + key + `"}]}`
 		if w := performRequest(t, m.handleIngest, http.MethodPost, "/api/v1/transcripts/"+key, body, key); w.Code != http.StatusOK {
@@ -371,7 +370,7 @@ func TestTranscriptExportAndEraseAPI(t *testing.T) {
 
 func TestTranscriptPersistEvictionDeletesDocument(t *testing.T) {
 	dir := t.TempDir()
-	cfg := transcriptPersistConfig(dir, 0)
+	cfg := transcriptPersistConfig(dir)
 	cfg.Transcript.MaxStreams = 2
 	m := startTranscriptModule(t, cfg)
 	for _, key := range []string{"live/a", "live/b", "live/c"} {

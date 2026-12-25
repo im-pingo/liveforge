@@ -265,7 +265,7 @@ func (m *Module) handleHit(policy config.ModerationPolicy, ctx *core.EventContex
 		}
 	}
 
-	hit, _ := m.recordHit(Hit{
+	hit := m.recordHit(Hit{
 		Time:          now,
 		StreamKey:     ctx.StreamKey,
 		PublisherID:   ctx.PublisherID,

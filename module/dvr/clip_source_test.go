@@ -11,6 +11,7 @@ import (
 	"github.com/im-pingo/liveforge/pkg/avframe"
 )
 
+//nolint:gosec // G115: the fixed SPS and PPS lengths fit the record's 16-bit length fields.
 func clipTestAVCConfig() []byte {
 	sps := []byte{0x67, 0x42, 0x00, 0x1E, 0x95, 0xA8, 0x14, 0x01}
 	pps := []byte{0x68, 0xCE, 0x3C, 0x80}
