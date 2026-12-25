@@ -107,6 +107,9 @@
     },
     "privacy": {
       "$ref": "#/$defs/privacy"
+    },
+    "aigc": {
+      "$ref": "#/$defs/aigc"
     }
   },
   "$defs": {
@@ -139,7 +142,12 @@
               "x-liveforge-reload": "hot_reload",
               "items": {
                 "type": "string",
-                "enum": ["email", "credit_card", "ipv4", "phone"]
+                "enum": [
+                  "email",
+                  "credit_card",
+                  "ipv4",
+                  "phone"
+                ]
               }
             },
             "custom": {
@@ -150,7 +158,10 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["name", "pattern"],
+                "required": [
+                  "name",
+                  "pattern"
+                ],
                 "properties": {
                   "name": {
                     "type": "string",
@@ -176,8 +187,14 @@
           "properties": {
             "default": {
               "type": "string",
-              "enum": ["allow", "deny"],
+              "enum": [
+                "allow",
+                "deny"
+              ],
               "description": "Decision for streams without an explicit record. Defaults to allow."
+            },
+            "persist": {
+              "$ref": "#/$defs/persist"
             }
           }
         }
@@ -453,9 +470,33 @@
           "minimum": 1,
           "maximum": 100000
         },
+        "max_languages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "bridge": {
+          "$ref": "#/$defs/hls_subtitle_bridge",
+          "x-liveforge-reload": "hot_reload"
+        },
         "burn_in": {
           "$ref": "#/$defs/hls_burn_in",
           "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "hls_subtitle_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Opt-in bridge that copies finalized transcript segments into per-language subtitle tracks.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "maxLength": 256
         }
       }
     },
@@ -546,6 +587,55 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100000
+        },
+        "bridge": {
+          "$ref": "#/$defs/hls_metadata_bridge",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "hls_metadata_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Opt-in bridge that turns analysis result events into timed metadata events.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "event_types": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      }
+    },
+    "hls_dubs": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-liveforge-reload": "hot_reload",
+      "description": "Optional dub audio renditions. Companion streams named <key><suffix><language> are advertised as EXT-X-MEDIA TYPE=AUDIO entries in the master playlist and served under /{app}/{key}/dub/.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "suffix": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "max_renditions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
         }
       }
     },
@@ -612,6 +702,10 @@
         },
         "metadata": {
           "$ref": "#/$defs/hls_metadata",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "dubs": {
+          "$ref": "#/$defs/hls_dubs",
           "x-liveforge-reload": "hot_reload"
         }
       }
@@ -887,6 +981,126 @@
           "minimum": 0,
           "description": "Maximum retained device registrations. At capacity the least recently seen device is evicted; long-offline devices are removed automatically. Non-positive values use the default of 4096.",
           "x-liveforge-reload": "restart_required"
+        },
+        "voice_broadcast": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Platform-to-device voice broadcast (GB/T 28181 Broadcast Notify + device audio INVITE). Text is synthesized through an OpenAI-compatible /v1/audio/speech endpoint; uploaded WAV or PCM16 audio is played directly. Audio is resampled to 8 kHz mono and sent as G.711 RTP.",
+          "x-liveforge-reload": "restart_required",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_url": {
+              "type": "string",
+              "description": "Absolute http or https URL of an OpenAI-compatible speech endpoint, for example http://127.0.0.1:8000/v1/audio/speech. Empty disables text broadcasts; uploaded audio still works.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_token": {
+              "type": "string",
+              "description": "Optional bearer token sent to the TTS endpoint. Inject it from the environment instead of committing it.",
+              "writeOnly": true,
+              "x-liveforge-secret": true,
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_model": {
+              "type": "string",
+              "description": "Model name forwarded to the TTS endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_voice": {
+              "type": "string",
+              "description": "Voice name forwarded to the TTS endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "tts_timeout": {
+              "$ref": "#/$defs/duration",
+              "description": "Bound for one synthesis request, 1s-1m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "invite_timeout": {
+              "$ref": "#/$defs/duration",
+              "description": "How long to wait for the device audio INVITE after the Broadcast Notify, 1s-1m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "max_text_length": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000,
+              "description": "Maximum characters per text broadcast.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "max_audio_duration": {
+              "$ref": "#/$defs/duration",
+              "description": "Longer audio is truncated, 1s-5m.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "codec": {
+              "type": "string",
+              "enum": [
+                "pcma",
+                "pcmu"
+              ],
+              "default": "pcma",
+              "description": "Preferred G.711 codec when the device offers both.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
+        },
+        "cascade": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Lower-level cascade: register LiveForge as a device on an upper GB28181 platform, answer its Catalog and DeviceInfo queries, forward DeviceControl to downstream devices, and relay downstream live video when the upper platform sends INVITE.",
+          "x-liveforge-reload": "restart_required",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_id": {
+              "type": "string",
+              "description": "SIP ID of the upper platform; requests are accepted only from this ID (and from upper_sip_addr when it is an IP literal).",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_domain": {
+              "type": "string",
+              "description": "SIP domain of the upper platform; defaults to sip.domain.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "upper_sip_addr": {
+              "type": "string",
+              "description": "host:port of the upper platform SIP endpoint.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "password": {
+              "type": "string",
+              "description": "Digest password for REGISTER challenges from the upper platform. Inject it from the environment.",
+              "writeOnly": true,
+              "x-liveforge-secret": true,
+              "x-liveforge-reload": "restart_required"
+            },
+            "local_sip_id": {
+              "type": "string",
+              "description": "Device ID LiveForge registers with; defaults to sip.server_id.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "register_expires": {
+              "$ref": "#/$defs/duration",
+              "description": "Requested registration lifetime, 60s-24h; LiveForge refreshes at half the granted lifetime.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "keepalive_interval": {
+              "$ref": "#/$defs/duration",
+              "description": "Keepalive MESSAGE interval, 5s-10m. Three consecutive failures trigger re-registration.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "channel_prefix": {
+              "type": "string",
+              "description": "Only channels whose ID starts with this prefix are advertised and controllable; empty advertises every registered channel.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
         }
       }
     },
@@ -1078,6 +1292,13 @@
           "type": "integer",
           "minimum": 1,
           "x-liveforge-reload": "restart_required"
+        },
+        "delay_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60000,
+          "description": "Viewer output delay in milliseconds. Viewer-facing outputs read the ring buffer at a delayed cursor while analysis, moderation, recording, and DVR stay on the live cursor. Zero disables the delay.",
+          "x-liveforge-reload": "hot_reload"
         },
         "idle_timeout": {
           "$ref": "#/$defs/duration",
@@ -1467,6 +1688,63 @@
         }
       }
     },
+    "cluster_peers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Peer exchange between cluster nodes. Nodes share per-tenant quota usage (for quota.scope: cluster) and recent AI events for GET /api/v1/cluster/ai-events. Requires cluster.forward or cluster.origin and cluster.relay_token; peers authenticate with the relay token only.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the peer exchange. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "node_id": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})?$",
+          "description": "Label for this node in peer reports and aggregated AI events. Defaults to server.name.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "members": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Peer API addresses as host:port or http(s)://host:port, without paths or credentials. Bare host:port follows this node's API TLS setting. Must be inside cluster.allowed_hosts when that list is set.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sync_interval": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "How often peer usage is refreshed, 1s to 1m. Default 5s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "timeout": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "Per-request peer timeout, 100ms up to sync_interval. Default 2s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "stale_after": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "Peer usage older than this stops counting toward cluster quota, sync_interval to 10m. Default 15s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "event_buffer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "Recent AI events kept per node for aggregation. 0 disables AI event sharing. Default 256. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_event_bytes": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 65536,
+          "description": "Largest event payload kept; larger payloads are recorded without extra data and flagged truncated. Default 8192. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        }
+      }
+    },
     "cluster": {
       "type": "object",
       "additionalProperties": false,
@@ -1499,6 +1777,9 @@
         "gb28181": {
           "$ref": "#/$defs/cluster_gb",
           "x-liveforge-reload": "restart_required"
+        },
+        "peers": {
+          "$ref": "#/$defs/cluster_peers"
         },
         "relay_token": {
           "type": "string",
@@ -1785,6 +2066,189 @@
           "type": "boolean",
           "x-liveforge-reload": "hot_reload"
         },
+        "sampling": {
+          "type": "string",
+          "description": "Frame sampling policy: all (default), keyframes, or fps:N with a rate between 0.1 and 30 frames per second. keyframes and fps:N keep video decodable from the last keyframe.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "jpeg"
+          ],
+          "description": "Video payload format. raw (default) sends encoded frames; jpeg converts sampled frames to JPEG images through ffmpeg and sets the track codec to JPEG. Requires sampling keyframes or fps:N.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "audio_format": {
+          "type": "string",
+          "enum": [
+            "raw",
+            "pcm16k"
+          ],
+          "description": "Audio payload format. raw (default) sends encoded frames; pcm16k converts audio to 16 kHz mono signed 16-bit PCM.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "vad": {
+          "type": "boolean",
+          "description": "Drop silent windows with an energy gate. Requires audio_format pcm16k, audio enabled, and video disabled.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "vad_threshold_db": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 0,
+          "description": "VAD speech threshold in dBFS (default -45).",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "description": "ffmpeg executable used for JPEG frame conversion. Must not be blank when format is jpeg; empty selects ffmpeg from PATH.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_sessions_per_stream": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Concurrent analysis sessions allowed per stream. 0 selects the default of 4. Automatic, triggered, and manual sessions all count.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "backends": {
+          "type": "array",
+          "description": "Named analysis backends that inherit top-level settings. Each backend can override transport, sampling, tracks, and headers.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Backend name selected by session requests and triggers. Must be unique and must not be default."
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "jobs",
+                  "stream"
+                ],
+                "description": "jobs posts one bounded request per window to endpoint; stream keeps a WebSocket session open and exchanges windows and events on it.",
+                "x-liveforge-reload": "hot_reload"
+              },
+              "endpoint": {
+                "type": "string",
+                "description": "Absolute HTTP(S) endpoint. Setting endpoint without stream_endpoint clears the inherited stream endpoint."
+              },
+              "stream_endpoint": {
+                "type": "string",
+                "description": "Optional absolute ws(s) URL for mode: stream."
+              },
+              "stream_pattern": {
+                "type": "string",
+                "description": "Glob matched against the complete stream key."
+              },
+              "interval": {
+                "$ref": "#/$defs/duration"
+              },
+              "headers": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra HTTP request headers for this backend. Replaces the top-level headers. Newline characters are rejected.",
+                "x-liveforge-reload": "hot_reload"
+              },
+              "sampling": {
+                "type": "string"
+              },
+              "format": {
+                "type": "string",
+                "enum": [
+                  "raw",
+                  "jpeg"
+                ]
+              },
+              "audio_format": {
+                "type": "string",
+                "enum": [
+                  "raw",
+                  "pcm16k"
+                ]
+              },
+              "vad": {
+                "type": "boolean"
+              },
+              "video": {
+                "type": "boolean"
+              },
+              "audio": {
+                "type": "boolean"
+              }
+            }
+          },
+          "x-liveforge-reload": "hot_reload"
+        },
+        "triggers": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Start a bounded analysis session when an alarm or moderation hit occurs on a publishing stream.",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "alarm",
+                  "moderation"
+                ]
+              },
+              "description": "Events that start a bounded session: alarm and moderation. An empty list is rejected when enabled."
+            },
+            "backend": {
+              "type": "string",
+              "description": "Backend used for triggered sessions; empty selects default."
+            },
+            "stream_pattern": {
+              "type": "string",
+              "description": "Optional glob matched against the complete stream key; empty uses analyze.stream_pattern."
+            },
+            "sampling": {
+              "type": "string"
+            },
+            "format": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "jpeg"
+              ]
+            },
+            "audio_format": {
+              "type": "string",
+              "enum": [
+                "raw",
+                "pcm16k"
+              ]
+            },
+            "interval": {
+              "$ref": "#/$defs/duration",
+              "description": "Window interval for triggered sessions; empty uses the backend interval."
+            },
+            "duration": {
+              "$ref": "#/$defs/duration",
+              "description": "How long a triggered session runs (1s to 1h)."
+            },
+            "cooldown": {
+              "$ref": "#/$defs/duration",
+              "description": "Minimum time between triggered sessions for the same stream and event (0 to 1h)."
+            }
+          },
+          "x-liveforge-reload": "hot_reload"
+        },
         "headers": {
           "type": "object",
           "additionalProperties": {
@@ -1862,6 +2326,11 @@
           "uniqueItems": true,
           "default": [],
           "description": "Optional authoritative exact stream-key universe, deduplicated and sorted when the Collector is created, then subject to stream_detail_limit per scrape. When empty, lifetime creation-order admission applies."
+        },
+        "otel_genai": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt in to OpenTelemetry GenAI semantic-convention histograms (gen_ai_client_operation_duration_seconds and gen_ai_client_token_usage) for AI backend calls. Requires a restart; metrics must be enabled."
         }
       }
     },
@@ -1918,6 +2387,13 @@
                       "operator",
                       "admin"
                     ]
+                  },
+                  "resources": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional RFC 8707 resource identifiers this token may access. Empty allows every management endpoint; a non-empty list restricts the token to requests whose resource identifier (api.oauth.resource for MCP, otherwise the server origin) matches one entry."
                   }
                 }
               }
@@ -1974,6 +2450,38 @@
                 }
               ],
               "description": "Maximum bytes per audit data file. Zero selects8MiB; retains at most two data files. Existing files above a tightened limit fail startup. Restart required."
+            }
+          }
+        },
+        "oauth": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-liveforge-reload": "hot_reload",
+          "description": "OAuth 2.1 protected-resource metadata (RFC 9728) published for MCP clients at /.well-known/oauth-protected-resource. LiveForge remains a resource server: token validation stays with api.auth tokens, and tokens may be bound to a resource audience through their resources list.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Publish protected-resource metadata and WWW-Authenticate challenges for the MCP endpoint."
+            },
+            "resource": {
+              "type": "string",
+              "default": "",
+              "description": "Protected resource identifier for the MCP control plane, for example https://mcp.example.com/mcp. Empty derives scheme://host/mcp from the request."
+            },
+            "authorization_servers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Authorization server issuer URLs that issue tokens for this resource. Required when enabled; must use https except for loopback development hosts."
+            },
+            "scopes_supported": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "OAuth scope tokens advertised in the metadata and in insufficient_scope challenges."
             }
           }
         }
@@ -2122,6 +2630,16 @@
           "maximum": 4096,
           "x-liveforge-reload": "restart_required"
         },
+        "slate_stream": {
+          "type": "string",
+          "description": "Backup stream key played by rules with action slate. The stream must be publishing when the action fires.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "slate_duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum time a slate stays on air before the stream waits for its publisher (0 to 10m; default 30s).",
+          "x-liveforge-reload": "hot_reload"
+        },
         "rules": {
           "type": "array",
           "description": "Rules are evaluated in order; the first match wins.",
@@ -2148,9 +2666,16 @@
                 "enum": [
                   "",
                   "event",
-                  "kick"
+                  "kick",
+                  "mute",
+                  "cut",
+                  "slate"
                 ],
-                "description": "event records and emits only; kick also disconnects the publisher."
+                "description": "event records and emits only; kick also disconnects the publisher; mute replaces viewer audio in the matched window with silence frames; cut drops viewer output until the next keyframe; slate switches the stream to moderation.slate_stream."
+              },
+              "duration": {
+                "$ref": "#/$defs/duration",
+                "description": "Action window used when the analysis event carries no start_ms/end_ms bounds (0 to 10m; default 5s)."
               }
             },
             "required": [
@@ -2173,6 +2698,14 @@
               "cooldown": {
                 "$ref": "#/$defs/duration",
                 "description": "Per stream and rule suppression window for this policy."
+              },
+              "slate_stream": {
+                "type": "string",
+                "description": "Backup stream key for slate rules in this policy; empty inherits moderation.slate_stream."
+              },
+              "slate_duration": {
+                "$ref": "#/$defs/duration",
+                "description": "Maximum time a slate stays on air for this policy; zero inherits moderation.slate_duration."
               },
               "rules": {
                 "type": "array",
@@ -2199,9 +2732,16 @@
                       "enum": [
                         "",
                         "event",
-                        "kick"
+                        "kick",
+                        "mute",
+                        "cut",
+                        "slate"
                       ],
-                      "description": "event records and emits only; kick also disconnects the publisher."
+                      "description": "event records and emits only; kick also disconnects the publisher; mute replaces viewer audio in the matched window with silence frames; cut drops viewer output until the next keyframe; slate switches the stream to the policy or top-level slate_stream."
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/duration",
+                      "description": "Action window used when the analysis event carries no start_ms/end_ms bounds (0 to 10m; default 5s)."
                     }
                   },
                   "required": [
@@ -2215,13 +2755,16 @@
               "rules"
             ]
           }
+        },
+        "persist": {
+          "$ref": "#/$defs/persist"
         }
       }
     },
     "voiceai": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Duplex voice bridge for inbound and outbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket; returned PCM is encoded into the negotiated codec and played back into the call.",
+      "description": "Duplex voice bridge for inbound and outbound SIP calls. Call audio is decoded to PCM16 and forwarded over WebSocket either as native binary PCM16 (liveforge) or as Twilio Media Streams compatible JSON base64 mu-law (twilio); returned audio is encoded into the negotiated codec and played back into the call.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -2230,6 +2773,27 @@
         "endpoint": {
           "type": "string",
           "description": "Absolute ws or wss endpoint. Keep credentials in headers, not in the URL.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "protocol": {
+          "type": "string",
+          "enum": [
+            "liveforge",
+            "twilio"
+          ],
+          "default": "liveforge",
+          "description": "Backend wire protocol: liveforge keeps the native binary PCM16 protocol; twilio speaks Twilio Media Streams JSON events (connected, start, media, mark, clear, dtmf, stop) for Pipecat and other Twilio-compatible backends.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "enum": [
+            8000,
+            16000,
+            24000
+          ],
+          "default": 8000,
+          "description": "PCM16 sample rate exchanged with the backend: 8000, 16000, or 24000 Hz. Twilio mode always uses 8000 Hz; call codecs are resampled to this rate.",
           "x-liveforge-reload": "hot_reload"
         },
         "stream_pattern": {
@@ -2283,6 +2847,28 @@
             "stream_prefix": {
               "type": "string",
               "description": "Prefix for generated stream keys; one stream per outbound call.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "allowlist": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "description": "Case-insensitive glob patterns matched against outbound SIP targets. An empty list denies every target; \"*\" allows all. Required when outbound calls are enabled.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Accepted outbound dials per rate_window; zero disables the limit.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_window": {
+              "$ref": "#/$defs/duration",
+              "description": "Rolling window for outbound dial rate limiting, 1s-24h. Defaults to 1m.",
               "x-liveforge-reload": "hot_reload"
             }
           }
@@ -2353,6 +2939,11 @@
               "$ref": "#/$defs/duration",
               "description": "Recording duration cap, 1m-6h.",
               "x-liveforge-reload": "hot_reload"
+            },
+            "duplex": {
+              "type": "boolean",
+              "description": "Record a stereo WAV with the caller in the left channel and backend playback in the right channel. When false the recording is mono caller audio.",
+              "x-liveforge-reload": "hot_reload"
             }
           }
         },
@@ -2386,6 +2977,98 @@
             "language": {
               "type": "string",
               "description": "Optional language tag stored on written segments.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "aigc_notice": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Opening AI notice for bridged calls. The notice text is forwarded to the voice backend in the start message; an optional pre-recorded WAV (16-bit mono PCM at 8, 16, or 24 kHz, up to 30s) is resampled to the bridge rate and played to the caller before the backend is dialed.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "Single-line notice text sent to the voice backend.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "audio": {
+              "type": "string",
+              "maxLength": 1024,
+              "description": "Path to a 16-bit mono PCM WAV file at 8, 16, or 24 kHz played to the caller at call opening.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "transfer": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Backend-initiated in-dialog REFER transfers. An empty allowlist denies every target; rate_limit bounds accepted transfers per rate_window.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "allowlist": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              },
+              "description": "Case-insensitive glob patterns matched against transfer targets; \"*\" allows all.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_limit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "description": "Accepted transfers per rate_window; zero disables the limit.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "rate_window": {
+              "$ref": "#/$defs/duration",
+              "description": "Rolling window for transfer rate limiting, 1s-24h. Defaults to 1m.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
+        },
+        "twilio": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Twilio Media Streams compatibility credentials. When auth_token is set, liveforge serves a Basic-authenticated Twilio-compatible hang-up endpoint at POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} for Pipecat's Twilio serializer; when empty the endpoint returns 404.",
+          "x-liveforge-reload": "hot_reload",
+          "properties": {
+            "account_sid": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "minLength": 2,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_]+$"
+                }
+              ],
+              "description": "Twilio account SID reported in start events and accepted by the hang-up endpoint. Letters, digits, and underscores only; empty disables the default account SID.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "auth_token": {
+              "anyOf": [
+                {
+                  "const": ""
+                },
+                {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 256,
+                  "pattern": "^\\S+$"
+                }
+              ],
+              "description": "Twilio auth token checked with HTTP Basic authentication on the hang-up endpoint. Keep it in an environment variable, never in source; empty disables the endpoint.",
               "x-liveforge-reload": "hot_reload"
             }
           }
@@ -2445,6 +3128,9 @@
           "minimum": 1,
           "maximum": 65536,
           "x-liveforge-reload": "hot_reload"
+        },
+        "persist": {
+          "$ref": "#/$defs/persist"
         }
       }
     },
@@ -2499,6 +3185,27 @@
           "maximum": 32,
           "description": "Recent analysis events attached to each enriched alarm.",
           "x-liveforge-reload": "hot_reload"
+        },
+        "broadcast": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Announce each enriched alarm on the device speaker through gb28181.voice_broadcast (requires it to be enabled).",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "restart_required"
+            },
+            "text": {
+              "type": "string",
+              "description": "Announcement template. Placeholders: {alarm_id}, {device_id}, {priority}, {method}, {type}, {alarm_time}, {stream_key}.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "cooldown": {
+              "$ref": "#/$defs/duration",
+              "description": "Minimum interval between announcements for the same stream, 0s-1h; 0 announces every alarm.",
+              "x-liveforge-reload": "hot_reload"
+            }
+          }
         }
       }
     },
@@ -2515,6 +3222,16 @@
         "window": {
           "$ref": "#/$defs/nonnegative_duration",
           "description": "Rolling window for cost metrics (analyze bytes, capture bytes, voice seconds). Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "",
+            "local",
+            "cluster"
+          ],
+          "description": "local enforces limits against this node's usage only. cluster adds fresh usage reported by cluster.peers, so limits apply cluster-wide within one sync interval. Requires restart to change.",
           "x-liveforge-reload": "restart_required"
         },
         "tenants": {
@@ -2568,6 +3285,72 @@
               "stream_pattern"
             ]
           }
+        }
+      }
+    },
+    "aigc": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Inbound labels published by the broadcaster are always parsed and exposed.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the AIGC labeling module. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "implicit_sei": {
+          "type": "boolean",
+          "description": "Inject the implicit label as SEI user_data_unregistered into video keyframes.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sei_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Minimum interval between injected SEI labels. Defaults to 2s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "publish_params": {
+          "type": "boolean",
+          "description": "Accept stream-level declarations from publish parameters such as aigc=1.",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
+    "persist": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional durable storage for module records such as privacy consent decisions, transcript segments, and moderation hits. With storage file (or local, the default) each record is written as one JSON file under path; s3 writes through the shared storage.s3 backend under a module-specific namespace. Persistence settings require restart to change.",
+      "x-liveforge-reload": "restart_required",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Write module records to durable storage and restore them on startup.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "",
+            "file",
+            "local",
+            "s3"
+          ],
+          "description": "Storage backend: file (or local, the default) writes one JSON file per record under path; s3 uses the shared storage.s3 backend.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "path": {
+          "type": "string",
+          "description": "Directory for the file backend. Supports environment variables and ~/ user paths. Required when persistence is enabled with file storage.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum age of persisted records; zero keeps records until they are deleted explicitly (1s to 10 years).",
+          "x-liveforge-reload": "restart_required"
         }
       }
     }

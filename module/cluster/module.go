@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -98,6 +99,7 @@ type Module struct {
 	relayPool *RelayPool
 	registry  *TransportRegistry
 	metrics   *RelayMetrics
+	peers     *peerExchange
 	close     sync.Once
 
 	markerRegistered atomic.Bool
@@ -184,9 +186,23 @@ func (m *Module) Init(s *core.Server) error {
 			cfg.Origin.IdleTimeout,
 			m.metrics,
 		)
+		m.origin.SetRelayToken(cfg.RelayToken)
 		slog.Info("cluster origin pull enabled", "module", "cluster",
 			"static_servers", len(cfg.Origin.Servers),
 			"schedule_url", cfg.Origin.ScheduleURL)
+	}
+
+	if cfg.Peers.Enabled {
+		m.peers = newPeerExchange(s, cfg.Peers)
+		// Peer endpoints authenticate the relay token themselves; management
+		// tokens are rejected there, and operators use the merged view.
+		s.RegisterAPIHandler("GET "+peerStatePath, core.WithSelfAuthentication(http.HandlerFunc(m.peers.handlePeerState)))
+		s.RegisterAPIHandler("GET "+peerEventsPath, core.WithSelfAuthentication(http.HandlerFunc(m.peers.handlePeerEvents)))
+		s.RegisterAPIHandler("GET "+aiEventsPath, core.WithAPIPermission("cluster:read", http.HandlerFunc(m.peers.handleAIEvents)))
+		m.peers.start()
+		slog.Info("cluster peers enabled", "module", "cluster",
+			"members", len(cfg.Peers.Members), "node", m.peers.nodeID(),
+			"sync_interval", cfg.Peers.SyncInterval, "event_buffer", cfg.Peers.EventBuffer)
 	}
 
 	return nil
@@ -196,7 +212,7 @@ func (m *Module) Init(s *core.Server) error {
 func (m *Module) Hooks() []core.HookRegistration {
 	var hooks []core.HookRegistration
 	if m.server != nil && m.server.Config().Cluster.RelayToken != "" {
-		hooks = append(hooks, m.relayMarkerHook())
+		hooks = append(hooks, m.relayMarkerHooks()...)
 		m.markerRegistered.Store(true)
 	}
 	if m.forward != nil {
@@ -205,17 +221,30 @@ func (m *Module) Hooks() []core.HookRegistration {
 	if m.origin != nil {
 		hooks = append(hooks, m.origin.Hooks()...)
 	}
+	if m.peers != nil {
+		hooks = append(hooks, m.peers.hooks()...)
+	}
 	return hooks
 }
 
-// relayMarkerHook annotates verified cluster relay publishes.
-func (m *Module) relayMarkerHook() core.HookRegistration {
-	return core.HookRegistration{
-		Event:    core.EventPublish,
-		Mode:     core.HookSync,
-		Priority: 5,
-		Consumer: "cluster-relay-marker",
-		Handler:  m.markRelayPublish,
+// relayMarkerHooks annotate verified cluster relay publishes and plays. They
+// run before authentication and quota so both observe the annotation.
+func (m *Module) relayMarkerHooks() []core.HookRegistration {
+	return []core.HookRegistration{
+		{
+			Event:    core.EventPublish,
+			Mode:     core.HookSync,
+			Priority: 5,
+			Consumer: "cluster-relay-marker",
+			Handler:  m.markRelayPublish,
+		},
+		{
+			Event:    core.EventSubscribe,
+			Mode:     core.HookSync,
+			Priority: 5,
+			Consumer: "cluster-relay-marker",
+			Handler:  m.markRelayPlay,
+		},
 	}
 }
 
@@ -233,10 +262,16 @@ func (m *Module) OnReload(s *core.Server) error {
 	}
 	// relay_token is hot; add the marker hook when it first becomes set.
 	if cfg.RelayToken != "" && !m.markerRegistered.Swap(true) {
-		s.GetEventBus().Register(m.relayMarkerHook())
+		for _, hook := range m.relayMarkerHooks() {
+			s.GetEventBus().Register(hook)
+		}
 	}
 	if m.origin != nil {
 		m.origin.UpdatePolicy(cfg.Origin, cfg.AllowedHosts, m.health)
+		m.origin.SetRelayToken(cfg.RelayToken)
+	}
+	if m.peers != nil {
+		m.peers.setMembers(cfg.Peers.Members)
 	}
 	return nil
 }
@@ -244,6 +279,9 @@ func (m *Module) OnReload(s *core.Server) error {
 // Close shuts down both forward and origin managers.
 func (m *Module) Close() error {
 	m.close.Do(func() {
+		if m.peers != nil {
+			m.peers.stop()
+		}
 		if m.forward != nil {
 			m.forward.Close()
 		}
@@ -270,6 +308,40 @@ func (m *Module) PrometheusCollectors() []prometheus.Collector {
 		return nil
 	}
 	return []prometheus.Collector{m.metrics}
+}
+
+// ClusterPeersEnabled implements core.ClusterQuotaSource.
+func (m *Module) ClusterPeersEnabled() bool { return m.peers != nil }
+
+// PeerTenantUsage implements core.ClusterQuotaSource: the sum of the usage
+// fresh peers last reported for a tenant.
+func (m *Module) PeerTenantUsage(tenant string) core.QuotaUsage {
+	if m.peers == nil {
+		return core.QuotaUsage{}
+	}
+	return m.peers.tenantUsage(tenant)
+}
+
+// PeerSyncStatus implements core.ClusterQuotaSource.
+func (m *Module) PeerSyncStatus() []core.ClusterPeerStatus {
+	if m.peers == nil {
+		return nil
+	}
+	return m.peers.syncStatus()
+}
+
+// ClusterAIEventsEnabled implements core.ClusterAIEventReader.
+func (m *Module) ClusterAIEventsEnabled() bool { return m.peers != nil }
+
+// ClusterAIEvents implements core.ClusterAIEventReader.
+func (m *Module) ClusterAIEvents(ctx context.Context, query core.ClusterAIEventQuery) (core.ClusterAIEventList, error) {
+	if m.peers == nil {
+		return core.ClusterAIEventList{}, core.ErrClusterPeersDisabled
+	}
+	if query.Limit <= 0 || query.Limit > maxAIEventLimit {
+		query.Limit = defaultAIEventLimit
+	}
+	return m.peers.aggregate(ctx, query), nil
 }
 
 // ForwardManager returns the forward manager, if enabled.

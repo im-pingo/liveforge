@@ -118,8 +118,11 @@ func TestWHEPStreamNotFound(t *testing.T) {
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
 
-	if rr.Code != http.StatusNotFound {
-		t.Errorf("expected 404, got %d: %s", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusConflict {
+		t.Errorf("expected 409, got %d: %s", rr.Code, rr.Body.String())
+	}
+	if got := rr.Header().Get("Retry-After"); got == "" {
+		t.Error("expected Retry-After on WHEP not-live response")
 	}
 }
 
@@ -197,14 +200,14 @@ func TestSessionStore(t *testing.T) {
 	sess := newSession("test-id", pc, "live/test", "whip", m)
 	m.storeSession(sess)
 
-	found, ok := m.findSession("test-id")
+	found, ok := m.findSession(sess.resource)
 	if !ok || found.id != "test-id" {
 		t.Error("expected to find stored session")
 	}
 
 	sess.Close()
 
-	_, ok = m.findSession("test-id")
+	_, ok = m.findSession(sess.resource)
 	if ok {
 		t.Error("expected session to be removed after Close")
 	}

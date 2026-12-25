@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
@@ -16,21 +17,25 @@ import (
 // HLSSegment holds a single TS segment with metadata.
 type HLSSegment struct {
 	SeqNum        int
-	Duration      float64 // seconds
-	StartDTS      int64   // first media DTS in milliseconds
-	EndDTS        int64   // exclusive media DTS boundary in milliseconds
-	Data          []byte  // complete TS segment bytes
+	Duration      float64   // seconds
+	StartDTS      int64     // first media DTS in milliseconds
+	EndDTS        int64     // exclusive media DTS boundary in milliseconds
+	ProgramTime   time.Time // wall-clock start, exposed as EXT-X-PROGRAM-DATE-TIME
+	Data          []byte    // complete TS segment bytes
 	Discontinuity bool
 }
 
 // HLSManager accumulates TS segments from a stream and serves m3u8 playlists.
 type HLSManager struct {
-	mu          sync.RWMutex
-	segments    []*HLSSegment
-	seqBase     int // sequence number of first segment in window
-	nextSeqNum  int
-	targetDur   float64 // target segment duration in seconds
-	maxSegments int     // max segments in sliding window
+	mu              sync.RWMutex
+	segments        []*HLSSegment
+	seqBase         int // sequence number of first segment in window
+	nextSeqNum      int
+	targetDur       float64 // target segment duration in seconds
+	maxSegments     int     // max segments in sliding window
+	programEnd      time.Time
+	aigcSource      func() *core.AIGCState
+	dateRangeSource func(startMS, endMS int64) []hlsDateRange
 
 	streamKey           string
 	basePath            string // e.g., "/live/stream1"
@@ -58,6 +63,23 @@ func NewHLSManager(streamKey, basePath string, targetDur float64, maxSegments in
 		maxSegments: maxSegments,
 		done:        make(chan struct{}),
 	}
+}
+
+// SetAIGCStateSource wires the per-stream AIGC state lookup used to emit
+// EXT-X-DATERANGE attributes beside the media segments.
+func (h *HLSManager) SetAIGCStateSource(source func() *core.AIGCState) {
+	h.mu.Lock()
+	h.aigcSource = source
+	h.mu.Unlock()
+}
+
+// SetDateRangeSource wires the timed metadata and subtitle lookup used to emit
+// EXT-X-DATERANGE tags aligned with EXT-X-PROGRAM-DATE-TIME. The callback
+// receives the media DTS window [startMS, endMS) covered by the playlist.
+func (h *HLSManager) SetDateRangeSource(source func(startMS, endMS int64) []hlsDateRange) {
+	h.mu.Lock()
+	h.dateRangeSource = source
+	h.mu.Unlock()
 }
 
 // Run starts the segment accumulation loop. It reads frames from the stream's
@@ -140,6 +162,13 @@ func (h *HLSManager) Run(stream *core.Stream) {
 			Discontinuity: recoveryPending,
 		}
 		h.mu.Lock()
+		segmentDuration := time.Duration(dur * float64(time.Second))
+		if h.programEnd.IsZero() {
+			seg.ProgramTime = time.Now().UTC().Add(-segmentDuration)
+		} else {
+			seg.ProgramTime = h.programEnd
+		}
+		h.programEnd = seg.ProgramTime.Add(segmentDuration)
 		h.segments = append(h.segments, seg)
 		h.nextSeqNum++
 		// Trim sliding window
@@ -307,10 +336,26 @@ func (h *HLSManager) GenerateM3U8() string {
 	} else {
 		sb.WriteString("#EXT-X-MEDIA-SEQUENCE:0\n")
 	}
+	if h.aigcSource != nil {
+		if line := formatAIGCDateRanges(h.aigcSource()); line != "" {
+			sb.WriteString(line)
+		}
+	}
+	if h.dateRangeSource != nil && len(h.segments) > 0 {
+		first := h.segments[0]
+		last := h.segments[len(h.segments)-1]
+		if !first.ProgramTime.IsZero() {
+			anchor := hlsPlaybackAnchor{startDTS: first.StartDTS, programTime: first.ProgramTime}
+			sb.WriteString(formatHLSDateRanges(anchor, h.dateRangeSource(first.StartDTS, last.EndDTS)))
+		}
+	}
 
 	for _, seg := range h.segments {
 		if seg.Discontinuity {
 			sb.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
+		if !seg.ProgramTime.IsZero() {
+			fmt.Fprintf(&sb, "#EXT-X-PROGRAM-DATE-TIME:%s\n", formatHLSProgramDateTime(seg.ProgramTime))
 		}
 		fmt.Fprintf(&sb, "#EXTINF:%.3f,\n", seg.Duration)
 		fmt.Fprintf(&sb, "%s/%d.ts\n", h.basePath, seg.SeqNum)
@@ -350,6 +395,7 @@ func (h *HLSManager) SubtitleSegments() []subtitleSegment {
 			Duration:      seg.Duration,
 			StartMS:       seg.StartDTS,
 			EndMS:         seg.EndDTS,
+			ProgramTime:   seg.ProgramTime,
 			Discontinuity: seg.Discontinuity,
 		})
 	}

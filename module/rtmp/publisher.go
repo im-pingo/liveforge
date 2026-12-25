@@ -17,9 +17,10 @@ var publisherSequence atomic.Uint64
 // (RTSP, WebRTC, HTTP muxers) read concurrently. Snapshots are never
 // mutated after publication.
 type Publisher struct {
-	id   string
-	conn net.Conn
-	info atomic.Pointer[avframe.MediaInfo]
+	id    string
+	conn  net.Conn
+	info  atomic.Pointer[avframe.MediaInfo]
+	relay bool
 }
 
 // NewPublisher creates a new RTMP publisher.
@@ -41,6 +42,10 @@ func (p *Publisher) MediaInfo() *avframe.MediaInfo { return p.info.Load() }
 
 // Close disconnects the publisher.
 func (p *Publisher) Close() error { return p.conn.Close() }
+
+// ClusterRelay reports whether the publish carried a verified cluster relay
+// marker. Tenant quota counts relays once, on the origin node.
+func (p *Publisher) ClusterRelay() bool { return p.relay }
 
 // SetMediaInfo atomically publishes a new media info snapshot.
 func (p *Publisher) SetMediaInfo(info *avframe.MediaInfo) {

@@ -67,7 +67,10 @@ func TestSessionBackfillsGOPCache(t *testing.T) {
 	m.jobs = make(chan *job, 4)
 	t.Cleanup(m.cancel)
 
-	sess := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze)
+	sess, err := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze, sessionOptions{backend: config.DefaultAnalyzeBackend, trigger: "manual", manual: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	go sess.run()
 	select {
 	case <-sess.ready:
@@ -184,7 +187,10 @@ func TestStreamingSessionSendsWindowsAndReceivesEvents(t *testing.T) {
 	m.jobs = make(chan *job, 4)
 	t.Cleanup(m.cancel)
 
-	sess := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze)
+	sess, err := newSession(m, stream, "live/test", "pub-1", 0, cfg.Analyze, sessionOptions{backend: config.DefaultAnalyzeBackend, trigger: "manual", manual: true})
+	if err != nil {
+		t.Fatal(err)
+	}
 	go sess.run()
 	defer func() {
 		sess.stop()
@@ -288,20 +294,66 @@ func TestManualSessionAPI(t *testing.T) {
 	if created.Session.ID == "" || !created.Session.Manual || created.Session.Mode != "jobs" {
 		t.Fatalf("unexpected session: %+v", created.Session)
 	}
-
-	if recorder := post(`{"stream_key":"live/test"}`); recorder.Code != http.StatusConflict {
-		t.Fatalf("duplicate start status = %d, want 409", recorder.Code)
+	if created.Session.Backend != config.DefaultAnalyzeBackend || created.Session.Trigger != "manual" ||
+		created.Session.Sampling != config.AnalyzeSamplingAll || created.Session.Format != config.AnalyzeFormatRaw ||
+		created.Session.AudioFormat != config.AnalyzeAudioFormatRaw || created.Session.VAD {
+		t.Fatalf("unexpected session policy view: %+v", created.Session)
 	}
+	if created.Session.ExpiresAt != nil {
+		t.Fatalf("manual session without duration should not expire: %+v", created.Session)
+	}
+
+	// A second session on the same stream is allowed and may override sampling.
+	second := post(`{"stream_key":"live/test","sampling":"keyframes"}`)
+	if second.Code != http.StatusCreated {
+		t.Fatalf("second start status = %d, body = %s", second.Code, second.Body.String())
+	}
+	var secondCreated struct {
+		Session SessionInfo `json:"session"`
+	}
+	if err := json.Unmarshal(second.Body.Bytes(), &secondCreated); err != nil {
+		t.Fatal(err)
+	}
+	if secondCreated.Session.ID == "" || secondCreated.Session.ID == created.Session.ID {
+		t.Fatalf("second session id = %q, first = %q", secondCreated.Session.ID, created.Session.ID)
+	}
+	if secondCreated.Session.Sampling != config.AnalyzeSamplingKeyframes {
+		t.Fatalf("second session sampling = %q, want keyframes", secondCreated.Session.Sampling)
+	}
+
+	// The default per-stream limit is four sessions.
+	for i := 0; i < 2; i++ {
+		if recorder := post(`{"stream_key":"live/test"}`); recorder.Code != http.StatusCreated {
+			t.Fatalf("session %d start status = %d, body = %s", i+3, recorder.Code, recorder.Body.String())
+		}
+	}
+	if recorder := post(`{"stream_key":"live/test"}`); recorder.Code != http.StatusConflict {
+		t.Fatalf("over-limit start status = %d, want 409", recorder.Code)
+	}
+
 	if recorder := post(`{"stream_key":"live/missing"}`); recorder.Code != http.StatusNotFound {
 		t.Fatalf("missing stream status = %d, want 404", recorder.Code)
 	}
 	if recorder := post(`{"stream_key":"live/test","interval_ms":50}`); recorder.Code != http.StatusBadRequest {
 		t.Fatalf("bad interval status = %d, want 400", recorder.Code)
 	}
+	if recorder := post(`{"stream_key":"live/test","backend":"missing"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("unknown backend status = %d, want 400", recorder.Code)
+	}
+	if recorder := post(`{"stream_key":"live/test","sampling":"every"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("bad sampling status = %d, want 400", recorder.Code)
+	}
+	if recorder := post(`{"stream_key":"live/test","format":"jpeg"}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("jpeg without sampling status = %d, want 400", recorder.Code)
+	}
+	if recorder := post(`{"stream_key":"live/test","duration_ms":10}`); recorder.Code != http.StatusBadRequest {
+		t.Fatalf("bad duration status = %d, want 400", recorder.Code)
+	}
 
 	list := httptest.NewRecorder()
 	m.handleListSessions(list, httptest.NewRequest(http.MethodGet, "/api/v1/analyze/sessions", nil))
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), created.Session.ID) {
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), created.Session.ID) ||
+		!strings.Contains(list.Body.String(), secondCreated.Session.ID) {
 		t.Fatalf("list status = %d, body = %s", list.Code, list.Body.String())
 	}
 
@@ -312,6 +364,18 @@ func TestManualSessionAPI(t *testing.T) {
 	if stop.Code != http.StatusOK {
 		t.Fatalf("stop status = %d, body = %s", stop.Code, stop.Body.String())
 	}
+	stopRequest = httptest.NewRequest(http.MethodDelete, "/api/v1/analyze/sessions/"+secondCreated.Session.ID, nil)
+	stopRequest.SetPathValue("session_id", secondCreated.Session.ID)
+	stop = httptest.NewRecorder()
+	m.handleStopSession(stop, stopRequest)
+	if stop.Code != http.StatusOK {
+		t.Fatalf("second stop status = %d, body = %s", stop.Code, stop.Body.String())
+	}
+	m.mu.Lock()
+	for _, sess := range m.sessions {
+		sess.stop()
+	}
+	m.mu.Unlock()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {

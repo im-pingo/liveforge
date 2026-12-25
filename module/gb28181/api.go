@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -34,6 +36,13 @@ func registerAPI(s *core.Server, m *Module) {
 	// Sessions
 	s.RegisterAPIHandler("GET "+apiPrefix+"/sessions", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiListSessions)))
 	s.RegisterAPIHandler("DELETE "+apiPrefix+"/sessions/", core.WithAPIPermission("gb28181:delete", http.HandlerFunc(m.apiDeleteSession)))
+
+	// Voice broadcast
+	s.RegisterAPIHandler("GET "+apiPrefix+"/broadcasts", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiListBroadcasts)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/channels/{channel_id}/broadcast", core.WithAPIPermission("gb28181:control", http.HandlerFunc(m.apiChannelAction)))
+
+	// Cascade status
+	s.RegisterAPIHandler("GET "+apiPrefix+"/cascade", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiCascadeStatus)))
 
 	// Alarms
 	s.RegisterAPIHandler("GET "+apiPrefix+"/alarms", core.WithAPIPermission("gb28181:read", http.HandlerFunc(m.apiListAlarms)))
@@ -198,6 +207,8 @@ func (m *Module) apiListChannels(w http.ResponseWriter, r *http.Request) {
 //	DELETE /channels/{channelID}/playback  - stop playback
 //	POST   /channels/{channelID}/ptz       - PTZ control
 //	POST   /channels/{channelID}/catalog   - catalog query
+//	POST   /channels/{channelID}/broadcast - start voice broadcast (text or audio)
+//	DELETE /channels/{channelID}/broadcast - stop voice broadcast
 func (m *Module) apiChannelAction(w http.ResponseWriter, r *http.Request) {
 	rest := extractPathParam(r.URL.Path, apiPrefix+"/channels/")
 	// rest = "{channelID}/{action}"
@@ -222,6 +233,10 @@ func (m *Module) apiChannelAction(w http.ResponseWriter, r *http.Request) {
 		m.apiPTZ(w, r, channelID)
 	case action == "catalog" && r.Method == http.MethodPost:
 		m.apiCatalog(w, r, channelID)
+	case action == "broadcast" && r.Method == http.MethodPost:
+		m.apiBroadcast(w, r, channelID)
+	case action == "broadcast" && r.Method == http.MethodDelete:
+		m.apiStopBroadcast(w, r, channelID)
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("unknown action: %s %s", r.Method, action)})
 	}
@@ -396,6 +411,104 @@ func (m *Module) apiCatalog(w http.ResponseWriter, r *http.Request, channelID st
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{"status": "query sent"})
+}
+
+// --- Voice broadcast endpoints ---
+
+const (
+	// maxBroadcastJSONBytes bounds the JSON text request body.
+	maxBroadcastJSONBytes = 64 << 10
+	// maxBroadcastUploadBytes bounds raw audio uploads (WAV or PCM16).
+	maxBroadcastUploadBytes = 16 << 20
+)
+
+// apiBroadcast starts a voice broadcast on a channel. A JSON body
+// {"text": "..."} is synthesized through the configured TTS endpoint; any
+// other content type is treated as raw audio (WAV or PCM16).
+func (m *Module) apiBroadcast(w http.ResponseWriter, r *http.Request, channelID string) {
+	if m.broadcast == nil || !m.broadcast.cfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gb28181 voice broadcast is disabled"})
+		return
+	}
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	req := core.VoiceBroadcastRequest{ChannelID: channelID}
+	if mediaType == "application/json" {
+		var body struct {
+			Text string `json:"text"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBroadcastJSONBytes)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			return
+		}
+		req.Text = body.Text
+	} else {
+		data, err := io.ReadAll(io.LimitReader(r.Body, maxBroadcastUploadBytes+1))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to read audio body"})
+			return
+		}
+		if len(data) > maxBroadcastUploadBytes {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "audio payload exceeds limit"})
+			return
+		}
+		req.Audio = data
+		req.ContentType = r.Header.Get("Content-Type")
+	}
+
+	result, err := m.broadcast.Broadcast(r.Context(), req)
+	if err != nil {
+		writeBroadcastError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (m *Module) apiStopBroadcast(w http.ResponseWriter, _ *http.Request, channelID string) {
+	if m.broadcast == nil || !m.broadcast.cfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "gb28181 voice broadcast is disabled"})
+		return
+	}
+	if !m.broadcast.Stop(channelID) {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no active broadcast for channel"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
+}
+
+func (m *Module) apiListBroadcasts(w http.ResponseWriter, r *http.Request) {
+	if m.broadcast == nil {
+		writeJSON(w, http.StatusOK, []VoiceBroadcastSnapshot{})
+		return
+	}
+	writeJSON(w, http.StatusOK, m.broadcast.List())
+}
+
+func writeBroadcastError(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, ErrVoiceBroadcastDisabled):
+		status = http.StatusServiceUnavailable
+	case errors.Is(err, ErrVoiceBroadcastChannelNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, ErrVoiceBroadcastInvalid), errors.Is(err, ErrVoiceBroadcastUnsupportedAudio):
+		status = http.StatusBadRequest
+	case errors.Is(err, ErrVoiceBroadcastTTSFailed):
+		status = http.StatusBadGateway
+	case errors.Is(err, ErrVoiceBroadcastRejected):
+		status = http.StatusBadGateway
+	case errors.Is(err, ErrVoiceBroadcastTimeout), errors.Is(err, context.DeadlineExceeded):
+		status = http.StatusGatewayTimeout
+	case errors.Is(err, ErrVoiceBroadcastCanceled), errors.Is(err, context.Canceled):
+		status = http.StatusConflict
+	}
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+// --- Cascade endpoint ---
+
+func (m *Module) apiCascadeStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, m.CascadeStatus())
 }
 
 // --- Session endpoints ---

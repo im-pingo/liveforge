@@ -33,6 +33,7 @@ type Config struct {
 	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
 	Quota       QuotaConfig       `yaml:"quota"`
 	Privacy     PrivacyConfig     `yaml:"privacy"`
+	AIGC        AIGCConfig        `yaml:"aigc"`
 	DVR         DVRConfig         `yaml:"dvr"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
@@ -163,26 +164,57 @@ type HTTPConfig struct {
 	LLHLS     LLHLSConfig       `yaml:"llhls"`
 	Subtitles HLSSubtitleConfig `yaml:"subtitles"`
 	Metadata  HLSMetadataConfig `yaml:"metadata"`
+	Dubs      HLSDubConfig      `yaml:"dubs"`
 }
 
 // HLSMetadataConfig controls timed metadata delivered as emsg boxes in fMP4
 // segments. Events are posted by an external analysis backend.
 type HLSMetadataConfig struct {
-	Enabled             bool `yaml:"enabled"`
-	MaxEvents           int  `yaml:"max_events"`
-	MaxEventBytes       int  `yaml:"max_event_bytes"`
-	MaxEventsPerRequest int  `yaml:"max_events_per_request"`
+	Enabled             bool                    `yaml:"enabled"`
+	MaxEvents           int                     `yaml:"max_events"`
+	MaxEventBytes       int                     `yaml:"max_event_bytes"`
+	MaxEventsPerRequest int                     `yaml:"max_events_per_request"`
+	Bridge              HLSMetadataBridgeConfig `yaml:"bridge"`
+}
+
+// HLSMetadataBridgeConfig optionally copies analysis events emitted on the
+// event bus into the timed metadata store. EventTypes is a case-insensitive
+// allow list; an empty list accepts every event type.
+type HLSMetadataBridgeConfig struct {
+	Enabled       bool     `yaml:"enabled"`
+	StreamPattern string   `yaml:"stream_pattern"`
+	EventTypes    []string `yaml:"event_types"`
 }
 
 // HLSSubtitleConfig controls the WebVTT subtitle rendition advertised by the
 // HLS master playlist. Cues are posted by an external analysis backend; the
 // server only stores and segments them.
 type HLSSubtitleConfig struct {
-	Enabled           bool            `yaml:"enabled"`
-	MaxCues           int             `yaml:"max_cues"`
-	MaxTextBytes      int             `yaml:"max_text_bytes"`
-	MaxCuesPerRequest int             `yaml:"max_cues_per_request"`
-	BurnIn            HLSBurnInConfig `yaml:"burn_in"`
+	Enabled           bool                    `yaml:"enabled"`
+	MaxCues           int                     `yaml:"max_cues"`
+	MaxTextBytes      int                     `yaml:"max_text_bytes"`
+	MaxCuesPerRequest int                     `yaml:"max_cues_per_request"`
+	MaxLanguages      int                     `yaml:"max_languages"`
+	BurnIn            HLSBurnInConfig         `yaml:"burn_in"`
+	Bridge            HLSSubtitleBridgeConfig `yaml:"bridge"`
+}
+
+// HLSSubtitleBridgeConfig optionally copies transcript segments emitted on the
+// event bus into the subtitle store, grouped by segment language.
+type HLSSubtitleBridgeConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	StreamPattern string `yaml:"stream_pattern"`
+}
+
+// HLSDubConfig advertises AI-dubbed companion audio renditions in the HLS
+// master playlist. A companion stream is published under
+// "<stream_key><suffix><language>", for example "live/demo@dub-ja". Its HLS
+// segments are mirrored in a per-language playlist aligned with the primary
+// stream's program time.
+type HLSDubConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	Suffix        string `yaml:"suffix"`
+	MaxRenditions int    `yaml:"max_renditions"`
 }
 
 // HLSBurnInConfig controls the optional burned-in subtitle rendition. The
@@ -303,16 +335,51 @@ type SIPGatewayConfig struct {
 
 // GB28181Config holds GB28181 module settings.
 type GB28181Config struct {
-	Enabled         bool            `yaml:"enabled"`
-	StreamPrefix    string          `yaml:"stream_prefix"`
-	RTPPortRange    []int           `yaml:"rtp_port_range"`
-	MaxDevices      int             `yaml:"max_devices"`      // max retained device registrations (default 4096)
-	MaxLabSessions  int             `yaml:"max_lab_sessions"` // max active local protocol labs (default 16)
-	SSRC            SSRCConfig      `yaml:"ssrc"`
-	Keepalive       KeepaliveConfig `yaml:"keepalive"`
-	AutoInvite      bool            `yaml:"auto_invite"`
-	CatalogInterval time.Duration   `yaml:"catalog_interval"`
-	DumpFile        string          `yaml:"dump_file"`
+	Enabled         bool                        `yaml:"enabled"`
+	StreamPrefix    string                      `yaml:"stream_prefix"`
+	RTPPortRange    []int                       `yaml:"rtp_port_range"`
+	MaxDevices      int                         `yaml:"max_devices"`      // max retained device registrations (default 4096)
+	MaxLabSessions  int                         `yaml:"max_lab_sessions"` // max active local protocol labs (default 16)
+	SSRC            SSRCConfig                  `yaml:"ssrc"`
+	Keepalive       KeepaliveConfig             `yaml:"keepalive"`
+	AutoInvite      bool                        `yaml:"auto_invite"`
+	CatalogInterval time.Duration               `yaml:"catalog_interval"`
+	DumpFile        string                      `yaml:"dump_file"`
+	VoiceBroadcast  GB28181VoiceBroadcastConfig `yaml:"voice_broadcast"`
+	Cascade         GB28181CascadeConfig        `yaml:"cascade"`
+}
+
+// GB28181VoiceBroadcastConfig controls platform-to-camera voice broadcast (AI
+// shouting). LiveForge sends a GB28181 Broadcast Notify to the device and
+// streams G.711 RTP audio after the device answers with an audio INVITE. Text
+// is synthesized through an OpenAI-compatible /v1/audio/speech endpoint.
+type GB28181VoiceBroadcastConfig struct {
+	Enabled          bool          `yaml:"enabled"`
+	TTSURL           string        `yaml:"tts_url"`
+	TTSToken         string        `yaml:"tts_token"`
+	TTSModel         string        `yaml:"tts_model"`
+	TTSVoice         string        `yaml:"tts_voice"`
+	TTSTimeout       time.Duration `yaml:"tts_timeout"`
+	InviteTimeout    time.Duration `yaml:"invite_timeout"`
+	MaxTextLength    int           `yaml:"max_text_length"`
+	MaxAudioDuration time.Duration `yaml:"max_audio_duration"`
+	Codec            string        `yaml:"codec"`
+}
+
+// GB28181CascadeConfig controls lower-level platform cascading: LiveForge
+// registers to an upper GB28181 platform as a device, answers catalog queries,
+// and relays live media, PTZ control and BYE between the upper platform and
+// its own downstream devices.
+type GB28181CascadeConfig struct {
+	Enabled           bool          `yaml:"enabled"`
+	UpperSIPID        string        `yaml:"upper_sip_id"`
+	UpperSIPDomain    string        `yaml:"upper_sip_domain"`
+	UpperSIPAddr      string        `yaml:"upper_sip_addr"`
+	Password          string        `yaml:"password"`
+	LocalSIPID        string        `yaml:"local_sip_id"`
+	RegisterExpires   time.Duration `yaml:"register_expires"`
+	KeepaliveInterval time.Duration `yaml:"keepalive_interval"`
+	ChannelPrefix     string        `yaml:"channel_prefix"`
 }
 
 // SSRCConfig holds SSRC generation settings for GB28181.
@@ -354,6 +421,7 @@ type StreamConfig struct {
 	GOPCacheMaxDuration time.Duration      `yaml:"gop_cache_max_duration"`
 	GOPCacheMaxBytes    int64              `yaml:"gop_cache_max_bytes"`
 	RingBufferSize      int                `yaml:"ring_buffer_size"`
+	DelayMS             int                `yaml:"delay_ms"`
 	IdleTimeout         time.Duration      `yaml:"idle_timeout"`
 	NoPublisherTimeout  time.Duration      `yaml:"no_publisher_timeout"`
 	SlowConsumer        SlowConsumerConfig `yaml:"slow_consumer"`
@@ -425,11 +493,14 @@ type APIAuthConfig struct {
 	Tokens      []APIAuthToken `yaml:"tokens"`
 }
 
-// APIAuthToken binds a named management token to a fixed RBAC role.
+// APIAuthToken binds a named management token to a fixed RBAC role. Optional
+// Resources lists RFC 8707 resource identifiers the token is restricted to; an
+// empty list accepts the token on every management surface.
 type APIAuthToken struct {
-	Name  string `yaml:"name"`
-	Token string `yaml:"token"`
-	Role  string `yaml:"role"`
+	Name      string   `yaml:"name"`
+	Token     string   `yaml:"token"`
+	Role      string   `yaml:"role"`
+	Resources []string `yaml:"resources"`
 }
 
 // NotifyConfig holds notification settings.
@@ -478,6 +549,34 @@ type ClusterConfig struct {
 	// AllowedHosts restricts scheduler-returned peer targets to these
 	// host[:port] values. Empty disables the restriction.
 	AllowedHosts []string `yaml:"allowed_hosts"`
+	// Peers enables node-to-node state exchange for cluster-wide quota usage
+	// and AI event aggregation.
+	Peers ClusterPeersConfig `yaml:"peers"`
+}
+
+// ClusterPeersConfig controls cluster state exchange. Every member's
+// management API must accept cluster.relay_token as an admin credential.
+type ClusterPeersConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// NodeID labels this node in peer reports and aggregated AI events. Empty
+	// selects server.name.
+	NodeID string `yaml:"node_id"`
+	// Members lists peer management API addresses as host:port or
+	// http(s)://host:port. A bare host:port follows the API listener's TLS mode.
+	Members []string `yaml:"members"`
+	// SyncInterval is how often peer usage is refreshed.
+	SyncInterval time.Duration `yaml:"sync_interval"`
+	// Timeout bounds every peer request.
+	Timeout time.Duration `yaml:"timeout"`
+	// StaleAfter drops a peer's usage from cluster totals when its last
+	// successful report is older than this.
+	StaleAfter time.Duration `yaml:"stale_after"`
+	// EventBuffer bounds the recent AI events kept in memory for aggregation.
+	// Zero disables AI event recording.
+	EventBuffer int `yaml:"event_buffer"`
+	// MaxEventBytes bounds one recorded event's JSON payload; larger payloads
+	// are kept as metadata only.
+	MaxEventBytes int `yaml:"max_event_bytes"`
 }
 
 // HealthCheckConfig holds cluster node health monitoring settings.
@@ -610,27 +709,77 @@ type CaptureConfig struct {
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.
 // LiveForge taps encoded frames and posts bounded jobs to an external HTTP
-// backend; it does not decode media or run a model in-process.
+// backend; it does not run a model in-process. Sampling, format, and
+// audio_format select how frames are sampled and packaged for backends that
+// consume images or PCM instead of encoded frames.
 type AnalyzeConfig struct {
-	Enabled        bool              `yaml:"enabled"`
-	Mode           string            `yaml:"mode"` // "jobs" (default) or "stream"
+	Enabled              bool                   `yaml:"enabled"`
+	Mode                 string                 `yaml:"mode"` // "jobs" (default) or "stream"
+	Endpoint             string                 `yaml:"endpoint"`
+	StreamEndpoint       string                 `yaml:"stream_endpoint"`
+	StreamPattern        string                 `yaml:"stream_pattern"`
+	ClusterDedup         bool                   `yaml:"cluster_dedup"` // skip verified cluster relay publishers
+	Interval             time.Duration          `yaml:"interval"`
+	Timeout              time.Duration          `yaml:"timeout"`
+	QueueSize            int                    `yaml:"queue_size"`
+	Workers              int                    `yaml:"workers"`
+	MaxJobBytes          int64                  `yaml:"max_job_bytes"`
+	MaxFrames            int                    `yaml:"max_frames"`
+	Video                bool                   `yaml:"video"`
+	Audio                bool                   `yaml:"audio"`
+	Sampling             string                 `yaml:"sampling"`     // "all" (default), "keyframes", or "fps:N"
+	Format               string                 `yaml:"format"`       // "raw" (default) or "jpeg"
+	AudioFormat          string                 `yaml:"audio_format"` // "raw" (default) or "pcm16k"
+	VAD                  bool                   `yaml:"vad"`          // drop silent audio-only windows
+	VADThresholdDB       float64                `yaml:"vad_threshold_db"`
+	FFmpegPath           string                 `yaml:"ffmpeg_path"`
+	MaxSessionsPerStream int                    `yaml:"max_sessions_per_stream"`
+	Headers              map[string]string      `yaml:"headers"`
+	Backends             []AnalyzeBackendConfig `yaml:"backends"`
+	Triggers             AnalyzeTriggerConfig   `yaml:"triggers"`
+}
+
+// AnalyzeBackendConfig overrides the top-level analysis pipeline for one named
+// backend. Zero values inherit the top-level setting; Headers nil inherits and
+// a non-nil map replaces the top-level headers. Setting Endpoint without
+// StreamEndpoint clears the inherited stream endpoint so the override applies
+// to both jobs and stream transports.
+type AnalyzeBackendConfig struct {
+	Name           string            `yaml:"name"`
+	Mode           string            `yaml:"mode"`
 	Endpoint       string            `yaml:"endpoint"`
 	StreamEndpoint string            `yaml:"stream_endpoint"`
 	StreamPattern  string            `yaml:"stream_pattern"`
-	ClusterDedup   bool              `yaml:"cluster_dedup"` // skip verified cluster relay publishers
 	Interval       time.Duration     `yaml:"interval"`
-	Timeout        time.Duration     `yaml:"timeout"`
-	QueueSize      int               `yaml:"queue_size"`
-	Workers        int               `yaml:"workers"`
-	MaxJobBytes    int64             `yaml:"max_job_bytes"`
-	MaxFrames      int               `yaml:"max_frames"`
-	Video          bool              `yaml:"video"`
-	Audio          bool              `yaml:"audio"`
 	Headers        map[string]string `yaml:"headers"`
+	Sampling       string            `yaml:"sampling"`
+	Format         string            `yaml:"format"`
+	AudioFormat    string            `yaml:"audio_format"`
+	VAD            *bool             `yaml:"vad"`
+	Video          *bool             `yaml:"video"`
+	Audio          *bool             `yaml:"audio"`
+}
+
+// AnalyzeTriggerConfig starts a bounded analysis session when an alarm or a
+// moderation hit occurs on a publishing stream. Events are "alarm" and
+// "moderation"; an empty Backend selects the default backend.
+type AnalyzeTriggerConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	Events        []string      `yaml:"events"`
+	Backend       string        `yaml:"backend"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	Sampling      string        `yaml:"sampling"`
+	Format        string        `yaml:"format"`
+	AudioFormat   string        `yaml:"audio_format"`
+	Interval      time.Duration `yaml:"interval"`
+	Duration      time.Duration `yaml:"duration"`
+	Cooldown      time.Duration `yaml:"cooldown"`
 }
 
 // ModerationConfig applies policy to analysis results. It never decodes media
 // itself: rules match the bounded events produced by the analysis backend.
+// SlateStream names the backup stream played by the "slate" action;
+// SlateDuration bounds how long the slate stays on air.
 type ModerationConfig struct {
 	Enabled       bool               `yaml:"enabled"`
 	StreamPattern string             `yaml:"stream_pattern"`
@@ -638,25 +787,35 @@ type ModerationConfig struct {
 	HistorySize   int                `yaml:"history_size"`
 	Rules         []ModerationRule   `yaml:"rules"`
 	Policies      []ModerationPolicy `yaml:"policies"`
+	SlateStream   string             `yaml:"slate_stream"`
+	SlateDuration time.Duration      `yaml:"slate_duration"`
+	Persist       PersistConfig      `yaml:"persist"`
 }
 
 // ModerationPolicy overrides the default moderation rules for streams that
 // match its glob. Policies are evaluated in order; the first match wins, and
-// streams that match no policy fall back to the top-level rules.
+// streams that match no policy fall back to the top-level rules. An empty
+// SlateStream or zero SlateDuration inherits the top-level moderation value.
 type ModerationPolicy struct {
 	StreamPattern string           `yaml:"stream_pattern"`
 	Cooldown      time.Duration    `yaml:"cooldown"`
 	Rules         []ModerationRule `yaml:"rules"`
+	SlateStream   string           `yaml:"slate_stream"`
+	SlateDuration time.Duration    `yaml:"slate_duration"`
 }
 
 // ModerationRule matches one kind of analysis result. Action is "event"
-// (default) to record and emit only, or "kick" to also disconnect the
-// publisher that produced the matching window.
+// (default) to record and emit only, "kick" to disconnect the publisher,
+// "mute" or "cut" to apply a viewer-only output directive over the matching
+// DTS window, or "slate" to switch the stream to the configured backup
+// source. Duration extends the action window when the analysis event carries
+// no usable start_ms/end_ms bounds.
 type ModerationRule struct {
-	Type     string  `yaml:"type"`
-	Label    string  `yaml:"label"`
-	MinScore float64 `yaml:"min_score"`
-	Action   string  `yaml:"action"`
+	Type     string        `yaml:"type"`
+	Label    string        `yaml:"label"`
+	MinScore float64       `yaml:"min_score"`
+	Action   string        `yaml:"action"`
+	Duration time.Duration `yaml:"duration"`
 }
 
 // TranscriptConfig controls the rolling per-stream transcript built from
@@ -672,21 +831,44 @@ type TranscriptConfig struct {
 	MaxSegmentsPerRequest int           `yaml:"max_segments_per_request"`
 	Retention             time.Duration `yaml:"retention"`
 	MaxStreams            int           `yaml:"max_streams"`
+	Persist               PersistConfig `yaml:"persist"`
 }
 
 // AlarmEnrichConfig controls GB28181 alarm enrichment: alarms are correlated
 // with a live device stream, snapshotted and optionally clipped through the
 // capture module, and emitted as EventAlarmEnriched for notify/webhooks.
 type AlarmEnrichConfig struct {
-	Enabled         bool          `yaml:"enabled"`
-	StreamPattern   string        `yaml:"stream_pattern"`
-	Snapshot        bool          `yaml:"snapshot"`
-	Clip            bool          `yaml:"clip"`
-	ClipDuration    time.Duration `yaml:"clip_duration"`
-	Timeout         time.Duration `yaml:"timeout"`
-	Workers         int           `yaml:"workers"`
-	QueueSize       int           `yaml:"queue_size"`
-	MaxRecentEvents int           `yaml:"max_recent_events"`
+	Enabled         bool                       `yaml:"enabled"`
+	StreamPattern   string                     `yaml:"stream_pattern"`
+	Snapshot        bool                       `yaml:"snapshot"`
+	Clip            bool                       `yaml:"clip"`
+	ClipDuration    time.Duration              `yaml:"clip_duration"`
+	Timeout         time.Duration              `yaml:"timeout"`
+	Workers         int                        `yaml:"workers"`
+	QueueSize       int                        `yaml:"queue_size"`
+	MaxRecentEvents int                        `yaml:"max_recent_events"`
+	Broadcast       AlarmEnrichBroadcastConfig `yaml:"broadcast"`
+}
+
+// AlarmEnrichBroadcastConfig plays an alarm announcement through the camera
+// speaker via the GB28181 voice broadcast service. Text placeholders such as
+// {type} or {device_id} are replaced with alarm fields.
+type AlarmEnrichBroadcastConfig struct {
+	Enabled  bool          `yaml:"enabled"`
+	Text     string        `yaml:"text"`
+	Cooldown time.Duration `yaml:"cooldown"`
+}
+
+// AIGCConfig controls stream-level AIGC (AI-generated content) labeling. A
+// declaration on a stream injects an implicit label into video keyframe SEI
+// and is advertised through the API, HLS playlists and webhooks. Inbound
+// labels published by the broadcaster are always parsed and exposed.
+type AIGCConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	ImplicitSEI   bool          `yaml:"implicit_sei"`
+	SEIInterval   time.Duration `yaml:"sei_interval"`
+	PublishParams bool          `yaml:"publish_params"`
 }
 
 // QuotaConfig applies per-tenant limits to media and AI work. Tenants match
@@ -694,8 +876,12 @@ type AlarmEnrichConfig struct {
 // match are unmanaged. Zero limits are unlimited. Cost metrics cover a rolling
 // window rather than calendar periods, so no persistent state is required.
 type QuotaConfig struct {
-	Enabled bool                `yaml:"enabled"`
-	Window  time.Duration       `yaml:"window"`
+	Enabled bool          `yaml:"enabled"`
+	Window  time.Duration `yaml:"window"`
+	// Scope selects which usage the concurrent limits compare against: local
+	// counts only this node; cluster adds the last fresh usage reported by
+	// cluster.peers members.
+	Scope   string              `yaml:"scope"`
 	Tenants []QuotaTenantConfig `yaml:"tenants"`
 }
 
@@ -719,6 +905,8 @@ type QuotaTenantConfig struct {
 type VoiceAIConfig struct {
 	Enabled         bool                    `yaml:"enabled"`
 	Endpoint        string                  `yaml:"endpoint"`
+	Protocol        string                  `yaml:"protocol"`
+	SampleRate      int                     `yaml:"sample_rate"`
 	StreamPattern   string                  `yaml:"stream_pattern"`
 	Headers         map[string]string       `yaml:"headers"`
 	QueueSize       int                     `yaml:"queue_size"`
@@ -727,18 +915,43 @@ type VoiceAIConfig struct {
 	Reconnect       bool                    `yaml:"reconnect"`
 	ReconnectMax    time.Duration           `yaml:"reconnect_max_delay"`
 	Outbound        VoiceAIOutboundConfig   `yaml:"outbound"`
+	Transfer        VoiceAITransferConfig   `yaml:"transfer"`
+	Twilio          VoiceAITwilioConfig     `yaml:"twilio"`
 	VAD             VoiceAIVADConfig        `yaml:"vad"`
 	Recording       VoiceAIRecordingConfig  `yaml:"recording"`
 	Transcribe      VoiceAITranscribeConfig `yaml:"transcribe"`
+	AIGCNotice      VoiceAIAIGCNoticeConfig `yaml:"aigc_notice"`
 }
 
-// VoiceAIRecordingConfig controls caller-side call recording.
+// VoiceAITwilioConfig configures Twilio Media Streams compatibility mode and
+// the Twilio-compatible call hang-up endpoint that Pipecat's Twilio serializer
+// calls through base_url. auth_token is required for the hang-up endpoint;
+// when it is empty the endpoint responds 404.
+type VoiceAITwilioConfig struct {
+	AccountSID string `yaml:"account_sid"`
+	AuthToken  string `yaml:"auth_token"`
+}
+
+// VoiceAIAIGCNoticeConfig controls the opening AI notice on bridged calls.
+// When enabled, the start message carries the notice text for the backend and
+// an optional pre-recorded WAV (16-bit mono PCM at 8 kHz) is played to the
+// caller before the voice backend is dialed.
+type VoiceAIAIGCNoticeConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Text    string `yaml:"text"`
+	Audio   string `yaml:"audio"`
+}
+
+// VoiceAIRecordingConfig controls call recording. By default the WAV holds
+// the caller side as mono audio; with duplex enabled it is a stereo WAV with
+// the caller in the left channel and backend playback in the right channel.
 type VoiceAIRecordingConfig struct {
 	Enabled     bool          `yaml:"enabled"`
 	Dir         string        `yaml:"dir"`
 	Storage     string        `yaml:"storage"`
 	Retention   time.Duration `yaml:"retention"`
 	MaxDuration time.Duration `yaml:"max_duration"`
+	Duplex      bool          `yaml:"duplex"`
 }
 
 // VoiceAITranscribeConfig posts completed recordings to an HTTP
@@ -760,10 +973,25 @@ type VoiceAIVADConfig struct {
 	BargeIn     bool    `yaml:"barge_in"`
 }
 
-// VoiceAIOutboundConfig controls backend-initiated outbound calls.
+// VoiceAIOutboundConfig controls backend-initiated outbound calls. Allowlist
+// patterns are matched case-insensitively against the normalized SIP target;
+// an empty allowlist denies every target while outbound calls are enabled.
+// RateLimit bounds accepted dials per RateWindow (zero is unlimited).
 type VoiceAIOutboundConfig struct {
-	Enabled      bool   `yaml:"enabled"`
-	StreamPrefix string `yaml:"stream_prefix"`
+	Enabled      bool          `yaml:"enabled"`
+	StreamPrefix string        `yaml:"stream_prefix"`
+	Allowlist    []string      `yaml:"allowlist"`
+	RateLimit    int           `yaml:"rate_limit"`
+	RateWindow   time.Duration `yaml:"rate_window"`
+}
+
+// VoiceAITransferConfig controls backend-initiated REFER transfers. An empty
+// allowlist denies every transfer target. RateLimit bounds accepted transfers
+// per RateWindow (zero is unlimited).
+type VoiceAITransferConfig struct {
+	Allowlist  []string      `yaml:"allowlist"`
+	RateLimit  int           `yaml:"rate_limit"`
+	RateWindow time.Duration `yaml:"rate_window"`
 }
 
 // DVRConfig holds DVR/time-shift playback settings.
@@ -785,16 +1013,30 @@ type MetricsConfig struct {
 	StreamDetail          bool     `yaml:"stream_detail"`
 	StreamDetailLimit     int      `yaml:"stream_detail_limit"`
 	StreamDetailAllowlist []string `yaml:"stream_detail_allowlist"`
+	OtelGenAI             bool     `yaml:"otel_genai"`
 }
 
 // APIConfig holds the management API settings.
 type APIConfig struct {
-	Enabled bool          `yaml:"enabled"`
-	Listen  string        `yaml:"listen"`
-	TLS     *bool         `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
-	Auth    APIAuthConfig `yaml:"auth"`
-	Console ConsoleConfig `yaml:"console"`
-	Audit   AuditConfig   `yaml:"audit"`
+	Enabled bool           `yaml:"enabled"`
+	Listen  string         `yaml:"listen"`
+	TLS     *bool          `yaml:"tls,omitempty"` // nil=follow global, true=force on, false=force off
+	Auth    APIAuthConfig  `yaml:"auth"`
+	OAuth   APIOAuthConfig `yaml:"oauth"`
+	Console ConsoleConfig  `yaml:"console"`
+	Audit   AuditConfig    `yaml:"audit"`
+}
+
+// APIOAuthConfig configures the OAuth 2.1 protected-resource metadata published
+// for MCP clients (RFC 9728). The management API does not issue tokens: clients
+// authorize at the listed authorization servers, which must issue tokens that
+// this server accepts through api.auth.tokens (for example through an identity
+// provider that pre-registers a static credential).
+type APIOAuthConfig struct {
+	Enabled              bool     `yaml:"enabled"`
+	Resource             string   `yaml:"resource"`
+	AuthorizationServers []string `yaml:"authorization_servers"`
+	ScopesSupported      []string `yaml:"scopes_supported"`
 }
 
 // ConsoleConfig holds console login credentials.

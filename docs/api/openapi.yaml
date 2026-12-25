@@ -25,9 +25,14 @@ info:
     these internal paths.
 
     The same management listener also serves the Model Context Protocol control
-    plane at `POST /mcp` over stateless Streamable HTTP. It reuses this
-    document's bearer/console authentication and RBAC roles, but it is a
-    JSON-RPC surface and is not part of this OpenAPI contract. See
+    plane at `POST /mcp` (protocol 2026-07-28) over stateless Streamable HTTP.
+    It reuses this document's bearer/console authentication and RBAC roles, but
+    it is a JSON-RPC surface and is not part of this OpenAPI contract. When
+    `api.oauth.enabled` is true it publishes RFC 9728 protected-resource
+    metadata at `/.well-known/oauth-protected-resource` (and the path-scoped
+    `/.well-known/oauth-protected-resource/mcp`), and 401/403 responses for
+    `/mcp` carry `WWW-Authenticate: Bearer` challenges; `api.auth.tokens[].resources`
+    optionally binds a token to a resource audience (RFC 8707). See
     `docs/recipes/mcp-control-plane.md`.
 servers:
   - url: http://127.0.0.1:8090
@@ -47,6 +52,57 @@ tags:
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
 paths:
+  /.well-known/oauth-protected-resource:
+    get:
+      tags: [security]
+      operationId: getOAuthProtectedResourceMetadata
+      summary: Read OAuth 2.1 protected-resource metadata for MCP (RFC 9728)
+      description: |
+        Mounted always and public. Returns 404 while `api.oauth.enabled` is
+        false; 405 for methods other than GET and OPTIONS. The root document
+        names the configured `api.oauth.resource` when it has no path, or the
+        request origin otherwise.
+      security: []
+      responses:
+        '200':
+          description: Protected-resource metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OAuthProtectedResourceMetadata'}
+        '404': {description: OAuth protected-resource metadata is disabled or not served}
+    options:
+      tags: [security]
+      operationId: optionsOAuthProtectedResourceMetadata
+      summary: CORS preflight for OAuth protected-resource metadata
+      security: []
+      responses:
+        '204': {description: CORS preflight accepted}
+        '404': {description: OAuth protected-resource metadata is disabled or not served}
+  /.well-known/oauth-protected-resource/mcp:
+    get:
+      tags: [security]
+      operationId: getOAuthProtectedResourceMetadataForMCP
+      summary: Read path-scoped OAuth 2.1 protected-resource metadata for the MCP endpoint
+      description: |
+        Path-scoped RFC 9728 metadata for the MCP resource identifier
+        (`api.oauth.resource` when its path matches `/mcp`, otherwise
+        `scheme://host/mcp`). Returns 404 while `api.oauth.enabled` is false.
+      security: []
+      responses:
+        '200':
+          description: Protected-resource metadata
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OAuthProtectedResourceMetadata'}
+        '404': {description: OAuth protected-resource metadata is disabled or the resource is not served}
+    options:
+      tags: [security]
+      operationId: optionsOAuthProtectedResourceMetadataForMCP
+      summary: CORS preflight for path-scoped OAuth protected-resource metadata
+      security: []
+      responses:
+        '204': {description: CORS preflight accepted}
+        '404': {description: OAuth protected-resource metadata is disabled or the resource is not served}
   /api/v1/server/health:
     get:
       tags: [server]
@@ -501,15 +557,24 @@ paths:
                   mode: {type: string, enum: [jobs, stream]}
                   endpoint: {type: string}
                   stream_pattern: {type: string}
+                  backends: {type: array, items: {type: string}}
+                  triggers_enabled: {type: boolean}
                   active_streams: {type: integer}
+                  active_sessions: {type: integer}
                   stream_sessions: {type: integer}
                   jobs_sent: {type: integer}
                   jobs_failed: {type: integer}
                   jobs_dropped: {type: integer}
+                  cluster_skips: {type: integer}
                   quota_rejects: {type: integer}
                   consent_skips: {type: integer}
+                  session_limit_rejects: {type: integer}
+                  trigger_started: {type: integer}
+                  trigger_skipped: {type: integer}
                   events_emitted: {type: integer}
                   reader_overwrites: {type: integer}
+                  decode_errors: {type: integer}
+                  vad_skips: {type: integer}
                   stream_windows_sent: {type: integer}
                   stream_windows_dropped: {type: integer}
                   stream_reconnects: {type: integer}
@@ -523,7 +588,7 @@ paths:
       tags: [analyze]
       operationId: startAnalyzeSession
       summary: Start an analysis session for a publishing stream
-      description: Requires analyze.enabled. One session exists per stream; a duplicate start returns 409. Mutations are audited.
+      description: Requires analyze.enabled. Multiple sessions with different backends or sampling policies may run per stream up to analyze.max_sessions_per_stream; starting beyond the limit, on a non-publishing stream, or without a publisher returns 409. An unknown backend or invalid sampling, format, audio format, VAD, interval, or duration returns 400; missing snapshot data returns 404; a denied privacy consent returns 403; converting an audio codec to pcm16k without a supported decoder returns 422; exhausted tenant quota returns 429. Mutations are audited.
       x-liveforge-permission: analyze:write
       requestBody:
         required: true
@@ -537,6 +602,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/Unprocessable'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
     get:
@@ -586,12 +652,16 @@ paths:
                   policies: {type: integer}
                   hits: {type: integer}
                   kicks: {type: integer}
+                  mutes: {type: integer}
+                  cuts: {type: integer}
+                  slates: {type: integer}
                   suppressed: {type: integer}
                   redacted: {type: integer}
                   retained: {type: integer}
                   open: {type: integer}
                   reviewed: {type: integer}
                   last_error: {type: string}
+                  persist: {$ref: '#/components/schemas/PersistStatus'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -600,7 +670,7 @@ paths:
       tags: [moderation]
       operationId: listModerationEvents
       summary: List retained moderation hits
-      description: Returns recent rule matches, newest first, from a bounded in-memory buffer.
+      description: Returns recent rule matches, newest first, from a bounded buffer. When moderation.persist is enabled, hits are also stored durably and restored on restart.
       x-liveforge-permission: server:read
       parameters:
         - {name: stream_key, in: query, schema: {type: string}, description: Filter by stream key.}
@@ -629,6 +699,21 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [moderation]
+      operationId: eraseAllModerationHits
+      summary: Erase every retained moderation hit
+      description: Requires moderation:review and confirm=erase_all. Deletes every hit from memory and durable storage. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased hit count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {description: Missing confirm=erase_all., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; hits are unchanged., content: {text/plain: {schema: {type: string}}}}
   /api/v1/moderation/reviews/{hitId}:
     post:
       tags: [moderation]
@@ -656,6 +741,47 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {description: Hit not retained.}
         '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; the hit is unchanged.}
+    delete:
+      tags: [moderation]
+      operationId: eraseModerationHit
+      summary: Erase one retained moderation hit
+      description: Requires moderation:review. Deletes the hit from memory and durable storage. Returns erased=false when the hit is not retained. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: hitId, in: path, required: true, schema: {type: string}, description: Retained hit ID.}
+      responses:
+        '200': {description: Erase result., content: {application/json: {schema: {type: object, properties: {hit_id: {type: string}, erased: {type: boolean}}}}}}
+        '400': {description: Empty hit ID., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Durable hit storage failed; the hit is unchanged., content: {text/plain: {schema: {type: string}}}}
+  /api/v1/moderation/export:
+    get:
+      tags: [moderation]
+      operationId: exportModerationHits
+      summary: Export every retained moderation hit
+      description: Requires moderation:review. Returns all retained hits oldest first for compliance export or backup. format=ndjson streams one hit per line. Errors are plain text.
+      x-liveforge-permission: moderation:review
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: All retained moderation hits.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  hits: {type: array, items: {$ref: '#/components/schemas/ModerationHit'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {description: format must be json or ndjson., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/voiceai/status:
     get:
       tags: [voiceai]
@@ -673,6 +799,8 @@ paths:
                 properties:
                   enabled: {type: boolean}
                   endpoint: {type: string}
+                  protocol: {type: string, enum: [liveforge, twilio]}
+                  sample_rate: {type: integer, description: 'PCM16 sample rate exchanged with the backend in Hz (8000, 16000, or 24000; twilio always 8000).'}
                   stream_pattern: {type: string}
                   outbound_enabled: {type: boolean}
                   outbound_stream_prefix: {type: string}
@@ -687,6 +815,11 @@ paths:
                   dtmf_received: {type: integer}
                   dtmf_sent: {type: integer}
                   transfers: {type: integer}
+                  transfer_rejects: {type: integer}
+                  transfer_rate_limited: {type: integer}
+                  dial_rejects: {type: integer}
+                  dial_rate_limited: {type: integer}
+                  marks: {type: integer}
                   recordings: {type: integer}
                   recording_ms: {type: integer}
                   transcriptions: {type: integer}
@@ -695,6 +828,8 @@ paths:
                   dropped: {type: integer}
                   quota_rejects: {type: integer}
                   consent_skips: {type: integer}
+                  aigc_notice_enabled: {type: boolean}
+                  aigc_notices: {type: integer}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -704,7 +839,7 @@ paths:
       tags: [quota]
       operationId: getQuotaStatus
       summary: Read tenant quota limits, live usage, and cost metrics
-      description: Returns one entry per configured tenant with limits, live admissions, rolling cost metrics, and lifetime counters. Quotas are disabled unless `quota.enabled` is true; limits of zero are unlimited.
+      description: Returns one entry per configured tenant with limits, live usage, rolling cost metrics, and lifetime counters. Publisher and subscriber usage counts media attached to streams on this node; cluster relay publishers and relay legs are excluded. With `quota.scope` cluster, `cluster_usage` and `peers` show the fresh peer usage that admission adds. Quotas are disabled unless `quota.enabled` is true; limits of zero are unlimited.
       x-liveforge-permission: server:read
       responses:
         '200':
@@ -716,10 +851,15 @@ paths:
                 properties:
                   enabled: {type: boolean}
                   window: {type: string}
+                  scope: {type: string, enum: [local, cluster], description: Admission scope. cluster adds fresh peer usage from cluster.peers.}
                   tenants:
                     type: array
                     items: {$ref: '#/components/schemas/QuotaTenantStatus'}
                   totals: {$ref: '#/components/schemas/QuotaTotals'}
+                  peers:
+                    type: array
+                    description: Peer exchange state, present when cluster.peers is enabled.
+                    items: {$ref: '#/components/schemas/ClusterPeerSyncStatus'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -735,6 +875,46 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/privacy/consent:
+    get:
+      tags: [privacy]
+      operationId: exportConsentRecords
+      summary: Export explicit consent records
+      description: Requires privacy.enabled and privacy:manage. Returns every retained explicit consent record in stream-key order. format=ndjson streams one record per line.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: Consent records.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  records: {type: array, items: {$ref: '#/components/schemas/ConsentRecord'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [privacy]
+      operationId: eraseAllConsent
+      summary: Erase every explicit consent record
+      description: Requires privacy.enabled, privacy:manage, and confirm=erase_all. Deletes every explicit consent record from memory and durable storage so the configured consent default applies again. Recorded in the audit log.
+      x-liveforge-permission: privacy:manage
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased record count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/privacy/consent/{streamKey}:
     get:
       tags: [privacy]
@@ -769,19 +949,113 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       tags: [privacy]
       operationId: withdrawConsent
-      summary: Withdraw consent for one stream
-      description: Records a denial for every purpose and keeps the record. Recorded in the audit log.
+      summary: Withdraw or erase consent for one stream
+      description: Records a denial for every purpose and keeps the record. With erase=true, permanently deletes the explicit record from memory and durable storage so the configured default applies again. Recorded in the audit log.
       x-liveforge-permission: privacy:manage
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - {name: erase, in: query, schema: {type: boolean, default: false}, description: When true, permanently delete the explicit record instead of recording a withdrawal.}
       responses:
-        '200': {description: Withdrawal record., content: {application/json: {schema: {$ref: '#/components/schemas/ConsentRecord'}}}}
+        '200':
+          description: Withdrawal record, or the erase result when erase=true.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/ConsentRecord'}
+                  - {type: object, properties: {stream_key: {type: string}, erased: {type: boolean}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/aigc/status:
+    get:
+      tags: [aigc]
+      operationId: getAIGCStatus
+      summary: Read AIGC labeling status
+      description: Requires aigc.enabled. Reports the labeling configuration, declared and inbound stream counts, injected SEI total, and per-stream AIGC state.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: AIGC labeling status., content: {application/json: {schema: {$ref: '#/components/schemas/AIGCStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/streams:
+    get:
+      tags: [aigc]
+      operationId: listAIGCStreams
+      summary: List streams carrying AIGC state
+      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label.
+      x-liveforge-permission: streams:read
+      responses:
+        '200':
+          description: Streams with AIGC state.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  streams:
+                    type: array
+                    items: {$ref: '#/components/schemas/StreamAIGC'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/streams/{streamKey}:
+    get:
+      tags: [aigc]
+      operationId: getStreamAIGC
+      summary: Read one stream's AIGC state
+      description: Requires aigc.enabled.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    put:
+      tags: [aigc]
+      operationId: setStreamAIGC
+      summary: Declare an AIGC label for one stream
+      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. Recorded in the audit log.
+      x-liveforge-permission: aigc:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AIGCDeclaration'}
+      responses:
+        '200': {description: Updated stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    delete:
+      tags: [aigc]
+      operationId: clearStreamAIGC
+      summary: Clear a stream's AIGC declaration
+      description: Clears the declared label while keeping any inbound label. Recorded in the audit log.
+      x-liveforge-permission: aigc:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Updated stream AIGC state., content: {application/json: {schema: {$ref: '#/components/schemas/StreamAIGC'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/voiceai/calls:
     get:
@@ -808,7 +1082,7 @@ paths:
       tags: [voiceai]
       operationId: dialVoiceAICall
       summary: Place an outbound SIP call and bridge it to the voice backend
-      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. The offer lists the configured Opus, G.722, PCMA, and PCMU codecs in that order; portable builds offer G.711 only. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
+      description: Dials the target, publishes the remote side into a stream, and bridges the call audio to the voice backend. The target is matched case-insensitively against voiceai.outbound.allowlist (an empty list denies every target); accepted dials are bounded by voiceai.outbound.rate_limit per rate_window. The offer lists the configured Opus, G.722, PCMA, and PCMU codecs in that order; portable builds offer G.711 only. A stream key is generated under voiceai.outbound.stream_prefix when omitted. Requires voiceai.outbound.enabled and the SIP gateway.
       x-liveforge-permission: voiceai:call
       requestBody:
         required: true
@@ -833,9 +1107,9 @@ paths:
                   stream_key: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
-        '403': {$ref: '#/components/responses/Forbidden'}
+        '403': {description: The principal lacks voiceai:call, or the target is outside voiceai.outbound.allowlist.}
         '409': {description: Outbound calls are disabled or the stream already has a publisher.}
-        '429': {description: The SIP gateway call limit was reached.}
+        '429': {description: The outbound dial rate limit, the tenant voice quota, or the SIP gateway call limit was reached.}
         '502': {description: The SIP peer rejected or failed the call.}
         '503': {$ref: '#/components/responses/Unavailable'}
         '504': {description: The SIP INVITE timed out.}
@@ -856,12 +1130,45 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}:
+    post:
+      tags: [voiceai]
+      operationId: twilioHangupVoiceAICall
+      summary: Twilio-compatible hang-up webhook for voice AI bridges
+      description: Self-authenticated endpoint compatible with the Twilio Calls update API used by Pipecat's Twilio serializer (point its base_url at this server). It does not accept liveforge bearer tokens or console sessions; authenticate with HTTP Basic using voiceai.twilio.account_sid and voiceai.twilio.auth_token. The form field Status may be empty, completed, or canceled. Every bridge matching the call SID is stopped and its SIP call is hung up. The endpoint is available only when voiceai.protocol is twilio and voiceai.twilio.auth_token is set; otherwise it returns 404 with code 20404.
+      parameters:
+        - {name: account_sid, in: path, required: true, schema: {type: string}}
+        - {name: call_sid, in: path, required: true, schema: {type: string}, description: 'Twilio call SID; a trailing .json suffix is accepted.'}
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                Status: {type: string, enum: [completed, canceled], description: Optional Twilio call status update.}
+      responses:
+        '200':
+          description: Call hung up; Twilio-shaped call resource.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sid: {type: string}
+                  account_sid: {type: string}
+                  status: {type: string, enum: [completed]}
+                  uri: {type: string}
+        '400': {description: Invalid form body (code 20001) or invalid Status value (code 21220)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
+        '401': {description: Missing or invalid Basic credentials (code 20003)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
+        '404': {description: Endpoint disabled or call SID not found (code 20404)., content: {application/json: {schema: {$ref: '#/components/schemas/TwilioError'}}}}
   /api/v1/captures/snapshot/{streamKey}:
     post:
       tags: [capture]
       operationId: createCaptureSnapshot
-      summary: Capture a JPEG snapshot from the next video keyframe
-      description: Waits at most capture.snapshot_timeout for a video keyframe and decodes it with the configured external ffmpeg. H.264 and H.265 only. Requires capture.enabled.
+      summary: Capture a JPEG snapshot from the newest cached video keyframe
+      description: Decodes the newest video keyframe held in the GOP cache immediately and falls back to waiting up to capture.snapshot_timeout for the next keyframe when the cache has none. Uses the configured external ffmpeg. H.264 and H.265 only. Requires capture.enabled.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -881,7 +1188,7 @@ paths:
       tags: [capture]
       operationId: createCaptureClip
       summary: Start a bounded fragmented-MP4 clip
-      description: Remuxes encoded video and audio into fragmented MP4 without decoding. Starts at the next video keyframe and returns 202 with a running artifact. Requires capture.enabled.
+      description: Remuxes encoded video and audio into fragmented MP4 without decoding. A live clip (duration_seconds) starts on the newest cached video keyframe (GOP-cache pre-roll) and returns 202 with a running artifact. Supplying from (optionally with to or duration_seconds) creates a rewind clip remuxed from retained DVR segments, aligned to the last video keyframe at or before from; the stream may be idle. Requires capture.enabled; rewind clips also require the dvr module.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -896,7 +1203,21 @@ paths:
                 duration_seconds:
                   type: number
                   minimum: 1
-                  description: Clip duration; defaults to capture.default_clip_duration and must not exceed capture.max_clip_duration.
+                  description: Live clip duration, or rewind range duration when from is set without to; defaults to capture.default_clip_duration and must not exceed capture.max_clip_duration. Cannot be combined with to.
+                from:
+                  description: Rewind range start as an RFC 3339 wall-clock timestamp or a non-negative integer media DTS in milliseconds. Output starts at the last video keyframe at or before this point.
+                  oneOf:
+                    - type: integer
+                      minimum: 0
+                    - type: string
+                      format: date-time
+                to:
+                  description: Rewind range end (exclusive), in the same time domain as from. Must be after from; the range must not exceed capture.max_clip_duration.
+                  oneOf:
+                    - type: integer
+                      minimum: 0
+                    - type: string
+                      format: date-time
       responses:
         '202': {description: Clip job accepted., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -904,7 +1225,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
-        '422': {description: No capturable media or clip failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
+        '422': {description: No capturable media, rewind range not retained in DVR, or clip failure., content: {application/json: {schema: {$ref: '#/components/schemas/CaptureArtifact'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/captures:
@@ -972,7 +1293,7 @@ paths:
       tags: [subtitles]
       operationId: appendSubtitles
       summary: Append WebVTT subtitle cues
-      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are clipped and segmented into the HLS subtitle rendition.
+      description: Requires http_stream.subtitles.enabled. Cue times use the stream's media DTS milliseconds. Cues are stored per canonicalized language track (the body language defaults to und), clipped and segmented into per-language HLS WebVTT renditions; live HLS and LL-HLS playlists also carry a CLASS="com.liveforge.subtitle" EXT-X-DATERANGE per cue overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME and tagged with X-LIVEFORGE-LANGUAGE. When http_stream.subtitles.bridge.enabled is true, finalized transcript segments are also copied into these tracks automatically.
       x-liveforge-permission: subtitles:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -983,24 +1304,26 @@ paths:
             schema:
               $ref: '#/components/schemas/SubtitleCueBatch'
       responses:
-        '200': {description: Accepted cue count and retained total., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleIngestResult'}}}}
+        '200': {description: Accepted cue count and retained total for the language., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleIngestResult'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: The stream already tracks http_stream.subtitles.max_languages languages., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       tags: [subtitles]
       operationId: clearSubtitles
       summary: Clear retained subtitle cues
-      description: Requires http_stream.subtitles.enabled.
+      description: Requires http_stream.subtitles.enabled. With the language query parameter only that track is cleared; without it every language track is cleared.
       x-liveforge-permission: subtitles:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - $ref: '#/components/parameters/SubtitleLanguage'
       responses:
-        '200': {description: Cues cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}}}}}}
+        '200': {description: Cues cleared; language is present when a single track was cleared., content: {application/json: {schema: {type: object, properties: {cleared: {type: boolean}, language: {type: string}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
@@ -1010,9 +1333,11 @@ paths:
       tags: [subtitles]
       operationId: listSubtitles
       summary: List retained subtitle cues
+      description: Without the language query parameter returns the default track (und when present, otherwise the lexically first language); languages always lists every tracked language tag.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
+        - $ref: '#/components/parameters/SubtitleLanguage'
       responses:
         '200': {description: Retained cues., content: {application/json: {schema: {$ref: '#/components/schemas/SubtitleCueList'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -1026,7 +1351,7 @@ paths:
       tags: [metadata]
       operationId: appendTimedMetadata
       summary: Append fMP4 timed metadata events
-      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg.
+      description: Requires http_stream.metadata.enabled. Times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering each event; MPEG-TS HLS carries no emsg, but live HLS and LL-HLS playlists carry a CLASS="com.liveforge.metadata" EXT-X-DATERANGE per event overlapping the playlist window, aligned with EXT-X-PROGRAM-DATE-TIME. When http_stream.metadata.bridge.enabled is true, analysis result events are also converted to urn:liveforge:analysis events automatically.
       x-liveforge-permission: metadata:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1075,6 +1400,48 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts:
+    delete:
+      tags: [transcript]
+      operationId: eraseAllTranscripts
+      summary: Erase every retained transcript
+      description: Requires transcript.enabled and confirm=erase_all. Deletes every stream's transcript from memory and durable storage. A storage failure leaves memory unchanged and returns 503.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - {name: confirm, in: query, required: true, schema: {type: string, enum: [erase_all]}, description: Must be erase_all to confirm wholesale deletion.}
+      responses:
+        '200': {description: Erased stream count., content: {application/json: {schema: {type: object, properties: {erased: {type: integer}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/export:
+    get:
+      tags: [transcript]
+      operationId: exportTranscripts
+      summary: Export every retained transcript
+      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup. format=ndjson streams one stream transcript per line.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
+      responses:
+        '200':
+          description: All retained transcripts.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  transcripts: {type: array, items: {$ref: '#/components/schemas/TranscriptExport'}}
+            application/x-ndjson:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/transcripts/{streamKey}:
     post:
       tags: [transcript]
@@ -1102,7 +1469,7 @@ paths:
       tags: [transcript]
       operationId: clearTranscript
       summary: Clear the retained transcript for one stream
-      description: Requires transcript.enabled.
+      description: Requires transcript.enabled. When persistence is enabled, the stored transcript is deleted first and a storage failure returns 503 without clearing memory.
       x-liveforge-permission: transcripts:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1179,6 +1546,10 @@ paths:
                   dropped: {type: integer}
                   unresolved: {type: integer}
                   failed: {type: integer}
+                  broadcast_enabled: {type: boolean, description: alarm_enrich.broadcast.enabled.}
+                  broadcasts: {type: integer, description: Alarm announcements accepted by a device speaker.}
+                  broadcast_skipped: {type: integer, description: Announcements skipped by cooldown, an empty rendered text, or a missing voice broadcast service.}
+                  broadcast_failed: {type: integer, description: Announcements that failed (TTS, device INVITE timeout or rejection).}
                   last_error: {type: string}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
@@ -1194,6 +1565,58 @@ paths:
         '200': {description: Cluster status, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterStatusResponse'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/ai-events:
+    get:
+      tags: [cluster]
+      operationId: listClusterAIEvents
+      summary: List recent AI events merged across cluster nodes
+      description: Registered only when `cluster.peers.enabled` is true. Merges this node's recent analysis, moderation, alarm, enriched alarm, and AIGC events with each peer's, newest first, truncated to `limit`. Text is redacted by the privacy module before it is buffered. Unreachable peers are reported in `nodes` and never fail the listing.
+      x-liveforge-permission: cluster:read
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: stream_key, in: query, schema: {type: string, maxLength: 512}, description: Exact stream key filter.}
+        - {name: event, in: query, schema: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}}
+      responses:
+        '200': {description: Merged AI events, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterAIEventList'}}}}
+        '400': {description: Invalid query, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/peer/state:
+    get:
+      tags: [internal-cluster]
+      operationId: getClusterPeerState
+      summary: Serve this node's local tenant quota usage to peers
+      description: Registered only when `cluster.peers.enabled` is true. Accepts only `Authorization Bearer <cluster.relay_token>`; management tokens and console sessions are rejected. Reports local usage only, so peers never double count.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Local usage, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterPeerState'}}}}
+        '401': {description: Missing or wrong relay token, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/peer/ai-events:
+    get:
+      tags: [internal-cluster]
+      operationId: listClusterPeerAIEvents
+      summary: Serve this node's recent AI events to peers
+      description: Registered only when `cluster.peers.enabled` is true. Accepts only the cluster relay token and the same query as `/api/v1/cluster/ai-events`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: stream_key, in: query, schema: {type: string, maxLength: 512}}
+        - {name: event, in: query, schema: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}}
+      responses:
+        '200':
+          description: Local AI events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  node: {type: string}
+                  events: {type: array, items: {$ref: '#/components/schemas/ClusterAIEvent'}}
+        '400': {description: Invalid query, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '401': {description: Missing or wrong relay token, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/recordings:
     get:
@@ -1520,6 +1943,75 @@ paths:
         '404': {$ref: '#/components/responses/GBNotFound'}
         '429': {$ref: '#/components/responses/GBRateLimited'}
         '500': {$ref: '#/components/responses/GBInternalError'}
+  /api/v1/gb28181/channels/{channelId}/broadcast:
+    parameters:
+      - {$ref: '#/components/parameters/ChannelId'}
+    post:
+      tags: [gb28181]
+      operationId: startGB28181VoiceBroadcast
+      summary: Play text or audio on the channel speaker (GB28181 voice broadcast)
+      description: >-
+        Sends a MANSCDP Broadcast Notify, waits for the device audio INVITE, answers with a sendonly G.711 offer
+        and streams 20 ms RTP frames. A JSON body `{"text": "..."}` is synthesized through `gb28181.voice_broadcast.tts_url`
+        (an OpenAI-compatible `/v1/audio/speech` endpoint); any other content type is treated as raw audio: WAV (PCM16,
+        mono or stereo) or raw PCM16 (`audio/l16;rate=16000`, `audio/pcm`, `application/octet-stream`). Audio is resampled
+        to 8 kHz mono. The call returns once the device accepted the dialog; playback continues in the background.
+        A new broadcast on the same channel replaces the active one. Requires `gb28181.voice_broadcast.enabled`.
+      x-liveforge-permission: gb28181:control
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/GBBroadcastTextRequest'}}
+          audio/wav: {schema: {type: string, format: binary}}
+          audio/l16: {schema: {type: string, format: binary}}
+          application/octet-stream: {schema: {type: string, format: binary}}
+      responses:
+        '200': {description: Device accepted the broadcast dialog, content: {application/json: {schema: {$ref: '#/components/schemas/GBBroadcastResult'}}}}
+        '400': {$ref: '#/components/responses/GBBadRequest'}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '404': {$ref: '#/components/responses/GBNotFound'}
+        '409': {description: Broadcast was stopped or replaced before the device answered, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '413': {description: Audio upload exceeds 16 MiB, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+        '500': {$ref: '#/components/responses/GBInternalError'}
+        '502': {description: TTS synthesis failed or the device rejected the audio offer, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '503': {description: Voice broadcast is disabled, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '504': {description: The device did not send its audio INVITE within invite_timeout, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+    delete:
+      tags: [gb28181]
+      operationId: stopGB28181VoiceBroadcast
+      summary: Stop the pending or active voice broadcast on the channel
+      x-liveforge-permission: gb28181:control
+      responses:
+        '200': {description: Broadcast stopped, content: {application/json: {schema: {$ref: '#/components/schemas/GBStatus'}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '404': {description: No broadcast for the channel, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+        '503': {description: Voice broadcast is disabled, content: {application/json: {schema: {$ref: '#/components/schemas/GBError'}}}}
+  /api/v1/gb28181/broadcasts:
+    get:
+      tags: [gb28181]
+      operationId: listGB28181VoiceBroadcasts
+      summary: List pending and active voice broadcasts
+      x-liveforge-permission: gb28181:read
+      responses:
+        '200': {description: Broadcasts, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GBBroadcast'}}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
+  /api/v1/gb28181/cascade:
+    get:
+      tags: [gb28181]
+      operationId: getGB28181CascadeStatus
+      summary: Upper-platform cascade registration state, counters and relay sessions
+      x-liveforge-permission: gb28181:read
+      responses:
+        '200': {description: Cascade status, content: {application/json: {schema: {$ref: '#/components/schemas/GBCascadeStatus'}}}}
+        '401': {$ref: '#/components/responses/GBUnauthorized'}
+        '403': {$ref: '#/components/responses/GBForbidden'}
+        '429': {$ref: '#/components/responses/GBRateLimited'}
   /api/v1/gb28181/sessions:
     get:
       tags: [gb28181]
@@ -1711,7 +2203,7 @@ paths:
       tags: [webrtc]
       operationId: publishWHIP
       summary: Publish with a WHIP SDP offer
-      description: RID simulcast requires stream.simulcast.enabled and one active video m-line with one to three configured sending RIDs. Each RID must appear exactly once in the simulcast send list. Disabled, malformed, unknown, duplicate, initially paused, alternative, or legacy SSRC SIM offers return 400 before publisher/session allocation. Highest configured max_bitrate among offered RIDs is canonical, with lexical RID tie-break; bitrate values rank layers and do not configure the sender encoder.
+      description: RID simulcast requires stream.simulcast.enabled and one active video m-line with one to three configured sending RIDs. Each RID must appear exactly once in the simulcast send list. Disabled, malformed, unknown, duplicate, initially paused, alternative, or legacy SSRC SIM offers return 400 before publisher/session allocation. Highest configured max_bitrate among offered RIDs is canonical, with lexical RID tie-break; bitrate values rank layers and do not configure the sender encoder. At most one sending video and one sending audio m-line are accepted; more or none return 422. Answers are recvonly and carry a strong ETag for trickle ICE.
       security: [{streamBearerAuth: []}, {streamToken: []}, {}]
       requestBody: {required: true, description: SDP offer body; limited to 1 MiB (1048576 bytes)., content: {application/sdp: {schema: {type: string}}}}
       responses:
@@ -1721,16 +2213,36 @@ paths:
         '408': {$ref: '#/components/responses/MediaRequestTimeout'}
         '413': {$ref: '#/components/responses/MediaTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/MediaUnprocessableOffer'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
         '500': {$ref: '#/components/responses/MediaInternalError'}
         '503': {$ref: '#/components/responses/MediaUnavailable'}
+    get:
+      tags: [webrtc]
+      operationId: getWHIPEndpoint
+      summary: Probe a WHIP endpoint
+      description: GET returns 204 without content; a WHIP endpoint has no representation (RFC 9725 §4.1).
+      security: []
+      responses:
+        '204': {description: WHIP endpoint exists; no content}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWHIPEndpoint
+      summary: Probe a WHIP endpoint without a body
+      description: HEAD returns 204 without content, like GET.
+      security: []
+      responses:
+        '204': {description: WHIP endpoint exists; no content}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWHIP
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Post application/sdp (RFC 9725 §4.2). A preflight rejected by the per-IP rate limiter fails in browsers as a CORS error, because preflights need a 2xx status.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Post: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
   /webrtc/whep/{streamKey}:
     servers:
@@ -1744,6 +2256,7 @@ paths:
       tags: [webrtc]
       operationId: playWHEP
       summary: Play with a WHEP SDP offer
+      description: Answers are sendonly; sendrecv offer sections are treated as recvonly. A stream without a live publisher returns 409 with Retry-After (draft-ietf-wish-whep-05 §4.3.6, §4.3.9), and the 201 response carries a strong ETag for trickle ICE.
       parameters:
         - name: layer
           in: query
@@ -1755,33 +2268,73 @@ paths:
         '201': {$ref: '#/components/responses/SDPAnswer'}
         '400': {$ref: '#/components/responses/MediaBadRequest'}
         '401': {$ref: '#/components/responses/MediaUnauthorized'}
-        '404': {$ref: '#/components/responses/MediaNotFound'}
         '408': {$ref: '#/components/responses/MediaRequestTimeout'}
+        '409': {$ref: '#/components/responses/MediaConflict'}
         '413': {$ref: '#/components/responses/MediaTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
         '500': {$ref: '#/components/responses/MediaInternalError'}
         '503': {$ref: '#/components/responses/MediaUnavailable'}
+    get:
+      tags: [webrtc]
+      operationId: getWHEPEndpoint
+      summary: Probe a WHEP endpoint
+      description: GET returns 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel="profile" (draft-ietf-wish-whep-05 §4.1). HEAD returns the same status and headers.
+      security: []
+      responses:
+        '200': {description: WHEP endpoint exists; no content, headers: {Link: {required: true, schema: {type: string}}, Content-Type: {required: true, schema: {type: string}}}}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWHEPEndpoint
+      summary: Discover a WHEP endpoint
+      description: HEAD returns the same status and headers as GET, 200 with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel="profile", and no body, advertising the WHEP discovery profile (draft-ietf-wish-whep-05 §4.2).
+      security: []
+      responses:
+        '200': {description: WHEP endpoint exists; advertises the WHEP discovery profile, headers: {Link: {required: true, schema: {type: string}}, Content-Type: {required: true, schema: {type: string}}}}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWHEP
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Post application/sdp (draft-ietf-wish-whep-05 §4.4). A preflight rejected by the per-IP rate limiter fails in browsers as a CORS error, because preflights need a 2xx status.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Post: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
-  /webrtc/session/{sessionId}:
+  /webrtc/session/{resource}:
     servers:
       - url: '{scheme}://127.0.0.1:8443'
         description: Local WebRTC signaling listener; the checked-in sample uses plain HTTP.
         variables:
           scheme: {default: http, enum: [http, https], description: Select https when WebRTC TLS is enabled.}
     parameters:
-      - {$ref: '#/components/parameters/SessionId'}
+      - {$ref: '#/components/parameters/WebRTCSessionResource'}
+    get:
+      tags: [webrtc]
+      operationId: getWebRTCSession
+      summary: Probe a WHIP or WHEP session resource
+      description: GET returns 204 without content for an existing session and 404 for an unknown or closed one (RFC 9725 §4.1).
+      security: []
+      responses:
+        '204': {description: Session exists; no content}
+        '404': {$ref: '#/components/responses/MediaNotFound'}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
+    head:
+      tags: [webrtc]
+      operationId: headWebRTCSession
+      summary: Probe a WHIP or WHEP session resource without a body
+      description: HEAD returns 204 for an existing session and 404 for an unknown or closed one, like GET.
+      security: []
+      responses:
+        '204': {description: Session exists; no content}
+        '404': {$ref: '#/components/responses/MediaNotFound'}
+        '429': {$ref: '#/components/responses/MediaRateLimited'}
     delete:
       tags: [webrtc]
       operationId: deleteWebRTCSession
       summary: Close a WHIP or WHEP session
+      description: Closes the session named by the Location URL from the 201 response. The publisher or subscriber ID shown by management APIs and events does not address the session and returns 404.
       security: []
       responses:
         '200': {description: Session closed}
@@ -1790,30 +2343,42 @@ paths:
     patch:
       tags: [webrtc]
       operationId: patchWebRTCSession
-      summary: Acknowledge a trickle ICE SDP fragment
+      summary: Apply trickle ICE candidates to a session
+      description: Accepts an application/trickle-ice-sdpfrag body of at most 64 KiB (65536 bytes) and 256 candidates; other media types return 415. A malformed candidate line (RFC 8839 §5.1 mandatory fields) returns 400. Well-formed candidates with an unsupported transport or an unresolvable address are discarded silently (RFC 9725 §4.3.2), and a session applies at most 256 remote candidates over all PATCH requests, discarding later ones silently. ICE restarts are not supported and return 422 without terminating the session (RFC 9725 §4.3.1, §4.3.3); an application/sdp body also returns 422 because no counter-offer is pending (draft-ietf-wish-whep-05 §4.5.1).
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          description: Strong entity-tag of the ICE session from the 201 response. All field lines and comma-separated entries are evaluated; the request proceeds when any entry is * or strongly matches the ETag and returns 412 otherwise, including for weak W/ tags. A missing If-Match is accepted. RFC 9725 §4.3.1 answers it with 428, but each LiveForge session has exactly one ICE session, so trickle requests without a tag are deliberately applied.
+          schema: {type: string}
       security: []
-      requestBody: {required: true, content: {application/trickle-ice-sdpfrag: {schema: {type: string}}}}
+      requestBody: {required: true, description: SDP fragment; limited to 64 KiB (65536 bytes)., content: {application/trickle-ice-sdpfrag: {schema: {type: string}}}}
       responses:
-        '204': {description: Fragment accepted}
+        '204': {description: Candidates applied; no body and no ETag}
+        '400': {$ref: '#/components/responses/MediaBadRequest'}
         '404': {$ref: '#/components/responses/MediaNotFound'}
+        '412': {$ref: '#/components/responses/MediaPreconditionFailed'}
+        '413': {$ref: '#/components/responses/FragmentTooLarge'}
         '415': {$ref: '#/components/responses/UnsupportedMedia'}
+        '422': {$ref: '#/components/responses/MediaUnprocessablePatch'}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
     options:
       tags: [webrtc]
       operationId: optionsWebRTCSession
       summary: Handle CORS preflight
+      description: OPTIONS returns 200 with CORS headers, Access-Control-Max-Age 7200, and Accept-Patch application/trickle-ice-sdpfrag (RFC 5789 §3.1). The status sub-resource does not advertise Accept-Patch.
       security: []
       responses:
-        '204': {description: CORS preflight accepted}
+        '200': {description: CORS preflight accepted, headers: {Accept-Patch: {required: true, schema: {type: string}}}}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
-  /webrtc/session/{sessionId}/status:
+  /webrtc/session/{resource}/status:
     servers:
       - url: '{scheme}://127.0.0.1:8443'
         description: Local WebRTC signaling listener; the checked-in sample uses plain HTTP.
         variables:
           scheme: {default: http, enum: [http, https], description: Select https when WebRTC TLS is enabled.}
     parameters:
-      - {$ref: '#/components/parameters/SessionId'}
+      - {$ref: '#/components/parameters/WebRTCSessionResource'}
     get:
       tags: [webrtc]
       operationId: getWebRTCSessionStatus
@@ -1853,8 +2418,10 @@ components:
     ChannelId: {name: channelId, in: path, required: true, schema: {type: string}}
     ChannelOrDeviceId: {name: channelOrDeviceId, in: path, required: true, description: A channel ID (resolved to its parent device) or a device ID., schema: {type: string}}
     SessionId: {name: sessionId, in: path, required: true, schema: {type: string}}
+    WebRTCSessionResource: {name: resource, in: path, required: true, description: Opaque, unguessable session token taken from the Location header of the WHIP or WHEP 201 response. It differs from the publisher or subscriber ID that management APIs and events expose; that ID does not address the session., schema: {type: string}}
     CallId: {name: callId, in: path, required: true, schema: {type: string}}
     LabSessionId: {name: labSessionId, in: path, required: true, schema: {type: string}}
+    SubtitleLanguage: {name: language, in: query, required: false, description: Optional BCP-47-like subtitle language tag; canonicalized to lowercase language, TitleCase scripts, and uppercase regions. Absent selects the default track (und when present, otherwise the lexically first language)., schema: {type: string, maxLength: 35}}
   responses:
     Success: {description: Successful management operation, content: {application/json: {schema: {$ref: '#/components/schemas/ApiResponse'}}}}
     BadRequest: {description: Invalid or missing input, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
@@ -1883,8 +2450,8 @@ components:
     RelayNotAcceptable: {description: No supported codec in the RTP SDP offer, content: {text/plain: {schema: {type: string}}}}
     RelayUnavailable: {description: Relay port allocation or setup unavailable, content: {text/plain: {schema: {type: string}}}}
     SDPAnswer:
-      description: SDP answer; Location identifies the session resource.
-      headers: {Location: {required: true, schema: {type: string}}}
+      description: SDP answer; Location is the opaque session URL (/webrtc/session/{token}) used for GET, PATCH, DELETE, and status, and ETag is the strong entity-tag for trickle ICE PATCH requests.
+      headers: {Location: {required: true, schema: {type: string}}, ETag: {required: true, schema: {type: string}}}
       content: {application/sdp: {schema: {type: string}}}
     MediaBadRequest: {description: Invalid stream key, body, or SDP, content: {text/plain: {schema: {type: string}}}}
     MediaUnauthorized: {description: Publish or subscribe authorization rejected, content: {text/plain: {schema: {type: string}}}}
@@ -1895,7 +2462,21 @@ components:
     MediaRateLimited: {description: Per-IP signaling limit exceeded, content: {text/plain: {schema: {type: string}}}}
     MediaInternalError: {description: Peer connection or SDP answer failure, content: {text/plain: {schema: {type: string}}}}
     MediaUnavailable: {description: Server draining, connection limit reached, or session setup aborted, content: {text/plain: {schema: {type: string}}}}
+    MediaConflict: {description: Stream has no live publisher; Retry-After gives the minimum seconds before retrying (draft-ietf-wish-whep-05 §4.3.9), headers: {Retry-After: {required: true, schema: {type: string}}}, content: {text/plain: {schema: {type: string}}}}
+    MediaPreconditionFailed: {description: If-Match lists no * and no entity-tag that strongly matches the session entity-tag, content: {text/plain: {schema: {type: string}}}}
+    FragmentTooLarge: {description: Trickle ICE fragment exceeds 64 KiB (65536 bytes), content: {text/plain: {schema: {type: string}}}}
+    MediaUnprocessableOffer: {description: SDP offer the WHIP endpoint cannot represent, such as more than one sending video or audio m-line or no sending media (RFC 9725 §4.4.2), content: {text/plain: {schema: {type: string}}}}
+    MediaUnprocessablePatch: {description: ICE restart when only trickle ICE is supported (RFC 9725 §4.3.1), or an application/sdp body without a pending counter-offer (draft-ietf-wish-whep-05 §4.5.1), content: {text/plain: {schema: {type: string}}}}
   schemas:
+    OAuthProtectedResourceMetadata:
+      type: object
+      required: [resource, authorization_servers, bearer_methods_supported]
+      properties:
+        resource: {type: string, description: Protected resource identifier audited by token `resources` binding}
+        authorization_servers: {type: array, items: {type: string}, description: Authorization servers that issue tokens for this resource}
+        scopes_supported: {type: array, items: {type: string}, description: Scopes advertised for step-up authorization}
+        bearer_methods_supported: {type: array, items: {type: string}, description: "Always [header]"}
+        resource_name: {type: string, description: Human-readable resource name}
     ApiResponse:
       type: object
       required: [code, message]
@@ -1984,7 +2565,7 @@ components:
     StreamInfo:
       type: object
       required: [key, state, publisher, video_codec, audio_codec, gop_cache_len, gop_video_frames, gop_audio_frames, gop_duration_ms, gop_generation, subscribers]
-      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}}
+      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}}
     TranscodeTask:
       type: object
       required: [source_codec, target_codec, audio_only, state, subscribers]
@@ -2080,7 +2661,77 @@ components:
     GBPTZRequest: {type: object, required: [command], properties: {command: {type: string, enum: [up, down, left, right, upleft, upright, downleft, downright, zoomin, zoomout, stop]}, h_speed: {type: integer, minimum: 0, maximum: 255}, v_speed: {type: integer, minimum: 0, maximum: 255}}}
     GBSessionStart: {type: object, required: [stream_key, session_id], properties: {stream_key: {type: string}, session_id: {type: string}}}
     GBSession: {type: object, properties: {id: {type: string}, device_id: {type: string}, channel_id: {type: string}, stream_key: {type: string}, direction: {type: string, enum: [inbound, outbound]}, state: {type: string}, local_port: {type: integer}, transport: {type: string}}}
+    GBBroadcastTextRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, description: 'Text to synthesize; bounded by gb28181.voice_broadcast.max_text_length characters.'}
+    GBBroadcastResult:
+      type: object
+      properties:
+        id: {type: string, description: Call-ID of the device audio dialog.}
+        device_id: {type: string}
+        channel_id: {type: string}
+        text: {type: string}
+        codec: {type: string, enum: [pcma, pcmu]}
+        audio_bytes: {type: integer, description: G.711 payload bytes queued for playback.}
+        duration_ms: {type: integer}
+        state: {type: string}
+    GBBroadcast:
+      type: object
+      properties:
+        id: {type: string, description: Call-ID once the device answered; empty while inviting.}
+        device_id: {type: string}
+        channel_id: {type: string}
+        text: {type: string}
+        codec: {type: string, enum: [pcma, pcmu]}
+        audio_bytes: {type: integer}
+        duration_ms: {type: integer}
+        state: {type: string, enum: [inviting, streaming, completed, stopped, failed]}
+        frames_sent: {type: integer}
+        started_at: {type: string, format: date-time}
+        last_error: {type: string}
+    GBCascadeSession:
+      type: object
+      properties:
+        upper_call_id: {type: string}
+        channel_id: {type: string}
+        device_id: {type: string}
+        stream_key: {type: string}
+        state: {type: string, enum: [connecting, relaying, completed, stopped, failed]}
+        started_at: {type: string, format: date-time}
+        last_error: {type: string}
+    GBCascadeStatus:
+      type: object
+      required: [enabled, registered, sessions]
+      properties:
+        enabled: {type: boolean}
+        upper_sip_id: {type: string}
+        upper_sip_addr: {type: string}
+        upper_sip_domain: {type: string}
+        local_sip_id: {type: string}
+        channel_prefix: {type: string}
+        registered: {type: boolean}
+        expires_at: {type: string, format: date-time}
+        last_register_at: {type: string, format: date-time}
+        last_keepalive_at: {type: string, format: date-time}
+        last_error: {type: string}
+        active_sessions: {type: integer}
+        registrations: {type: integer}
+        register_failures: {type: integer}
+        keepalives: {type: integer}
+        keepalive_failures: {type: integer}
+        invites: {type: integer}
+        relay_failures: {type: integer}
+        sessions: {type: array, items: {$ref: '#/components/schemas/GBCascadeSession'}}
     GBAlarm: {type: object, properties: {id: {type: string}, device_id: {type: string}, priority: {type: string, description: MANSCDP AlarmPriority.}, method: {type: string, description: MANSCDP AlarmMethod.}, type: {type: string, description: MANSCDP AlarmType.}, alarm_time: {type: string, description: Device-reported alarm time as carried in the MESSAGE.}, received_at: {type: string, format: date-time, description: Server receive time.}}}
+    TwilioError:
+      type: object
+      description: Twilio-shaped error returned by the voice AI Twilio compatibility endpoint.
+      properties:
+        code: {type: integer}
+        message: {type: string}
+        status: {type: integer}
     VoiceAICall:
       type: object
       description: One active voice bridge.
@@ -2093,6 +2744,52 @@ components:
         started_at: {type: string, format: date-time}
         reconnects: {type: integer}
         frames_sent: {type: integer}
+    AIGCMetadata:
+      type: object
+      description: Bounded AIGC label fields (256 bytes each). An empty label defaults to AIGC.
+      properties:
+        label: {type: string, maxLength: 256}
+        generator: {type: string, maxLength: 256}
+        provider: {type: string, maxLength: 256}
+        content_id: {type: string, maxLength: 256}
+    AIGCState:
+      type: object
+      description: Declared and inbound AIGC label state for one stream.
+      properties:
+        declared: {$ref: '#/components/schemas/AIGCMetadata'}
+        declared_by: {type: string, enum: [api, publish]}
+        declared_at: {type: string, format: date-time}
+        implicit: {type: boolean}
+        injected: {type: integer}
+        last_injected_dts_ms: {type: integer, format: int64}
+        inbound: {$ref: '#/components/schemas/AIGCMetadata'}
+        inbound_at: {type: string, format: date-time}
+        inbound_dts_ms: {type: integer, format: int64}
+    StreamAIGC:
+      type: object
+      properties:
+        stream_key: {type: string}
+        aigc: {$ref: '#/components/schemas/AIGCState'}
+    AIGCStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        implicit_sei: {type: boolean}
+        sei_interval: {type: string}
+        publish_params: {type: boolean}
+        declared_streams: {type: integer}
+        inbound_streams: {type: integer}
+        injected_total: {type: integer, format: int64}
+        streams: {type: array, items: {$ref: '#/components/schemas/StreamAIGC'}}
+    AIGCDeclaration:
+      type: object
+      additionalProperties: false
+      properties:
+        label: {type: string, maxLength: 256}
+        generator: {type: string, maxLength: 256}
+        provider: {type: string, maxLength: 256}
+        content_id: {type: string, maxLength: 256}
     PrivacyStatus:
       type: object
       properties:
@@ -2102,6 +2799,17 @@ components:
         custom_patterns: {type: integer}
         consent_default: {type: string, enum: [allow, deny]}
         consent_records: {type: integer}
+        persist: {$ref: '#/components/schemas/PersistStatus'}
+    PersistStatus:
+      type: object
+      description: Durable storage state for modules that persist AI data. Persistence settings are restart settings.
+      properties:
+        enabled: {type: boolean}
+        backend: {type: string, description: Active document store backend (file or s3); omitted when disabled.}
+        retention: {type: string, description: Configured retention window; omitted when records are kept indefinitely.}
+        restored: {type: integer, description: Records restored from durable storage during Init.}
+        expired: {type: integer, description: Records pruned because they exceeded retention.}
+        last_error: {type: string, description: Sticky bounded diagnostic of the most recent durable storage failure.}
     ConsentRecord:
       type: object
       properties:
@@ -2145,6 +2853,17 @@ components:
             capture_bytes: {type: integer, format: int64}
             analyze_bytes: {type: integer, format: int64}
             voice_seconds: {type: integer, format: int64}
+        cluster_usage:
+          type: object
+          description: Fresh usage reported by peers for this tenant; present when cluster.peers is enabled. Added to usage at admission only when quota.scope is cluster.
+          properties:
+            publishers: {type: integer}
+            subscribers: {type: integer}
+            analyze_sessions: {type: integer}
+            voice_calls: {type: integer}
+            capture_bytes: {type: integer, format: int64}
+            analyze_bytes: {type: integer, format: int64}
+            voice_seconds: {type: integer, format: int64}
         counters:
           type: object
           properties:
@@ -2155,6 +2874,56 @@ components:
             rejected_analyze: {type: integer}
             rejected_voice: {type: integer}
             rejected_capture: {type: integer}
+    ClusterPeerSyncStatus:
+      type: object
+      properties:
+        peer: {type: string, description: Peer host:port.}
+        node: {type: string, description: Node label the peer reported.}
+        fresh: {type: boolean, description: Last success is within cluster.peers.stale_after; only fresh peers count.}
+        last_success: {type: string, format: date-time}
+        error: {type: string, description: Bounded last error without URLs or credentials.}
+    ClusterPeerState:
+      type: object
+      properties:
+        node: {type: string}
+        time: {type: string, format: date-time}
+        tenants:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              usage: {type: object, additionalProperties: {type: integer}}
+    ClusterAIEvent:
+      type: object
+      properties:
+        node: {type: string}
+        seq: {type: integer, description: Per-node sequence number.}
+        event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}
+        stream_key: {type: string}
+        time: {type: string, format: date-time}
+        extra: {type: object, description: Redacted event payload.}
+        truncated: {type: boolean, description: Payload exceeded cluster.peers.max_event_bytes and was dropped.}
+    ClusterAIEventList:
+      type: object
+      properties:
+        events: {type: array, items: {$ref: '#/components/schemas/ClusterAIEvent'}}
+        nodes:
+          type: array
+          items:
+            type: object
+            properties:
+              node: {type: string}
+              peer: {type: string}
+              local: {type: boolean}
+              ok: {type: boolean}
+              events: {type: integer}
+              error: {type: string}
+        truncated: {type: boolean}
+    PeerError:
+      type: object
+      properties:
+        error: {type: string}
     QuotaTotals:
       type: object
       description: Lifetime counters summed across tenants.
@@ -2178,8 +2947,12 @@ components:
         event_type: {type: string}
         confidence: {type: number}
         text: {type: string, description: Bounded matched event text.}
-        action: {type: string, enum: [event, kick]}
+        action: {type: string, enum: [event, kick, mute, cut, slate]}
         kicked: {type: boolean}
+        applied: {type: boolean, description: True when mute, cut, or slate took effect on the live stream.}
+        window_start_ms: {type: integer, format: int64, description: First media DTS millisecond covered by a mute or cut directive.}
+        window_end_ms: {type: integer, format: int64, description: Exclusive media DTS boundary covered by a mute or cut directive.}
+        slate_stream: {type: string, description: Backup stream key played by a slate action.}
         policy: {type: string, description: Stream pattern of the matched per-room policy.}
         status: {type: string, enum: [open, acknowledged, resolved]}
         reviewer: {type: string}
@@ -2226,13 +2999,18 @@ components:
       required: [cues]
       additionalProperties: false
       properties:
+        language: {type: string, maxLength: 35, description: Optional BCP-47-like language tag; blank or absent maps to und. Canonicalized before storage.}
         cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}
     SubtitleIngestResult:
       type: object
-      properties: {accepted: {type: integer}, total: {type: integer}}
+      properties: {language: {type: string}, accepted: {type: integer}, total: {type: integer}}
     SubtitleCueList:
       type: object
-      properties: {stream_key: {type: string}, cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}}
+      properties:
+        stream_key: {type: string}
+        language: {type: string, description: Language tag of the returned cues.}
+        languages: {type: array, items: {type: string}, description: All tracked language tags in lexical order.}
+        cues: {type: array, items: {$ref: '#/components/schemas/SubtitleCue'}}
     TimedMetadataEvent:
       type: object
       required: [time_ms]
@@ -2297,6 +3075,12 @@ components:
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
         total: {type: integer}
         truncated: {type: boolean}
+    TranscriptExport:
+      type: object
+      description: One stream's retained transcript in export form.
+      properties:
+        stream_key: {type: string}
+        segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
     TranscriptStatus:
       type: object
       properties:
@@ -2309,31 +3093,47 @@ components:
         dropped: {type: integer, format: int64}
         redacted: {type: integer, format: int64}
         consent_drops: {type: integer, format: int64}
+        persist: {$ref: '#/components/schemas/PersistStatus'}
     AnalyzeSessionStart:
       type: object
       required: [stream_key]
       additionalProperties: false
       properties:
         stream_key: {type: string, minLength: 1, maxLength: 256}
+        backend: {type: string, description: Named backend from analyze.backends; empty or default selects the top-level backend.}
         interval_ms: {type: integer, format: int64, minimum: 100, maximum: 600000}
         video: {type: boolean}
         audio: {type: boolean}
+        sampling: {type: string, description: 'Frame sampling override: all, keyframes, or fps:N (0.1 to 30).'}
+        format: {type: string, enum: [raw, jpeg], description: jpeg requires sampling keyframes or fps:N and converts sampled video frames to JPEG through ffmpeg.}
+        audio_format: {type: string, enum: [raw, pcm16k], description: pcm16k converts audio to 16 kHz mono signed 16-bit PCM.}
+        vad: {type: boolean, description: Drop silent windows; requires audio_format pcm16k with audio enabled and video disabled.}
+        duration_ms: {type: integer, format: int64, minimum: 1000, maximum: 3600000, description: Stop the session automatically after this duration; omitted or zero runs until stopped or the publisher changes.}
     AnalyzeSession:
       type: object
       properties:
         id: {type: string}
         stream_key: {type: string}
+        backend: {type: string}
+        trigger: {type: string, enum: [publish, manual, alarm, moderation], description: What started the session.}
         mode: {type: string, enum: [jobs, stream]}
         manual: {type: boolean}
         state: {type: string, enum: [starting, running, streaming, reconnecting]}
+        sampling: {type: string}
+        format: {type: string, enum: [raw, jpeg]}
+        audio_format: {type: string, enum: [raw, pcm16k]}
+        vad: {type: boolean}
         publisher_id: {type: string}
         stream_instance_id: {type: integer, format: int64}
         publisher_generation: {type: integer, format: int64}
         started_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, description: Present only for bounded manual or triggered sessions.}
         windows_sent: {type: integer, format: int64}
         windows_dropped: {type: integer, format: int64}
+        windows_skipped: {type: integer, format: int64, description: Windows dropped by the VAD gate because they contained no speech.}
         events_received: {type: integer, format: int64}
         media_bytes: {type: integer, format: int64}
+        decode_errors: {type: integer, format: int64}
         last_error: {type: string}
     AnalyzeSessionResponse:
       type: object
@@ -2347,4 +3147,4 @@ components:
     GBLabSessionsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [sessions], properties: {sessions: {type: array, items: {$ref: '#/components/schemas/GBLabSessionView'}}}}}}]}
     GBLabSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/GBLabSessionView'}}}]}
     WHEPFeedStatus: {type: object, required: [generation, cursor, mode, state, first_media_wait_ms, updated_at, expected_video, expected_audio], properties: {generation: {type: integer, format: int64}, cursor: {type: integer, format: int64}, mode: {type: string, enum: [live, realtime]}, state: {type: string, enum: [waiting_keyframe, playing, no_media_input, media_stalled, codec_mismatch, sample_write_failed, generation_ended, closed]}, first_media_at: {type: string, format: date-time, description: Time of the first successfully emitted audio or video sample.}, first_media_wait_ms: {type: integer, format: int64, minimum: 0, description: Stable delay from feed status creation to the first successfully emitted audio or video sample; zero before the first sample.}, last_video_at: {type: string, format: date-time, description: Last successfully emitted video sample for this feed.}, last_audio_at: {type: string, format: date-time, description: Last successfully emitted audio sample for this feed.}, updated_at: {type: string, format: date-time}, expected_video: {type: boolean}, expected_audio: {type: boolean}, video_frames: {type: integer, format: int64}, audio_frames: {type: integer, format: int64}, dropped_video: {type: integer, format: int64, description: Dropped frames for the negotiated video track only.}, dropped_audio: {type: integer, format: int64, description: Dropped frames for the negotiated audio track only.}, source_overwrites: {type: integer, format: int64, description: Source-ring positions lost during overwrite recovery; mixed source positions are not classified as video or audio drops.}, rtp_packets_sent: {type: integer, format: int64, description: RTP packets successfully written by the PeerConnection interceptor for this feed; session close captures one final monotonic snapshot.}, rtp_bytes_sent: {type: integer, format: int64, description: RTP header plus payload bytes successfully written for this feed; session close captures one final monotonic snapshot.}, rtcp_packets_received: {type: integer, format: int64, description: Valid RTCP packets read by the outbound track sender; session close captures one final monotonic snapshot.}, last_error: {type: string, description: Bounded terminal media error}}}
-    WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}
+    WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string, description: Subscriber ID shown by management APIs and lifecycle events. It is not the session URL token and returns 404 when used in a /webrtc/session URL.}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}

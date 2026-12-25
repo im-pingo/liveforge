@@ -314,13 +314,13 @@ func parseRTMPURL(rawURL string) (host, app, streamName string, err error) {
 	if strings.HasPrefix(u, "rtmp://") {
 		u = u[len("rtmp://"):]
 	} else {
-		return "", "", "", fmt.Errorf("unsupported scheme in %q", rawURL)
+		return "", "", "", fmt.Errorf("unsupported scheme in RTMP URL")
 	}
 
 	// Split host from path
 	slashIdx := strings.Index(u, "/")
 	if slashIdx < 0 {
-		return "", "", "", fmt.Errorf("no path in URL %q", rawURL)
+		return "", "", "", fmt.Errorf("no path in RTMP URL")
 	}
 	host = u[:slashIdx]
 	path := u[slashIdx+1:]
@@ -333,7 +333,7 @@ func parseRTMPURL(rawURL string) (host, app, streamName string, err error) {
 	// Split app and stream name: first segment is app, rest is stream name
 	parts := strings.SplitN(path, "/", 2)
 	if len(parts) < 2 || parts[1] == "" {
-		return "", "", "", fmt.Errorf("missing stream name in URL %q", rawURL)
+		return "", "", "", fmt.Errorf("missing stream name in RTMP URL")
 	}
 
 	app = parts[0]

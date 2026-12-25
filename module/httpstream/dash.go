@@ -87,7 +87,7 @@ func NewDASHManager(streamKey, basePath string, targetDur float64, maxSegments i
 // startup snapshot. Run uses the same operation after waiting for startup, so
 // a caller cannot publish an init segment built from an incomplete track.
 func (d *DASHManager) InitFromStream(stream *core.Stream) {
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	if !snapshot.Ready {
 		return
 	}

@@ -30,10 +30,12 @@ const (
 )
 
 func supportsGBOutboundMedia(stream *core.Stream, mediaInfo *avframe.MediaInfo) bool {
-	if stream == nil || mediaInfo == nil || mediaInfo.VideoCodec != avframe.CodecH264 || mediaInfo.AudioCodec == 0 {
+	if stream == nil || mediaInfo == nil || mediaInfo.VideoCodec != avframe.CodecH264 {
 		return false
 	}
-	if mediaInfo.AudioCodec == avframe.CodecG711A {
+	// Video-only publishers are forwarded as video-only PS streams, which is
+	// how many cameras publish and what cascade relay must pass through.
+	if mediaInfo.AudioCodec == 0 || mediaInfo.AudioCodec == avframe.CodecG711A {
 		return true
 	}
 	manager := stream.TranscodeManager()
@@ -216,6 +218,10 @@ func (s *outboundMediaSession) admit() error {
 }
 
 func (s *outboundMediaSession) configureAudio() error {
+	if s.snapshot.MediaInfo.AudioCodec == 0 {
+		// Video-only source: no audio track is muxed into the PS stream.
+		return nil
+	}
 	if s.snapshot.MediaInfo.AudioCodec == avframe.CodecG711A {
 		return nil
 	}
@@ -270,7 +276,7 @@ func (s *outboundMediaSession) runMedia() error {
 			return fmt.Errorf("GB28181 outbound media header: %w", err)
 		}
 	}
-	reader := s.stream.RingBuffer().NewReaderAt(s.snapshot.LiveCursor)
+	reader := s.stream.ViewerReaderAt(s.snapshot.LiveCursor)
 	defer reader.Close()
 	if s.audio != nil {
 		return s.runTranscodedMedia(readCtx, muxer, s.snapshot.ReplayFrames, reader, s.audio)
@@ -858,7 +864,7 @@ func (m *Module) prepareGBOutboundMedia(ctx context.Context, streamKey string) (
 	if !ok {
 		return gbOutboundMediaSource{}, fmt.Errorf("%w: receive stream %q", ErrLabInvalidRequest, streamKey)
 	}
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	if pending.Generation == 0 || pending.GenerationDone == nil || pending.PublisherID == "" ||
 		!stream.IsPublisherGeneration(pending.Generation) {
 		return gbOutboundMediaSource{}, fmt.Errorf("%w: receive stream %q", ErrLabInvalidRequest, streamKey)
@@ -1030,7 +1036,7 @@ func waitGBStartup(ctx context.Context, stream *core.Stream, pending core.Stream
 	}
 
 	startupCtx, cancel := bindGBGeneration(ctx, pending)
-	snapshot, ok := stream.WaitForStartup(startupCtx)
+	snapshot, ok := stream.WaitForViewerStartup(startupCtx)
 	cancel()
 	if !ok || snapshot.Generation != pending.Generation || snapshot.PublisherID != pending.PublisherID {
 		return core.StreamStartupSnapshot{}, false

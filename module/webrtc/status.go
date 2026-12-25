@@ -25,8 +25,8 @@ type sessionStatusResponse struct {
 }
 
 func (m *Module) handleStatus(w http.ResponseWriter, r *http.Request) {
-	sessionID := r.PathValue("id")
-	if sess, active := m.findSession(sessionID); active {
+	resource := r.PathValue("id")
+	if sess, active := m.findSession(resource); active {
 		status, ok := sess.statusResponse()
 		if !ok {
 			http.Error(w, "session has no WHEP feed", http.StatusConflict)
@@ -35,7 +35,7 @@ func (m *Module) handleStatus(w http.ResponseWriter, r *http.Request) {
 		writeSessionStatus(w, status)
 		return
 	}
-	status, ok := m.findSessionStatus(sessionID)
+	status, ok := m.findSessionStatus(resource)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -48,18 +48,20 @@ func writeSessionStatus(w http.ResponseWriter, status sessionStatusResponse) {
 	_ = json.NewEncoder(w).Encode(status)
 }
 
-func (m *Module) findSessionStatus(sessionID string) (sessionStatusResponse, bool) {
+// findSessionStatus returns the retained final status of a closed session,
+// keyed by the resource segment of its URL.
+func (m *Module) findSessionStatus(resource string) (sessionStatusResponse, bool) {
 	m.statusMu.Lock()
 	defer m.statusMu.Unlock()
 	m.pruneStatusTombstonesLocked(time.Now())
-	tombstone, ok := m.statusTombstones[sessionID]
+	tombstone, ok := m.statusTombstones[resource]
 	if !ok {
 		return sessionStatusResponse{}, false
 	}
 	return tombstone.status, true
 }
 
-func (m *Module) storeStatusTombstone(status sessionStatusResponse) {
+func (m *Module) storeStatusTombstone(resource string, status sessionStatusResponse) {
 	now := time.Now()
 	m.statusMu.Lock()
 	defer m.statusMu.Unlock()
@@ -67,10 +69,10 @@ func (m *Module) storeStatusTombstone(status sessionStatusResponse) {
 		m.statusTombstones = make(map[string]sessionStatusTombstone)
 	}
 	m.pruneStatusTombstonesLocked(now)
-	if _, exists := m.statusTombstones[status.SessionID]; !exists {
-		m.statusTombstoneOrder = append(m.statusTombstoneOrder, status.SessionID)
+	if _, exists := m.statusTombstones[resource]; !exists {
+		m.statusTombstoneOrder = append(m.statusTombstoneOrder, resource)
 	}
-	m.statusTombstones[status.SessionID] = sessionStatusTombstone{
+	m.statusTombstones[resource] = sessionStatusTombstone{
 		status:    status,
 		expiresAt: now.Add(sessionStatusTombstoneTTL),
 	}

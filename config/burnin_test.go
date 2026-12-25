@@ -12,6 +12,7 @@ func burnInTestConfig() HLSSubtitleConfig {
 		MaxCues:           8,
 		MaxTextBytes:      32,
 		MaxCuesPerRequest: 4,
+		MaxLanguages:      8,
 		BurnIn: HLSBurnInConfig{
 			Enabled:         true,
 			Workers:         2,

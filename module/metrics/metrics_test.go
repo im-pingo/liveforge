@@ -15,6 +15,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -723,6 +724,73 @@ func TestMetricsExposeManagementSecurityCounters(t *testing.T) {
 	} {
 		if !strings.Contains(string(body), metric) {
 			t.Errorf("missing %q in metrics output", metric)
+		}
+	}
+}
+
+func TestMetricsOtelGenAIRequiresOptIn(t *testing.T) {
+	genai.Reset()
+	t.Cleanup(func() {
+		genai.SetEnabled(false)
+		genai.Reset()
+	})
+
+	// Default configuration keeps GenAI histograms disabled.
+	cfg := testConfig()
+	s := core.NewServer(cfg)
+	m := NewModule()
+	s.RegisterModule(m)
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if genai.Enabled() {
+		t.Fatal("genai metrics should be disabled by default")
+	}
+	resp, err := http.Get("http://" + m.Addr().String() + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if strings.Contains(string(body), "gen_ai_client_operation_duration_seconds") {
+		t.Fatalf("disabled genai metrics exposed: %s", body)
+	}
+	s.Shutdown()
+
+	// Opting in registers the GenAI histograms and enables observation.
+	cfg = testConfig()
+	cfg.Metrics.OtelGenAI = true
+	s = core.NewServer(cfg)
+	m = NewModule()
+	s.RegisterModule(m)
+	if err = s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Shutdown()
+	if !genai.Enabled() {
+		t.Fatal("genai metrics should be enabled when metrics.otel_genai is true")
+	}
+	genai.Observe(time.Second, genai.Usage{
+		Operation:    "chat",
+		Provider:     "openai",
+		RequestModel: "gpt-4o",
+		InputTokens:  120,
+		OutputTokens: 30,
+	}, nil)
+
+	resp, err = http.Get("http://" + m.Addr().String() + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	for _, metric := range []string{
+		`gen_ai_client_operation_duration_seconds_count{error_type="",gen_ai_operation_name="chat",gen_ai_provider_name="openai",gen_ai_request_model="gpt-4o",gen_ai_response_model="unknown"} 1`,
+		`gen_ai_client_token_usage_count{error_type="",gen_ai_operation_name="chat",gen_ai_provider_name="openai",gen_ai_request_model="gpt-4o",gen_ai_response_model="unknown",gen_ai_token_type="input"} 1`,
+		`gen_ai_client_token_usage_count{error_type="",gen_ai_operation_name="chat",gen_ai_provider_name="openai",gen_ai_request_model="gpt-4o",gen_ai_response_model="unknown",gen_ai_token_type="output"} 1`,
+	} {
+		if !strings.Contains(string(body), metric) {
+			t.Errorf("missing %q in metrics output: %s", metric, body)
 		}
 	}
 }

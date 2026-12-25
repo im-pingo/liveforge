@@ -39,9 +39,19 @@ const (
 	EventMetadata
 	// EventCallDTMF carries an in-dialog DTMF digit from a SIP call.
 	EventCallDTMF
+	// EventAIGC carries an AIGC label change: a stream declaration set or
+	// cleared through the API or publish parameters, or an implicit label parsed
+	// from a publisher's SEI.
+	EventAIGC
 	// EventAlarmEnriched carries a GB28181 alarm enriched with capture
 	// artifacts and recent analysis context.
 	EventAlarmEnriched
+	// EventCapture fires when a snapshot or clip artifact becomes ready.
+	// Extra["capture_id"] and Extra["kind"] identify the artifact.
+	EventCapture
+	// EventTranscript fires when transcript segments are appended to a stream.
+	// Extra["segments"] carries the accepted segment count.
+	EventTranscript
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

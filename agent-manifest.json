@@ -218,7 +218,13 @@
       "entrypoints": [
         "POST /webrtc/whip/{stream_key}",
         "POST /webrtc/whep/{stream_key}",
-        "GET /webrtc/session/{session_id}/status"
+        "GET|HEAD /webrtc/whip/{stream_key}",
+        "GET|HEAD /webrtc/whep/{stream_key}",
+        "GET|HEAD /webrtc/session/{resource}",
+        "PATCH /webrtc/session/{resource}",
+        "DELETE /webrtc/session/{resource}",
+        "OPTIONS /webrtc/whip/{stream_key}, /webrtc/whep/{stream_key}, /webrtc/session/{resource}",
+        "GET /webrtc/session/{resource}/status"
       ],
       "audio_codecs": [
         "opus",
@@ -233,6 +239,21 @@
       "negotiation": "Every source media kind requested by a non-zero receiving offer m-line must negotiate; media direction inherits session direction when absent, codec names must exactly match an rtpmap payload listed by that m-line, unsupported requested codecs return 415, internal track setup returns 500, and disabled or non-receiving source kinds remain intentionally omitted. When direct source audio is not offered, WHEP selects an offered Opus, PCMU, or PCMA target only when the configured audiocodec registry can convert it; target RTP formats are Opus 48 kHz stereo and G.711 8 kHz mono",
       "overwrite_recovery": "Atomic source and target-audio results preserve reader identity and exact overwrite counts; the retained result is discarded and only that reader advances to live. One pump exclusively owns each reader's condition wait, atomic read, and live advance. Source overwrite resets video pacing/DTS/PTS state, requests the TrackSender keyframe gate, refreshes latest same-generation parameter sets, and keeps established audio moving; audio-only resumes at the next live frame. Target-audio overwrite preserves clean video. Active expected target-audio EOF is target_audio_failed; close cancels and joins both reader pumps and releases target ownership once",
       "diagnostics": "WHEP status reports expected audio/video, first sample time and stable first_media_wait_ms, per-kind last-advance timestamps, generation, cursor, mode, recoverable no-input and media-stalled states, keyframe gate, target_audio_failed, negotiated-track media counters, actual RTP packets/bytes, received RTCP packets, codec validation, and bounded sample-write errors; real state transitions emit one structured contextual log while same-state frame updates do not; close captures one final monotonic transport snapshot; every expected kind must advance before playing and after a stall; mixed feeds remain waiting-keyframe while video interframes are discarded before the first IDR; Console names only stale expected kinds from server timestamps; terminal states reject ordinary late updates; closed sessions retain at most 64 status tombstones for up to two minutes",
+      "http_conformance": "WHIP follows RFC 9725 and WHEP follows draft-ietf-wish-whep-05 HTTP semantics: POST returns 201 with Content-Type application/sdp, Location /webrtc/session/{resource}, and a unique strong quoted ETag fixed for the session; {resource} is an unguessable 32-hex-digit token distinct from the publisher or subscriber ID, and that ID returns 404 on GET, HEAD, PATCH, DELETE, and status (OPTIONS preflights answer any path); the WHEP status session_id field is that subscriber ID, not a session URL token; GET and HEAD on WHIP endpoints and session URLs return 204 without content; GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel=\"profile\", HEAD carrying the same status and headers as GET; unknown sessions return 404; OPTIONS returns 200 with Accept-Post on endpoints and Accept-Patch only on session URLs; Content-Type is matched as a media type, case-insensitive with parameters ignored; CORS allows GET, HEAD, POST, PATCH, DELETE, OPTIONS, permits If-Match, exposes Location, Link, ETag, Accept-Post, Accept-Patch, Retry-After, sets Access-Control-Max-Age 7200 on preflights, and also covers rate-limited 429 responses; OPTIONS stays inside the limits.rate_limit signaling limiter, so a rate-limited preflight is a CORS failure in browsers",
+      "answer_direction": "WHIP answers sending audio and video m-lines as recvonly and returns 422 for zero or more than one sending audio/video m-line (simulcast offers allow one sending video plus at most one shared audio m-line); a section is active when its port is non-zero or it carries a=bundle-only, and its direction is the first media-level direction attribute, then the session-level one, then sendrecv; WHEP rewrites sendrecv audio/video sections to a single recvonly attribute so answers are sendonly; answers advertise a=rtcp-mux and never a=rtcp-mux-only; WHEP for a missing, non-publishing, or startup-unavailable stream, or when the publisher or simulcast generation ends during setup, returns 409 with Retry-After: 2; a non-SDP Content-Type returns 415 and an offer above 1 MiB returns 413",
+      "trickle_ice": "PATCH /webrtc/session/{resource} accepts application/trickle-ice-sdpfrag with media-type parameters ignored: 404 unknown session, 422 for an application/sdp body (no counter-offer pending), 415 for other media types, 412 when If-Match lists neither * nor a strongly matching tag (every field line and comma-separated entry is evaluated; weak tags never match), 413 above 64 KiB, 400 for malformed fragments, empty or conflicting ice-ufrag/ice-pwd, more than 256 candidates, or candidate lines missing the RFC 8839 mandatory fields, 422 for ICE restart with the session left up, and 204 without body or ETag for valid candidates; a missing If-Match is accepted; well-formed candidates with unsupported transport or unresolvable address are discarded silently, and each session applies at most 256 remote candidates over all PATCH requests and silently discards later ones",
+      "gathering": "answers wait up to 500 ms for ICE gathering completion; candidates discovered after the 201 answer are not trickled",
+      "session_lifetime": "WHIP and WHEP sessions close on DELETE, ICE failed or closed, or PeerConnection failed or closed; a clean client close sends DTLS close_notify and pion closes the PeerConnection (LiveForge does not set DisableCloseByDTLS), so the session is released within milliseconds; a DTLS handshake failure also releases it; an abrupt client loss is released when ICE fails, about 30 seconds with pion default timeouts (5 s to disconnected plus 25 s to failed), or at once by DELETE",
+      "unsupported": [
+        "ICE restart",
+        "Link rel=ice-server response headers; configure webrtc.ice_servers instead",
+        "server-side trickle after the 201 answer"
+      ],
+      "deviations": [
+        "a missing If-Match on trickle PATCH is accepted instead of answered with 428 (RFC 9725 section 4.3.1), because each session has exactly one ICE session",
+        "answers omit a=rtcp-mux-only, which RFC 9725 section 4.4.1 asks for but RFC 8858 sections 3 and 4.3 forbid in an SDP answer"
+      ],
+      "docs": "docs/recipes/webrtc-whip-whep-conformance.md",
       "verification": "The tagged Chromium matrix covers SIP publish to GB28181 receive plus WHEP, GB28181 publish to SIP receive plus WHEP, and WHIP H.264/Opus publish to SIP and GB28181 receive plus WHEP when Chromium advertises H.264; missing browser H.264 capability is an explicit environment skip, and Pion negotiation tests remain mandatory; set LIVEFORGE_PROTOCOL_MATRIX_SOAK to extend per-second advancement checks"
     },
     {
@@ -357,7 +378,9 @@
       "entrypoints": [
         "SIP REGISTER/INVITE on 5060",
         "POST /api/v1/gb28181/channels/{channel_id}/play",
-        "POST /api/v1/gb28181/lab/sessions"
+        "POST /api/v1/gb28181/lab/sessions",
+        "POST/DELETE /api/v1/gb28181/channels/{channel_id}/broadcast",
+        "REGISTER to the upper platform when gb28181.cascade.enabled"
       ],
       "requires": [
         "SIP and RTP network reachability"
@@ -371,6 +394,8 @@
       "outbound_audio": "Direct G.711A uses the source reader; other supported source codecs use an independent generation-bound shared G.711A reader and fail before signaling when conversion is unavailable",
       "outbound_video": "AVCC/HVCC video samples are converted to Annex-B before PS muxing for GB28181 receivers",
       "overwrite_recovery": "wait-only pumps queue source and target-audio readiness; the merge performs each atomic read and drains queued control before pending output. Reader identity and exact skipped counts are preserved, every retained overwrite value and affected pending holdback are discarded, and only that reader advances to live. Source overwrite creates fresh PS state while preserving SSRC and monotonic RTP sequence, keeps unaffected audio flowing, and resumes H.264 only at the latest same-generation sequence header plus IDR. Target-audio overwrite preserves clean source video, PS state, and its original holdback deadline. Active-generation target-audio EOF fails before pending RTP, and terminal paths cancel and join both pumps",
+      "voice_broadcast": "gb28181.voice_broadcast (default off, restart): MANSCDP Broadcast Notify, then the device audio INVITE (From = device/channel ID or source = registered device IP) is answered sendonly with G.711 PCMA or PCMU (codec preference) and 20 ms RTP; text goes through an OpenAI-compatible /v1/audio/speech endpoint (tts_url, response_format wav, WAV or PCM16 response up to 8 MiB); uploads accept WAV or PCM16 up to 16 MiB; audio is resampled to 8 kHz mono and truncated to max_audio_duration; a new broadcast replaces the channel's active one; UDP only",
+      "cascade": "gb28181.cascade (default off, restart): one upper platform; REGISTER with one MD5 digest answer (401/407, qop=auth or none), refresh at half the granted Expires, backoff 2-30s, keepalive MESSAGE every keepalive_interval and re-register after 3 failures; requests from the upper platform require From user = upper_sip_id and, for an IP-literal upper_sip_addr, that source IP; Catalog/DeviceInfo queries answered from channels matching channel_prefix; DeviceControl forwarded to the owning device; live Play INVITE answered sendonly PS/90000 with the offered y= SSRC (or a generated live-range one), relaying the published channel stream or inviting the downstream device and waiting up to 10s for H.264; Playback/Download get 488; BYE propagates both ways",
       "shutdown": "Lab-owned SIP transport readers release their non-reader references and close before the fake client UA is closed; peer listeners stop before their UA is closed",
       "docs": "docs/recipes/protocol-test-lab.md"
     },
@@ -491,23 +516,29 @@
   "api": {
     "openapi": "docs/api/openapi.yaml",
     "base_path": "/api/v1",
-    "analyze_status": "GET /api/v1/analyze/status returns enabled, mode, credential-redacted endpoint, stream pattern, active sessions, stream sessions, jobs sent/failed/dropped, cluster skips, quota rejects, events emitted, reader overwrites, stream windows sent/dropped, stream reconnects, stream events, and a bounded last error; server:read; Cache-Control: no-store",
-    "analyze_sessions": "POST /api/v1/analyze/sessions starts a bounded session for a publishing stream (stream_key required, interval_ms 100-600000, optional video/audio overrides), GET lists active sessions, and DELETE /api/v1/analyze/sessions/{session_id} stops one; analyze:write (operator/admin, audited) for mutations and server:read for listing; one session per stream, duplicate starts return 409; each session view reports id, mode, manual, state, publisher identity, counters, and a bounded last error; JSON responses use Cache-Control: no-store",
-    "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters (including quota rejects) and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON; capture.storage selects a local or S3 artifact backend",
-    "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues, DELETE clears them, and GET lists retained cues; subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds. GET /{app}/{key}/master.m3u8 advertises the rendition through EXT-X-MEDIA when http_stream.subtitles.enabled is true; http_stream.subtitles.burn_in serves a burned variant at /{app}/{key}/burned.m3u8 rendered on demand by an external ffmpeg; JSON responses use Cache-Control: no-store",
-    "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg, and events expire after five minutes; JSON responses use Cache-Control: no-store",
+    "analyze_status": "GET /api/v1/analyze/status returns enabled, mode, credential-redacted endpoint, stream pattern, configured backends, triggers_enabled, active streams and sessions, stream sessions, jobs sent/failed/dropped, cluster skips, quota rejects, consent skips, session limit rejects, trigger starts and skips, events emitted, reader overwrites, decode errors, VAD skips, stream windows sent/dropped, stream reconnects, stream events, and a bounded last error; server:read; Cache-Control: no-store",
+    "analyze_sessions": "POST /api/v1/analyze/sessions starts a bounded session for a publishing stream (stream_key required; optional backend, interval_ms 100-600000, video/audio, sampling all|keyframes|fps:N with N 0.1-30, format raw|jpeg, audio_format raw|pcm16k, vad, and duration_ms 1000-3600000), GET lists active sessions, and DELETE /api/v1/analyze/sessions/{session_id} stops one; analyze:write (operator/admin, audited) for mutations and server:read for listing; multiple sessions may run per stream up to analyze.max_sessions_per_stream (default 4), and starting beyond the limit, on a non-publishing stream, or without a publisher returns 409; an unknown backend or invalid sampling/format/VAD/interval/duration returns 400, missing snapshot data 404, denied privacy consent 403, unsupported audio conversion to pcm16k 422, and exhausted tenant quota 429; each session view reports id, backend, trigger (publish, manual, alarm, moderation), mode, manual, state, sampling, format, audio_format, vad, publisher identity, expiration, counters including VAD-skipped windows and decode errors, and a bounded last error; JSON responses use Cache-Control: no-store",
+    "capture": "POST /api/v1/captures/snapshot/{stream_key} returns a ready JPEG artifact or a typed error, decoding the newest GOP-cache keyframe immediately or waiting for the next one; POST /api/v1/captures/clips/{stream_key} accepts {\"duration_seconds\": N} for a live clip or {\"from\", \"to\"} (RFC 3339 wall clock or non-negative media DTS milliseconds) to remux a DVR rewind clip and returns 202 with a running fragmented-MP4 artifact; GET /api/v1/captures lists artifacts newest first, GET /api/v1/captures/status reports counters (including quota rejects) and a bounded last error (server:read), and GET /api/v1/captures/{capture_id}/content serves image/jpeg or video/mp4; streams:read for capture and artifact reads; Cache-Control: no-store on JSON; capture.storage selects a local or S3 artifact backend",
+    "subtitles": "POST /api/v1/subtitles/{stream_key} appends bounded WebVTT cues with an optional BCP-47 language tag (canonicalized; blank maps to und), DELETE clears one language (?language=) or all tracks, and GET lists retained cues plus language/languages (?language= selects a track); subtitles:write (operator/admin) for mutations and streams:read for reads; cue times use the stream's media DTS milliseconds; exceeding max_languages for a new language returns 422. GET /{app}/{key}/master.m3u8 advertises one EXT-X-MEDIA TYPE=SUBTITLES rendition per language when http_stream.subtitles.enabled is true; playlists are /{app}/{key}/subtitles.m3u8 (und) and /{app}/{key}/subtitles/{lang}.m3u8 with segments at subtitles/{seq}.vtt (und) or subtitles/{lang}/{seq}.vtt; live TS HLS and LL-HLS playlists emit a CLASS=com.liveforge.subtitle EXT-X-DATERANGE per cue overlapping the playlist window with X-LIVEFORGE-LANGUAGE; http_stream.subtitles.burn_in serves a burned variant at /{app}/{key}/burned.m3u8 rendered on demand by an external ffmpeg from the default track; http_stream.subtitles.bridge optionally copies finalized transcript segments into per-language tracks; JSON responses use Cache-Control: no-store",
+    "metadata": "POST /api/v1/metadata/{stream_key} appends bounded timed events (time_ms, duration_ms, scheme_id_uri, value, id, data), DELETE clears them, and GET lists retained events; metadata:write (operator/admin) for mutations and streams:read for reads; times use the stream's media DTS milliseconds. Events are written as emsg boxes ahead of LL-HLS fMP4 parts and /{app}/{key}.mp4 fragments, H.264 SEI is preserved in remuxed samples, MPEG-TS HLS carries no emsg but live TS HLS and LL-HLS playlists emit a CLASS=com.liveforge.metadata EXT-X-DATERANGE per event overlapping the playlist window, events expire after five minutes, and http_stream.metadata.bridge optionally converts analysis result events into urn:liveforge:analysis metadata events; JSON responses use Cache-Control: no-store",
     "gb28181_alarms": "GET /api/v1/gb28181/alarms returns recent MANSCDP alarm notifications newest first with exact device_id, method, and type filters and a limit up to 512; gb28181:read; the history is a fixed in-memory ring and each alarm is also emitted as on_alarm",
-    "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched",
-    "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters and retained hits with review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits",
-    "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write); GET /api/v1/transcripts/status reports store counters (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds",
-    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, outbound configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, and a bounded last error; server:read; Cache-Control: no-store",
-    "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, and per-tenant limits, live usage (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), and lifetime counters (admitted_*, rejected_*), plus totals; server:read; Cache-Control: no-store",
-    "privacy_status": "GET /api/v1/privacy/status returns enabled, redaction_enabled, built-in redaction patterns, custom pattern count, consent_default, and consent_records; server:read; Cache-Control: no-store",
-    "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial; mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart; Cache-Control: no-store",
+    "alarm_enrich": "GET /api/v1/alarm-enrich/status reports GB28181 alarm enrichment counters (server:read, Cache-Control: no-store); enrichment correlates an alarm with a live device channel, captures a snapshot/clip through capture, attaches recent analysis events, and emits on_alarm_enriched; with alarm_enrich.broadcast it also reports broadcast_enabled, broadcasts, broadcast_skipped, and broadcast_failed",
+    "gb28181_voice_broadcast": "POST /api/v1/gb28181/channels/{channel_id}/broadcast plays {\"text\"} through the TTS endpoint or a WAV/PCM16 body on the device speaker and returns 200 with id, device_id, channel_id, codec, audio_bytes, duration_ms, and state streaming once the device accepted the audio dialog; 400 invalid input, 404 unknown channel, 409 replaced/stopped before the INVITE, 413 upload over 16 MiB, 502 TTS failure or unacceptable device offer, 503 disabled, 504 no device INVITE within invite_timeout; DELETE stops it (404 when idle); gb28181:control. GET /api/v1/gb28181/broadcasts lists pending and active broadcasts with state, frames_sent, and last_error (gb28181:read)",
+    "gb28181_cascade": "GET /api/v1/gb28181/cascade returns enabled, registered, expires_at, last_register_at, last_keepalive_at, bounded last_error, counters (registrations, register_failures, keepalives, keepalive_failures, invites, relay_failures), and relay sessions (upper_call_id, channel_id, device_id, stream_key, state); gb28181:read; disabled cascade returns enabled=false with an empty sessions list",
+    "moderation": "GET /api/v1/moderation/status and GET /api/v1/moderation/events return analysis-driven moderation counters (including mutes, cuts, and slates), a persist object, and retained hits with action, applied, window_start_ms, window_end_ms, slate_stream, and review state; server:read; Cache-Control: no-store; per-room policies override default rules, and GET /api/v1/moderation/reviews plus POST /api/v1/moderation/reviews/{hit_id} (moderation:review, audited) acknowledge, resolve, or reopen hits; GET /api/v1/moderation/export (moderation:review) exports every retained hit oldest first as JSON {count, hits} or ndjson; DELETE /api/v1/moderation/reviews/{hit_id} erases one hit as {hit_id, erased} and DELETE /api/v1/moderation/reviews?confirm=erase_all erases all hits as {erased} from memory and durable storage (moderation:review; errors are plain text; storage failure returns 503 without changing memory)",
+    "transcript": "POST /api/v1/transcripts/{stream_key} appends bounded transcript segments (transcripts:write); GET returns the latest matching segments in chronological order as JSON or WebVTT with format=vtt (streams:read); DELETE clears one stream (transcripts:write; storage failure returns 503 without changing memory); GET /api/v1/transcripts/export exports every retained transcript as JSON {count, transcripts:[{stream_key, segments}]} or ndjson and DELETE /api/v1/transcripts?confirm=erase_all erases every transcript (transcripts:write); GET /api/v1/transcripts/status reports store counters and a persist object (server:read); Cache-Control: no-store on JSON; segment times use media DTS milliseconds; transcript.persist stores each stream as one durable document under file or s3 with retention",
+    "aigc_status": "GET /api/v1/aigc/status returns enabled, stream_pattern, implicit_sei, sei_interval, publish_params, declared_streams, inbound_streams, injected_total, and per-stream states; server:read; Cache-Control: no-store",
+    "aigc_streams": "GET /api/v1/aigc/streams and GET /api/v1/aigc/streams/{stream_key} return stream_key and aigc state (streams:read); PUT declares label, generator, provider, and content_id (aigc:write, operator/admin, audited; unknown fields rejected, 4 KiB body cap) and DELETE clears the declaration; declarations bind to the publishing generation; Cache-Control: no-store",
+    "voiceai_status": "GET /api/v1/voiceai/status returns enabled, credential-redacted endpoint, stream pattern, protocol, sample_rate, outbound and transfer configuration, active calls, frames/bytes sent, playback frames, clears, reconnects, drops, quota rejects, dial_rejects, dial_rate_limited, transfer_rejects, transfer_rate_limited, marks, aigc_notice_enabled, aigc_notices, and a bounded last error; server:read; Cache-Control: no-store",
+    "quota_status": "GET /api/v1/quota/status returns enabled, rolling window, scope (local|cluster), and per-tenant limits, live usage on this node (publishers, subscribers, analyze_sessions, voice_calls), rolling cost metrics (analyze_bytes, capture_bytes, voice_seconds), lifetime counters (admitted_*, rejected_*), and with cluster.peers enabled a per-tenant cluster_usage plus a peers list (peer, node, fresh, last_success, bounded error), plus totals; server:read; Cache-Control: no-store",
+    "cluster_ai_events": "GET /api/v1/cluster/ai-events (cluster:read, registered when cluster.peers.enabled) merges this node's and every peer's recent on_analysis, on_moderation, on_alarm, on_alarm_enriched, and on_aigc events newest first; query limit 1-500 (default 100), exact stream_key, and event; returns events (node, seq, event, stream_key, time, privacy-redacted extra, truncated), nodes (node, peer, local, ok, events, bounded error), and truncated; unreachable peers never fail the listing; 400 on an invalid query; Cache-Control: no-store",
+    "cluster_peer_endpoints": "GET /api/v1/cluster/peer/state (local per-tenant quota usage) and GET /api/v1/cluster/peer/ai-events (local AI event ring) are node-to-node endpoints that accept only Authorization: Bearer <cluster.relay_token>; management tokens and console sessions get 401 with WWW-Authenticate",
+    "privacy_status": "GET /api/v1/privacy/status returns enabled, redaction_enabled, built-in redaction patterns, custom pattern count, consent_default, consent_records, and a persist object; server:read; Cache-Control: no-store",
+    "privacy_consent": "GET /api/v1/privacy/consent/{stream_key} returns the effective consent record with default=true when no explicit record exists (streams:read); PUT sets status (granted/denied), optional purposes (analyze, transcript, recording; empty grants all), and a note up to 512 bytes; DELETE withdraws consent by recording a denial, or with erase=true deletes the explicit record and returns {stream_key, erased}; GET /api/v1/privacy/consent exports every explicit record as JSON {count, records} or ndjson and DELETE /api/v1/privacy/consent?confirm=erase_all erases every explicit record (privacy:manage); mutations require privacy:manage (operator/admin, audited) and store the authenticated principal; records are in-memory, bounded to 4096 streams, survive reloads, and reset on restart unless privacy.consent.persist is enabled (file or s3, retention, restored on Init, writes persist before memory with 503 on failure); Cache-Control: no-store",
     "mcp": {
       "endpoint": "POST /mcp",
-      "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405",
-      "authentication": "same management bearer token or console session as /api/v1/*; per-tool viewer/operator/admin authorization",
+      "transport": "stateless Streamable HTTP on the api.listen listener; POST only, GET and DELETE return 405; protocol 2026-07-28 via go-sdk v1.9.1",
+      "authentication": "same management bearer token or console session as /api/v1/*; per-tool viewer/operator/admin authorization; optional RFC 8707 token audience binding through api.auth.tokens[].resources",
       "tools": [
         {
           "name": "liveforge_list_streams",
@@ -524,12 +555,21 @@
         {
           "name": "liveforge_kick_publisher",
           "permission": "streams:kick",
-          "audited": true
+          "audited": true,
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and stream key); annotation destructiveHint=true is a hint only; the first call performs no action and writes no audit entry"
         },
         {
           "name": "liveforge_get_transcript",
           "permission": "streams:read",
           "module": "transcript"
+        },
+        {
+          "name": "liveforge_snapshot",
+          "permission": "streams:read",
+          "module": "capture",
+          "audited": true,
+          "media": true,
+          "description": "Capture the current frame of a publishing stream and return one bounded image content item (JPEG by default, at most 2 MiB, 15 second operation timeout) plus JSON artifact metadata. Requires capture snapshot capture and content reading; obeys privacy consent for the analyze purpose, capture quota, and fails when the stream is missing or not publishing. The only tool that returns media; audio clips stay on the REST capture endpoints."
         },
         {
           "name": "liveforge_list_analyze_sessions",
@@ -578,18 +618,86 @@
           "name": "liveforge_dial_voice_call",
           "permission": "voiceai:call",
           "module": "voiceai",
-          "audited": true
+          "audited": true,
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and target); no confirm argument; the first call performs no action and writes no audit entry"
         },
         {
           "name": "liveforge_hangup_voice_call",
           "permission": "voiceai:call",
           "module": "voiceai",
-          "audited": true
+          "audited": true,
+          "confirmation": "multi-round-trip input-required confirmation (elicitation input id \"confirm\" plus requestState bound to the tool and target); no confirm argument; the first call performs no action and writes no audit entry"
         }
       ],
       "tool_list_filtering": "the tool set is built from the authenticated principal; optional module tools appear only when the module is loaded, and viewers never see mutating tools",
       "media_transport": false,
-      "docs": "docs/recipes/mcp-control-plane.md"
+      "docs": "docs/recipes/mcp-control-plane.md",
+      "resources": [
+        {
+          "uri": "liveforge://streams",
+          "kind": "static",
+          "description": "Stream list, same fields as liveforge_list_streams, capped at 50 streams."
+        },
+        {
+          "uri": "liveforge://streams/{+key}",
+          "kind": "template",
+          "description": "One stream detail, same fields as liveforge_get_stream; missing or destroying stream is resource-not-found."
+        },
+        {
+          "uri": "liveforge://transcripts/{+stream_key}",
+          "kind": "template",
+          "module": "transcript",
+          "description": "Rolling transcript with default limits, same fields as liveforge_get_transcript."
+        },
+        {
+          "uri": "liveforge://captures",
+          "kind": "static",
+          "module": "capture",
+          "description": "Retained snapshot and clip artifacts newest-first, same fields as liveforge_list_captures with the default limit."
+        },
+        {
+          "uri": "liveforge://captures/{id}",
+          "kind": "template",
+          "module": "capture",
+          "description": "One capture artifact by ID; resource-not-found when missing."
+        }
+      ],
+      "subscriptions": {
+        "listen_method": "subscriptions/listen",
+        "notification": "notifications/resources/updated",
+        "subscribable": "liveforge://streams, liveforge://captures, and template URIs under liveforge://streams/, liveforge://transcripts/, and liveforge://captures/",
+        "events": "stream create/destroy/publish/publish stop notify streams list and stream detail; capture artifact completion notifies captures list and capture detail; transcript updates notify the stream transcript",
+        "limits": "per-notification write timeout 5s; stateless per-request listener hub"
+      },
+      "prompts": [
+        {
+          "name": "liveforge_diagnose_stream",
+          "arguments": [
+            "stream_key"
+          ],
+          "description": "Guide a read-only investigation of one stream across stream state, transcript, analysis sessions, quota, moderation queue, captures, and server info."
+        },
+        {
+          "name": "liveforge_moderation_review",
+          "arguments": [
+            "stream_key",
+            "hit_id"
+          ],
+          "description": "Guide a moderation review queue pass with evidence and liveforge_review_moderation_hit decisions."
+        }
+      ],
+      "oauth": {
+        "metadata_paths": [
+          "/.well-known/oauth-protected-resource",
+          "/.well-known/oauth-protected-resource/mcp"
+        ],
+        "standard": "RFC 9728 protected resource metadata plus RFC 8707 token audience binding; 401/403 WWW-Authenticate challenges with resource_metadata, invalid_token, insufficient_scope",
+        "config": "api.oauth (enabled, resource, authorization_servers, scopes_supported; hot reloadable) and api.auth.tokens[].resources",
+        "resource_server_only": "LiveForge validates configured api.auth tokens; it does not run an authorization server. Client ID Metadata Documents are supported by compatible authorization servers, not by LiveForge."
+      },
+      "media_content": "liveforge_snapshot is the only tool that returns media: one bounded image content item (JPEG by default, <= 2 MiB). Other tools and resources return management metadata only; clips stay on REST capture endpoints.",
+      "long_running_tasks": "MCP Tasks extension is not supported (go-sdk v1.9.1 has no Tasks API); slow operations are bounded and synchronous or return a session ID.",
+      "confirmation": "destructive or open-world tools (liveforge_kick_publisher, liveforge_dial_voice_call, liveforge_hangup_voice_call) use the multi-round-trip input-required flow with an elicitation input id \"confirm\" and a stateless requestState; annotations are hints only and never authorization"
     },
     "authentication": "Management accepts api.auth.bearer_token, named viewer/operator/admin tokens, or a console session when configured; GET /api/v1/server/health remains public; publish and subscribe auth are configured under auth.",
     "runtime_config_status": "GET /api/v1/server/config returns redacted source/version/failure/callback/restart state; GET /api/v1/server/config/document and /schema expose complete redacted configuration, raw desired source document, and embedded versioned JSON Schema with Cache-Control: no-store; POST /api/v1/server/config/validate is read-only; POST /api/v1/server/config/apply serializes source write with loads/close, returns 202 with status=written_and_refresh_scheduled only after the write, and schedules refresh; POST /api/v1/server/config/refresh returns 202 with status=scheduled and schedules asynchronous refresh.",
@@ -682,9 +790,9 @@
       "server_info": "GET /api/v1/server/info includes capabilities.audio_transcoding, which is true only when configured G.711 A-law and mu-law to AAC paths are available in this process; endpoint_schemes.dvr reports the actual http/https scheme of the bound DVR listener and endpoints.dvr reports its non-zero bound port after initialization",
       "recording_media": "Only completed recordings are downloadable or playable; active and failed recordings return HTTP 409 with a JSON error and no media body",
       "gb28181": "protocol-specific device/channel endpoints may return direct JSON",
-      "webrtc": "SDP success and plain-text errors; requested WHEP codec mismatch returns 415, internal track setup returns 500, and WHEP session status returns JSON diagnostics"
+      "webrtc": "SDP success and plain-text errors; WHIP POST returns 201 with Content-Type application/sdp, an opaque Location session URL, and a strong ETag, and 422 for unsupported sending track counts; WHEP POST returns 201 with the same headers, 409 with Retry-After: 2 while the stream is not live or its generation ends during setup, and 415 for a requested codec mismatch; GET and HEAD on WHIP endpoints and session URLs return 204 without content, while GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and the WHEP profile Link; OPTIONS returns 200 with Accept-Post or Accept-Patch; PATCH /webrtc/session/{resource} returns 204, 400, 404, 412, 413, 415, or 422; DELETE returns 200 or 404; internal track setup returns 500, and WHEP session status returns JSON diagnostics"
     },
-    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); JSON responses use Cache-Control: no-store"
+    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled and a target matching voiceai.outbound.allowlist, bounded by voiceai.outbound.rate_limit per rate_window; 403 outside the allowlist, 429 when rate-limited, over quota, or the gateway is at capacity); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} is the Twilio-compatible Basic-authenticated hang-up endpoint used by voiceai.protocol=twilio backends (self-authenticated without a management token; 404 when twilio.auth_token is unset or the call is unknown); JSON responses use Cache-Control: no-store"
   },
   "operations": {
     "media_analysis": {
@@ -694,44 +802,65 @@
       "backend": "absolute http(s) or ws(s) endpoint; jobs mode returns {\"events\": [...]}, stream mode receives start/window messages and returns {\"type\":\"events\",...}",
       "job_schema_version": 1,
       "stream_schema_version": 2,
-      "transport": "encoded frames only (base64 payloads plus codec sequence headers); LiveForge never decodes media or loads a model",
+      "transport": "encoded frames by default (base64 payloads plus codec sequence headers); format jpeg converts sampled H.264/H.265 frames to JPEG images through the external ffmpeg binary at analyze.ffmpeg_path, and audio_format pcm16k converts G.711 in-process and other compressed codecs when built with the audiocodec tag; LiveForge never loads a model",
       "streaming": "the first message is a start document; each window is a type=window message; reconnects resend start with the same session_id and back off 1s-30s; queue_size bounds the per-connection window queue and drops the newest window under backpressure",
-      "sessions": "POST starts a session for a publishing stream (interval_ms 100-600000, optional video/audio overrides), GET lists, DELETE stops; one session per stream, duplicate starts return 409; sessions starting mid-GOP backfill the cached GOP before the live cursor",
+      "sessions": "POST starts a session for a publishing stream (backend, interval_ms 100-600000, optional video/audio, sampling, format, audio_format, vad, and duration_ms overrides), GET lists, DELETE stops; several sessions may run per stream up to analyze.max_sessions_per_stream (default 4) across backends and sampling policies, and starting beyond the limit returns 409; sessions starting mid-GOP backfill the cached GOP before the live cursor",
       "windowing": "video windows start at a keyframe and close at the next keyframe after analyze.interval; audio-only windows start on the first audio frame; ring overwrites abandon the current window; generation end flushes the final valid window",
-      "cluster_dedup": "analyze.cluster_dedup (default true) skips publish events verified as cluster relays; with cluster.relay_token, RTMP relay pushes carry an HMAC-SHA256 marker over the stream key that the receiving cluster module verifies; a missing or mismatched token disables marking and RTSP/SRT/RTP/GB relays are not tagged",
+      "cluster_dedup": "analyze.cluster_dedup (default true) skips publish events verified as cluster relays; with cluster.relay_token, RTMP and SRT relays carry a role-separated HMAC-SHA256 marker over the role (publish for forward pushes, play for origin pulls) and stream key that the receiving cluster module verifies in the matching publish or subscribe hook, and RTP/GB28181 pushes are marked by authenticated signaling; a missing or mismatched token disables marking and RTSP relays are not tagged",
       "events": "each non-empty result emits EventAnalysisResult, mapped by notify to on_analysis with job_id, window, and bounded events",
       "bounds": "queue_size, workers, max_job_bytes, max_frames, timeout, 1 MiB backend response, 256 events, 8192-rune text, 32 labels, 8192-byte data",
-      "docs": "docs/recipes/analysis-backend.md"
+      "docs": "docs/recipes/analysis-backend.md and docs/recipes/analyze-sampling.md; reference example backend in examples/ai-backends/ (docs/recipes/ai-backend-examples.md)",
+      "sampling": "analyze.sampling selects all (default), keyframes, or fps:N (0.1-30); keyframes and fps:N keep video decodable from the last keyframe and throttle sampled frames by the minimum interval between keyframes",
+      "formats": "analyze.format raw (default) sends encoded video frames; jpeg sends JPEG image frames (track codec JPEG, frame type image) decoded by an external ffmpeg process and requires sampling keyframes or fps:N; analyze.audio_format raw (default) sends encoded audio frames; pcm16k sends 16 kHz mono PCM_S16LE frames and supports G.711 always and AAC/Opus/MP3/G722/Speex with the audiocodec build tag",
+      "vad": "analyze.vad drops windows that stay below analyze.vad_threshold_db (default -45 dBFS) without 200 ms of speech following a 300 ms hangover; requires audio-only pcm16k sessions; silent windows increment windows_skipped and vad_skips",
+      "backends": "analyze.backends defines named backends (name matching [A-Za-z0-9][A-Za-z0-9_.-]{0,31}, not default) that inherit top-level settings and may override mode, endpoint, stream_endpoint, stream_pattern, interval, headers (replaces top-level), sampling, format, audio_format, and track flags; publish events start one session per matching backend up to analyze.max_sessions_per_stream",
+      "triggers": "analyze.triggers starts a bounded session when an alarm or moderation event occurs on a publishing stream (events alarm|moderation, backend, optional stream_pattern, sampling, format, audio_format, interval, duration 1s-1h default 30s, cooldown 0-1h default 30s); alarm events without a stream key resolve the device stream through gb28181; cooldown suppresses duplicates per stream and event; trigger_started and trigger_skipped report outcomes"
     },
     "media_capture": {
       "status": "POST /api/v1/captures/snapshot/{stream_key}, POST /api/v1/captures/clips/{stream_key}, GET /api/v1/captures, GET /api/v1/captures/status (server:read), GET /api/v1/captures/{capture_id}, and GET /api/v1/captures/{capture_id}/content",
       "config": "capture",
-      "snapshot": "waits for the next video keyframe at or after admission and decodes one JPEG in an external ffmpeg process; H.264/H.265 only; snapshot_timeout bounds the wait and a missing keyframe returns 504",
-      "clip": "remuxes encoded video and audio into fragmented MP4 in-process; starts at the next video keyframe (first audio frame for audio-only) and ends at the next keyframe at or after duration_seconds, with a two-second grace hard stop; truncated is set on publisher stop, timeout, or the artifact size cap",
+      "snapshot": "decodes the newest video keyframe from the GOP cache immediately in an external ffmpeg process, falling back to waiting for the next keyframe when the cache has none; H.264/H.265 only; snapshot_timeout bounds the wait and a missing keyframe returns 504",
+      "clip": "remuxes encoded video and audio into fragmented MP4 in-process; a live clip is seeded with the GOP-cache pre-roll from its latest keyframe, starts at the next video keyframe (first audio frame for audio-only) and ends at the next keyframe at or after duration_seconds, with a two-second grace hard stop; a rewind clip selects retained DVR segments overlapping from/to, starts at the last keyframe at or before from, ends before to, normalizes the timeline to zero, and sets truncated when the requested range is only partly retained; truncated is also set on publisher stop, timeout, or the artifact size cap",
+      "rewind": "clip requests may use from/to as RFC 3339 wall-clock times or non-negative integer media DTS milliseconds in one time domain; from alone uses duration_seconds or default_clip_duration; duration_seconds cannot be combined with to; ranges longer than max_clip_duration are rejected; 409 when DVR is unavailable, 422 when no DVR segment is retained for the range",
       "audio": "AAC, MP3, and Opus are copied; other audio codecs are omitted and reported as audio_omitted",
       "bounds": "max_concurrent, queue_size, max_artifacts, retention, max_artifact_bytes, snapshot_timeout, clip_timeout, default_clip_duration, max_clip_duration",
       "storage": "capture.storage selects local or s3; local files live under capture.output_dir with generated cap_ IDs; with s3, completed artifacts are uploaded to storage.s3 (prefix + cap_ key), served through ranged GET reads, deleted on eviction/retention, and old objects are reaped by listing the prefix at startup; metadata is in memory and stream keys never become path elements",
       "permissions": "streams:read for snapshots, clips, artifact metadata, and content; server:read for status; viewer/operator/admin",
-      "errors": "400 invalid input, 403 pattern mismatch, 404 missing stream/artifact, 409 not publishing or still running, 422 no video/no media/unsupported snapshot codec/oversized snapshot/failed artifact, 429 capacity or queue full, 503 disabled or ffmpeg unavailable, 504 snapshot keyframe timeout",
+      "errors": "400 invalid input, 403 pattern mismatch, 404 missing stream/artifact, 409 not publishing, DVR unavailable, or still running, 422 no video/no media/unsupported snapshot codec/oversized snapshot/rewind range not retained/failed artifact, 429 capacity or queue full, 503 disabled or ffmpeg unavailable, 504 snapshot keyframe timeout",
       "docs": "docs/recipes/media-capture.md"
     },
     "hls_subtitles": {
-      "status": "POST|DELETE /api/v1/subtitles/{stream_key} (subtitles:write) and GET /api/v1/subtitles/{stream_key} (streams:read)",
+      "status": "POST|DELETE /api/v1/subtitles/{stream_key} (subtitles:write) and GET /api/v1/subtitles/{stream_key} (streams:read); POST/DELETE/GET accept an optional language (query on GET/DELETE, body field language on POST)",
       "config": "http_stream.subtitles",
-      "playlists": "master at /{app}/{key}/master.m3u8 with EXT-X-MEDIA TYPE=SUBTITLES; subtitle media playlist at /{app}/{key}/subtitles.m3u8; segments at /{app}/{key}/subtitles/{seq}.vtt",
-      "burned": "http_stream.subtitles.burn_in serves /{app}/{key}/burned.m3u8 and /{app}/{key}/burned/{seq}.ts: segments are rendered on demand by an external ffmpeg with libass and libx264, times are preserved with -copyts, renders are cached by segment and cue fingerprint, and master.m3u8 adds the variant when enabled",
-      "timing": "cue start_ms/end_ms use the stream's media DTS domain, the same dts_ms an analyze backend receives; cues are clipped to each media segment and rebased to segment start",
+      "languages": "cues are stored per canonicalized BCP-47-like language track (lowercase language, TitleCase script, uppercase region; blank or invalid on the bridge maps to und); the default track is und when present, otherwise the lexically first language; a new language beyond max_languages returns HTTP 422 while existing languages keep accepting cues",
+      "playlists": "master at /{app}/{key}/master.m3u8 with one EXT-X-MEDIA TYPE=SUBTITLES entry per tracked language (und placeholder before any cues); subtitle media playlists at /{app}/{key}/subtitles.m3u8 for und and /{app}/{key}/subtitles/{lang}.m3u8 per language; segments at /{app}/{key}/subtitles/{seq}.vtt for und and /{app}/{key}/subtitles/{lang}/{seq}.vtt per language",
+      "burned": "http_stream.subtitles.burn_in serves /{app}/{key}/burned.m3u8 and /{app}/{key}/burned/{seq}.ts from the default track: segments are rendered on demand by an external ffmpeg with libass and libx264, times are preserved with -copyts, renders are cached by segment and cue fingerprint, and master.m3u8 adds the variant when enabled",
+      "timing": "cue start_ms/end_ms use the stream's media DTS domain, the same dts_ms an analyze backend receives; cues are clipped to each media segment and rebased to segment start; subtitle playlists emit EXT-X-PROGRAM-DATE-TIME per segment",
       "segments": "the subtitle playlist mirrors the active HLS or LL-HLS full-segment window with matching media sequence numbers; LL-HLS partial segments are not subtitled",
-      "bounds": "max_cues per stream, max_text_bytes per cue, max_cues_per_request, a ten-minute cue span, and 1024 tracks; cues reset on a new publisher generation and are removed on stream destroy",
+      "date_ranges": "live TS HLS and LL-HLS media playlists emit a CLASS=com.liveforge.subtitle EXT-X-DATERANGE per cue overlapping the playlist window, anchored to EXT-X-PROGRAM-DATE-TIME, with ID liveforge-subtitle-<start>-<hash> (scoped by language), START-DATE, END-DATE, DURATION, X-LIVEFORGE-TEXT, X-LIVEFORGE-START-MS, X-LIVEFORGE-END-MS, and X-LIVEFORGE-LANGUAGE",
+      "transcript_bridge": "http_stream.subtitles.bridge (disabled by default, requires subtitles.enabled) consumes core.EventTranscript payloads (transcript_segments), copies segments matching stream_pattern (glob) into per-language cue tracks, normalizes and bounds text by max_text_bytes, redacts through privacy, skips invalid spans, and ignores languages beyond max_languages",
+      "bounds": "max_cues per language track, max_text_bytes per cue, max_cues_per_request, max_languages (1-64, default 8), a ten-minute cue span, and 1024 tracks; cues reset on a new publisher generation and are removed on stream destroy",
       "permissions": "subtitles:write for POST/DELETE (operator/admin), streams:read for GET",
       "docs": "docs/recipes/hls-subtitles.md"
+    },
+    "dub_audio_renditions": {
+      "status": "viewer HLS endpoints /{app}/{key}/dub/{lang}.m3u8, /{app}/{key}/dub/{lang}/init.mp4, /{app}/{key}/dub/{lang}/{seq}.m4s|.ts; no management API",
+      "config": "http_stream.dubs (disabled by default; suffix defaults to @dub-, max_renditions defaults to 8)",
+      "companions": "publishing companion streams named <key><suffix><language> where the raw suffix remainder is a canonical non-und BCP-47-like tag; non-publishing, non-canonical, and unrelated streams are ignored; languages are sorted and truncated to max_renditions",
+      "master": "master.m3u8 adds EXT-X-MEDIA TYPE=AUDIO entries (Original LANGUAGE=und DEFAULT=YES URI=../<basename>.m3u8, plus NAME/LANGUAGE=<lang> URI=dub/<lang>.m3u8) and AUDIO=audio on the primary variant only when at least one companion is publishing",
+      "segments": "dub/{lang}.m3u8 mirrors the companion's completed segments: fMP4 (EXT-X-VERSION:7, EXT-X-MAP dub/<lang>/init.mp4, .m4s from GetFullSegment) when http_stream.llhls is enabled with container fmp4, otherwise MPEG-TS (EXT-X-VERSION:3, .ts from LL-HLS full segments or the HLS manager); init.mp4 and .m4s return 404 for TS",
+      "timing": "EXT-X-PROGRAM-DATE-TIME per segment is mapped from the primary stream's first segment anchor to the companion segment StartMS, falling back to the companion's own program time and omitted when neither exists",
+      "errors": "404 for disabled dubs, missing/non-publishing primary or companion, unknown language, extension mismatch, or init when not fMP4; 503 for a publishing companion without completed segments; init 404 until a segment exists",
+      "docs": "docs/recipes/dub-audio-renditions.md"
     },
     "fmp4_timed_metadata": {
       "status": "POST|DELETE /api/v1/metadata/{stream_key} (metadata:write) and GET /api/v1/metadata/{stream_key} (streams:read)",
       "config": "http_stream.metadata",
       "delivery": "events are serialized as ISO BMFF emsg version 1 boxes (1000 Hz timescale) and prefixed to the LL-HLS fMP4 part or /{app}/{key}.mp4 fragment covering [time_ms, next boundary); MPEG-TS HLS has no emsg",
+      "date_ranges": "live TS HLS and LL-HLS media playlists emit a CLASS=com.liveforge.metadata EXT-X-DATERANGE per event overlapping the playlist window, anchored to EXT-X-PROGRAM-DATE-TIME, with ID liveforge-metadata-<id>, START-DATE, optional END-DATE/DURATION, X-LIVEFORGE-SCHEME, X-LIVEFORGE-VALUE, X-LIVEFORGE-TIME-MS, optional X-LIVEFORGE-DURATION-MS, and hex X-LIVEFORGE-DATA up to 256 bytes; LL-HLS playlists also emit EXT-X-PROGRAM-DATE-TIME per completed segment and for the in-progress segment's parts",
       "sei": "remuxed fMP4 keeps H.264 SEI and H.265 prefix/suffix SEI while stripping VPS/SPS/PPS and AUD",
       "timing": "time_ms/duration_ms use the stream's media DTS domain, the same dts_ms an analyze backend receives; the continuous fMP4 endpoint rebases event times with its media timeline",
+      "analysis_bridge": "http_stream.metadata.bridge (disabled by default, requires metadata.enabled) turns core.EventAnalysisResult events matching stream_pattern and event_types (case-insensitive, empty accepts all) into metadata events with scheme urn:liveforge:analysis, value = lowercased type (<=256 bytes), time_ms = start_ms, duration_ms = clamped end_ms-start_ms; data is a JSON object with type, optional text, confidence, labels, and data, redacted through privacy and fitted within max_event_bytes by dropping data, then labels, then shrinking text",
       "bounds": "max_events per stream, max_event_bytes per event, max_events_per_request, a ten-minute event duration, a five-minute retention window, and 1024 tracks; events reset on a new publisher generation and are removed on stream destroy",
       "permissions": "metadata:write for POST/DELETE (operator/admin), streams:read for GET",
       "docs": "docs/recipes/timed-metadata.md"
@@ -754,33 +883,47 @@
       "status": "GET /api/v1/moderation/status and GET /api/v1/moderation/events (server:read, Cache-Control: no-store)",
       "input": "bounded AnalysisEvent values emitted by analyze as EventAnalysisResult; moderation never decodes media",
       "rules": "ordered rules match event type (case-insensitive), optional label membership, and optional minimum confidence; the first match wins",
-      "actions": "event records and emits on_moderation; kick also disconnects the publisher whose ID and generation produced the analyzed window; replacement publishers are never disconnected",
-      "bounds": "history_size 1-4096 (default 256), cooldown per stream and rule, matched text capped at 512 bytes",
+      "actions": "event records and emits on_moderation; kick disconnects the publisher whose ID and generation produced the analyzed window; mute replaces viewer audio in the matched DTS window with pre-encoded silence frames (G.711A 0xD5, G.711U 0xFF, Opus F8 FF FE; other codecs drop the frame) without decoding; cut drops viewer output from the window start until the first video keyframe at or after the window end; slate requires moderation.slate_stream to be publishing and viewer-ready, disconnects the publisher, and republishes the backup source through an internal publisher for up to slate_duration with GOP replay and DTS rebased to the target live clock; replacement publishers are never disconnected by kick or slate",
+      "window": "mute and cut target the event start_ms/end_ms, then the AnalysisWindow attached to EventAnalysisResult as window, then rule.duration (default 5s) from the live DTS; hits and on_moderation record applied, window_start_ms, window_end_ms, and slate_stream",
+      "config": "moderation.slate_stream and moderation.slate_duration (default 30s) with per-policy overrides; rule duration 0-10m",
+      "bounds": "history_size 1-4096 (default 256), cooldown per stream and rule, matched text capped at 512 bytes, at most 256 output directives per stream, blur is not implemented in-process",
+      "persist": "moderation.persist (enabled, storage file or s3, path for file, retention 0-10y; restart settings) stores one JSON document per hit keyed by hit ID under the moderation/hits S3 namespace; hits are restored oldest first and trimmed to history_size on Init; new hits persist best-effort with a sticky persist.last_error; review updates, erases, and eviction deletes persist first (503 leaves memory unchanged); retention prunes on restore and through a background sweeper; GET /api/v1/moderation/export exports hits oldest first; DELETE /api/v1/moderation/reviews/{hit_id} and ?confirm=erase_all erase them",
       "docs": "docs/recipes/moderation.md"
     },
+    "output_delay": {
+      "config": "stream.delay_ms (0-60000, default 0, hot reload resets delay tracking)",
+      "behavior": "viewer-facing outputs read the ring buffer at a DTS-based delayed release cursor while analysis, moderation, recording, DVR, capture, voice AI, cluster relay, and the management API stay on the live cursor; the ring buffer reserves ring_buffer_size plus at least 256 frames or delay_ms*120/1000 frames; a new publisher generation drains delayed frames before starting",
+      "pre_air_moderation": "pair stream.delay_ms with moderation mute/cut rules so the matched window is still ahead of viewers when the analysis result arrives; blur requires decoding and stays external",
+      "docs": "docs/recipes/pre-air-moderation.md"
+    },
     "voice_ai_bridge": {
-      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint); GET /api/v1/voiceai/calls lists active bridges",
+      "status": "GET /api/v1/voiceai/status (server:read, Cache-Control: no-store, credential-redacted endpoint) reports protocol, sample_rate, outbound and transfer policy, counters, and marks; GET /api/v1/voiceai/calls lists active bridges",
       "requires": "sip.enabled and sip.gateway.enabled; outbound calls additionally require voiceai.outbound.enabled",
-      "transport": "one WebSocket per call; binary PCM16 little-endian 8 kHz mono 20 ms chunks (320 bytes); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, and resume after reconnect",
-      "outbound": "POST /api/v1/voiceai/calls dials a target (Opus/G.722/PCMA/PCMU offer; G.711 only on portable builds), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
+      "transport": "one WebSocket per call; protocol liveforge: binary PCM16 little-endian mono 20 ms chunks at voiceai.sample_rate (8000, 16000, or 24000; 320, 640, or 960 bytes); protocol twilio: Twilio Media Streams JSON events with base64 mu-law 8 kHz 20 ms media (connected/start/media/mark/stop outbound, media/mark/clear/stop inbound); JSON start message with stream_key, call_id, direction, codec, sample_rate, channels, format, aigc_notice (when voiceai.aigc_notice.enabled), and resume after reconnect; backend mark requests return a mark receipt once queued audio plays (immediate when nothing is queued; clear settles pending marks)",
+      "outbound": "POST /api/v1/voiceai/calls dials a target (Opus/G.722/PCMA/PCMU offer; G.711 only on portable builds; the target must match voiceai.outbound.allowlist and dials are bounded by voiceai.outbound.rate_limit per rate_window), publishes the remote side into a stream under voiceai.outbound.stream_prefix, and bridges it; DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up",
       "codecs": "G.711 (PCMU/PCMA) in every build; G.722 and Opus require the audiocodec build (CGO + FFmpeg) and are resampled to and from the 8 kHz PCM the backend exchanges; unsupported call codecs leave the call published and set an unsupported call codec status error",
       "uplink": "caller audio is decoded with the negotiated codec to PCM16 at 8 kHz and streamed to the backend; ring overwrites skip the gap",
       "downlink": "backend PCM is encoded with the negotiated codec and played back as 20 ms RTP frames from a bounded queue of about two seconds; JSON clear discards queued playback for barge-in, stop ends the bridge",
       "failure": "a backend disconnect or write failure ends only the bridge; the SIP call stays up and no audio is played",
-      "docs": "docs/recipes/voice-ai-bridge.md",
+      "docs": "docs/recipes/voice-ai-bridge.md; reference example backends and local Compose stack in examples/ai-backends/ (docs/recipes/ai-backend-examples.md)",
       "controls": "backend text {\"type\":\"clear\"} discards queued playback, {\"type\":\"dtmf\",\"digit\",\"duration_ms\"} sends SIP INFO DTMF, {\"type\":\"transfer\",\"target\"} sends in-dialog SIP REFER, {\"type\":\"stop\"} ends the bridge",
       "vad": "optional energy VAD (threshold_db, min_speech_ms, hangover_ms, barge_in) emits speech_start/speech_end and clears playback on barge-in",
-      "recording": "voiceai.recording writes caller-side 16-bit mono 8 kHz WAV (dir, retention, max_duration) and can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs"
+      "recording": "voiceai.recording writes a 16-bit WAV at the bridge sample rate (dir, retention, max_duration); duplex records stereo with caller left and agent right; can archive to storage.s3; voiceai.transcribe posts completed WAVs to an HTTP endpoint and writes segments into the transcript module with call-<call_id>-<n> IDs",
+      "aigc_notice": "voiceai.aigc_notice.enabled sends a single-line notice text (up to 512 bytes) in the start message and, when audio is set, plays a 16-bit mono PCM WAV at 8, 16, or 24 kHz (up to 30s, resampled to the bridge rate) encoded with the call codec in paced 20 ms frames before the backend is dialed; status reports aigc_notice_enabled and aigc_notices",
+      "transfer": "backend transfer control messages send REFER only when the target matches voiceai.transfer.allowlist and fits voiceai.transfer.rate_limit per rate_window; denied targets increment transfer_rejects and rate-limited ones transfer_rate_limited",
+      "twilio": "voiceai.protocol=twilio speaks Twilio Media Streams to the backend at 8 kHz mu-law; voiceai.twilio.account_sid and auth_token enable POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} for Twilio-compatible hang-up callbacks (Basic auth, self-authenticated, constant-time credential checks)"
     },
     "tenant_quotas": {
       "status": "GET /api/v1/quota/status (server:read, Cache-Control: no-store)",
       "config": "quota",
       "matching": "ordered tenant list matched against the complete stream key with Go glob syntax; the first match wins, a bare * matches every stream, and unmatched streams are unmanaged",
-      "limits": "max_publishers and max_subscribers reject publish/subscribe at the protocol layer in synchronous hooks at priority 15 (after authentication); max_analyze_sessions returns HTTP 429 for manual starts and skips automatic sessions; max_voice_calls returns HTTP 429 from POST /api/v1/voiceai/calls and hangs up the dialed call; max_capture_bytes limits completed capture artifact bytes over the rolling window and returns HTTP 429 from capture requests",
-      "metrics": "per-tenant rolling analyze_bytes, capture_bytes, and voice_seconds in 60 fixed buckets plus live publisher/subscriber/session/call counts and lifetime admitted/rejected counters; analyze bytes record at session end and voice seconds at bridge teardown",
-      "reload": "quota.enabled and quota.window require a restart; quota.tenants is hot and preserves state for tenants that keep their name",
-      "backpressure": "admission-time rejection only; no queue or shared counter, and the media path never waits",
-      "docs": "docs/recipes/tenant-quotas.md"
+      "limits": "max_publishers and max_subscribers are admitted by synchronous hooks at priority 15 (after authentication) and rejected at the protocol layer; max_analyze_sessions returns HTTP 429 for manual starts and skips automatic sessions; max_voice_calls returns HTTP 429 from POST /api/v1/voiceai/calls and hangs up the dialed call; max_capture_bytes limits completed capture artifact bytes over the rolling window and returns HTTP 429 from capture requests",
+      "metrics": "per-tenant rolling analyze_bytes, capture_bytes, and voice_seconds in 60 fixed buckets plus live publisher/subscriber/session/call counts and lifetime attached/rejected counters; analyze bytes record at session end and voice seconds at bridge teardown",
+      "reload": "quota.enabled, quota.window, and quota.scope require a restart; quota.tenants is hot and preserves state for tenants that keep their name; subscriber releases return to the tenant that counted them",
+      "backpressure": "admission-time rejection only; no queue or shared store, and the media path never waits",
+      "docs": "docs/recipes/tenant-quotas.md",
+      "accounting": "publisher and subscriber usage comes from core.StreamUsageObserver callbacks the stream hub makes on attach/detach under the stream lock, not from lifecycle events, so async stop events, HLS/DASH segment authorization, and stream destruction cannot leak or double count; an admitted publish holds a 10s per-stream reservation until it attaches, so concurrent publishes cannot overshoot, and republishing on an occupied stream takes no second slot; verified cluster relay publishers (core.RelayPublisher) and cluster- relay legs are excluded",
+      "cluster_scope": "quota.scope: cluster (restart) requires cluster.peers and adds the usage fresh peers last reported to every admission; peers older than cluster.peers.stale_after stop counting, so a partition degrades toward per-node limits; eventually consistent within one sync interval; local (default) enforces per-node limits"
     },
     "playback_startup_continuity": {
       "gop_overflow": "Startup snapshots repair incomplete cached GOP spans from the earliest still-retained keyframe through the captured live cursor; temporary replay holds at most one ring of frame references and does not enlarge persistent GOP caches",
@@ -803,7 +946,12 @@
       "without_allowlist": "active scalar stream keys are admitted in creation order up to stream_detail_limit for one Collector lifetime; admitted keys are never evicted or replaced by churn",
       "with_allowlist": "only exact configured keys are eligible; the list is deduplicated and sorted once, and stream_detail_limit bounds each gather",
       "admission_snapshot": "first-time admission publishes an immutable atomic key snapshot; stable Gather resolves that snapshot without holding the admission mutex, while every lookup still validates the current stream instance and destroying state",
-      "operator_tradeoff": "use the management API for current stream detail or an exact allowlist for selected Prometheus labels"
+      "operator_tradeoff": "use the management API for current stream detail or an exact allowlist for selected Prometheus labels",
+      "ai_latency_histograms": "liveforge_analyze_roundtrip_seconds{mode,backend,result}, liveforge_voiceai_turn_seconds, liveforge_voiceai_bargein_seconds, liveforge_voiceai_asr_seconds{result}, and liveforge_capture_snapshot_seconds{result} are exported whenever the metrics module is enabled",
+      "otel_genai_default": false,
+      "otel_genai": "metrics.otel_genai: true (restart-required) registers gen_ai_client_operation_duration_seconds and gen_ai_client_token_usage with sanitized, bounded GenAI labels; disabled by default",
+      "gen_ai_contract": "analysis job responses, analysis stream events messages, and voiceai transcription responses accept an optional lenient gen_ai block with operation, provider, request_model, response_model, input_tokens, and output_tokens",
+      "ai_metrics_docs": "docs/recipes/ai-metrics.md"
     },
     "console": {
       "status": "available",
@@ -858,7 +1006,8 @@
       "g711_preview": "Audio-only PCMA/PCMU streams use the audio element and WHEP; HTTP muxers do not promise G.711 browser playback",
       "fmp4_effective_audio": "For G.711 sources the Console declares AAC to MSE only when server-info capabilities.audio_transcoding is true; portable builds retain video-only output and MIME declaration",
       "whep_autoplay": "WHEP preview starts muted when asynchronous audio delivery would otherwise be blocked by browser autoplay policy and exposes an explicit Unmute/Mute control",
-      "media_endpoint_discovery": "GET /api/v1/server/info reports the active bound HTTP/WebRTC listener when available; wildcard listeners are normalized by the Console to the host serving the Console. A different process on that host and port can still intercept browser media requests."
+      "media_endpoint_discovery": "GET /api/v1/server/info reports the active bound HTTP/WebRTC listener when available; wildcard listeners are normalized by the Console to the host serving the Console. A different process on that host and port can still intercept browser media requests.",
+      "ai_workspace": "GET /console/ai serves a standalone AI operations workspace (not an extra tab): moderation review queue with acknowledge/resolve/reopen, snapshot and clip evidence, and erase; recent captures with authenticated content links; transcript live view with follow; analysis session start/stop; voice AI call dial/hangup; tenant quotas; and privacy consent load/save/withdraw/erase. Viewers are read-only, operator actions are permission-aware, polling stops when hidden or expired, and login preserves redirect=/console/ai."
     },
     "recording": {
       "status": "available",
@@ -918,6 +1067,21 @@
       "persistent_lab": "POST/GET/DELETE /api/v1/gb28181/lab/sessions runs server-initiated publish and module-owned receive egress with H.264 plus G.711A PS/RTP/RTCP and separate audio/video counters",
       "docs": "docs/recipes/protocol-test-lab.md"
     },
+    "gb28181_voice_broadcast": {
+      "status": "available when gb28181.voice_broadcast.enabled",
+      "requires": "a device that answers a Broadcast Notify with an audio INVITE and accepts UDP G.711 RTP; an OpenAI-compatible speech endpoint for text",
+      "alarm_announcements": "alarm_enrich.broadcast (enabled restart_required; text and cooldown hot) renders {alarm_id}, {device_id}, {priority}, {method}, {type}, {alarm_time}, {stream_key} and speaks it on the enriched channel within alarm_enrich.timeout; per-stream cooldown 0s-1h (default 30s); the enriched event carries broadcast or broadcast_error and never waits on a failed announcement",
+      "secrets": "tts_token is write-only and redacted by the config API; inject it from the environment",
+      "limits": "in-memory per-process state; no platform-initiated broadcast INVITE variant and no TCP media; device interoperability verified only with in-process fake peers",
+      "docs": "docs/recipes/gb28181-voice-broadcast-cascade.md"
+    },
+    "gb28181_cascade": {
+      "status": "available when gb28181.cascade.enabled",
+      "requires": "UDP reachability from the upper platform to the SIP listen address (REGISTER Contact) and from the GB28181 RTP port range to the upper platform media port",
+      "secrets": "password is write-only and redacted by the config API; inject it from the environment",
+      "limits": "single upper platform, live Play only (no Playback/Download/RecordInfo proxying), DeviceControl forwarding only, H.264 video and G.711A audio, in-memory per-process state; interoperability verified only with in-process fake peers",
+      "docs": "docs/recipes/gb28181-voice-broadcast-cascade.md"
+    },
     "cluster": {
       "status": "available",
       "protocols": [
@@ -932,7 +1096,10 @@
       "rtsp_media": "Forward uses SDP-declared RTP payload types and clocks and fails on packetizer or marshal errors; both directions follow peer-selected SETUP interleaved channels; origin pull keeps channel/PT state separate, assembles marker-bounded video access units, initializes H.264/AAC headers from SDP, preserves in-band sequence headers, and maps per-track RTP timestamps to milliseconds from the first valid nonempty media packet",
       "forwarding_hot_path": "cluster readers use per-reader context-aware condition waits; each push binds one atomic publisher-generation startup snapshot, sends required headers/replay once, reads from LiveCursor, cancels on GenerationDone, and rejects a raced replacement frame; GB28181 PS video sequence-header send errors are propagated before replay/live media; RTMP push reuses FLV encoding state; RTSP TCP interleaving uses net.Buffers; relay byte metrics bind labels once, flush after 64 KiB and on operation completion",
       "audio_only_startup": "no replay history and no retained-ring startup",
-      "docs": "docs/recipes/cluster-relay-operations.md"
+      "docs": "docs/recipes/cluster-relay-operations.md",
+      "relay_markers": "with cluster.relay_token, RTMP and SRT forward pushes and origin pulls carry ?cluster_relay=<HMAC-SHA256(relay_token, role || 0x00 || stream_key) truncated to 16 bytes, hex> in the stream name or SRT stream ID, where role is publish for forward pushes and play for origin pulls; synchronous publish and subscribe hooks verify the matching role and set Extra cluster_relay=true; parse errors and logs never include the marker; RTP/GB28181 pushes are marked by authenticated signaling and their pull legs attach as cluster-rtp/cluster-gb28181 subscribers; verified relays are skipped by analyze.cluster_dedup and tenant quota and relay pull legs appear as cluster-<protocol> subscriber counts; RTSP relays are not marked; logs and status show scheme, host, and path only",
+      "peer_exchange": "cluster.peers (default off; requires forward or origin and relay_token): node_id (default server.name), members (1-64 host:port or http(s)://host:port, inside allowed_hosts when set; bare members follow API TLS), sync_interval 1s-1m (5s), timeout 100ms-sync_interval (2s), stale_after sync_interval-10m (15s), event_buffer 0-4096 (256; 0 disables AI event sharing), max_event_bytes 256-65536 (8192); enabled, event_buffer, and max_event_bytes require a restart and the rest are hot; peers poll /api/v1/cluster/peer/state with the relay token and keep bounded per-peer status without URLs; peer-reported usage is clamped to non-negative sane bounds, in-flight syncs never recreate a removed member, and peer event responses are bounded by a 4 MiB byte budget that strips oversized extra payloads and reports truncated",
+      "ai_events": "each node buffers recent analysis, moderation, alarm, enriched alarm, and AIGC events (privacy-redacted, oversized payloads kept without data and flagged truncated) in a bounded in-memory ring; GET /api/v1/cluster/ai-events merges every node's ring; verified only with in-process httptest peers"
     },
     "rtsp_multitrack_setup": {
       "status": "available",
@@ -958,6 +1125,37 @@
         "legacy SSRC SIM, alternative or initially paused SDP encodings"
       ],
       "docs": "docs/recipes/whip-simulcast.md"
+    },
+    "aigc_labeling": {
+      "status": "GET /api/v1/aigc/status (server:read), GET /api/v1/aigc/streams and GET /api/v1/aigc/streams/{stream_key} (streams:read), PUT/DELETE /api/v1/aigc/streams/{stream_key} (aigc:write, audited); Cache-Control: no-store",
+      "config": "aigc.enabled (restart), aigc.stream_pattern, aigc.implicit_sei, aigc.sei_interval, aigc.publish_params (hot)",
+      "declaration": "publish parameters matched case-insensitively (aigc=1|true|yes|on activates, aigc=0|false|no|off suppresses, aigc_label/aigc_generator/aigc_provider/aigc_content_id each up to 256 bytes also declare on their own) or PUT /api/v1/aigc/streams/{stream_key} with label, generator, provider, content_id; declarations bind to the publishing generation and clear on publish stop",
+      "implicit_sei": "core.Stream clones due keyframes (never sequence headers or interframes) and appends an H.264 type-6 or H.265 type-39 user_data_unregistered SEI with UUID liveforgeAIGC\\x00\\x00\\x01 and JSON envelope {\"v\":1,\"label\",\"generator\",\"provider\",\"content_id\"} at most once per sei_interval; injection at the write path reaches HTTP-FLV, HLS, DASH, fMP4, WebRTC, RTSP, and SRT outputs",
+      "inbound": "keyframe SEI with the same UUID is parsed before injection and exposed as inbound (inbound_at, inbound_dts_ms); label changes emit EventAIGC (notify on_aigc) with aigc_state and aigc_change (publish/api/inbound)",
+      "hls": "TS live HLS and LL-HLS media playlists emit EXT-X-PROGRAM-DATE-TIME before each segment (LL-HLS also marks in-progress parts) and open-ended EXT-X-DATERANGE tags (CLASS=com.liveforge.aigc); timed metadata and subtitles add CLASS=com.liveforge.metadata and CLASS=com.liveforge.subtitle date ranges; master playlists emit EXT-X-SESSION-DATA entries (com.liveforge.aigc.*); the burn_in variant prepends an AIGC cue",
+      "fmp4": "emsg events with scheme urn:liveforge:aigc:2026 and JSON data for labels whose DTS falls in the window",
+      "metadata": "capture artifacts and recording .liveforge.json metadata include the stream's aigc state at creation; GET /api/v1/streams includes aigc when present",
+      "docs": "docs/recipes/aigc-labeling.md"
+    },
+    "webrtc_conformance": {
+      "status": "WHIP RFC 9725 and WHEP draft-ietf-wish-whep-05 HTTP semantics",
+      "resources": "POST /webrtc/whip/{stream_key} and POST /webrtc/whep/{stream_key} return 201 with Content-Type application/sdp, Location /webrtc/session/{resource}, and a strong quoted ETag; {resource} is an unguessable 32-hex-digit token distinct from the publisher or subscriber ID, and that ID returns 404 on GET, HEAD, PATCH, DELETE, and status (OPTIONS preflights answer any path); GET and HEAD on WHIP endpoints and session URLs return 204 without content; GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and Link <urn:ietf:params:whep>; rel=\"profile\", HEAD carrying the same status and headers as GET; unknown sessions return 404; OPTIONS returns 200 with Accept-Post on endpoints and Accept-Patch only on session URLs; DELETE /webrtc/session/{resource} closes the session and returns 200",
+      "cors": "GET, HEAD, POST, PATCH, DELETE, OPTIONS; allows If-Match; exposes Location, Link, ETag, Accept-Post, Accept-Patch, Retry-After; preflights carry Access-Control-Max-Age 7200; rate-limited 429 responses carry CORS headers; OPTIONS shares the limits.rate_limit signaling limiter, so a rate-limited preflight surfaces as a CORS failure in browsers",
+      "answers": "WHIP answers sending audio and video m-lines as recvonly and returns 422 for zero or more than one sending audio/video m-line (simulcast offers allow one sending video plus at most one shared audio m-line); a section is active when its port is non-zero or it carries a=bundle-only, and its direction is the first media-level direction attribute, then the session-level one, then sendrecv; WHEP rewrites sendrecv audio/video sections to a single recvonly attribute so answers are sendonly; answers advertise a=rtcp-mux and never a=rtcp-mux-only; WHEP for a missing, non-publishing, or startup-unavailable stream, or when the publisher or simulcast generation ends during setup, returns 409 with Retry-After: 2; a non-SDP Content-Type returns 415 and an offer above 1 MiB returns 413",
+      "trickle_patch": "PATCH /webrtc/session/{resource} accepts application/trickle-ice-sdpfrag with media-type parameters ignored: 404 unknown session, 422 for an application/sdp body (no counter-offer pending), 415 for other media types, 412 when If-Match lists neither * nor a strongly matching tag (every field line and comma-separated entry is evaluated; weak tags never match), 413 above 64 KiB, 400 for malformed fragments, empty or conflicting ice-ufrag/ice-pwd, more than 256 candidates, or candidate lines missing the RFC 8839 mandatory fields, 422 for ICE restart with the session left up, and 204 without body or ETag for valid candidates; a missing If-Match is accepted; well-formed candidates with unsupported transport or unresolvable address are discarded silently, and each session applies at most 256 remote candidates over all PATCH requests and silently discards later ones",
+      "gathering": "answers wait up to 500 ms for ICE gathering completion; candidates discovered after the 201 answer are not trickled",
+      "session_lifetime": "WHIP and WHEP sessions close on DELETE, ICE failed or closed, or PeerConnection failed or closed; a clean client close sends DTLS close_notify and pion closes the PeerConnection (LiveForge does not set DisableCloseByDTLS), so the session is released within milliseconds; a DTLS handshake failure also releases it; an abrupt client loss is released when ICE fails, about 30 seconds with pion default timeouts (5 s to disconnected plus 25 s to failed), or at once by DELETE",
+      "unsupported": [
+        "ICE restart",
+        "Link rel=ice-server response headers; configure webrtc.ice_servers instead",
+        "server-side trickle after the 201 answer"
+      ],
+      "deviations": [
+        "a missing If-Match on trickle PATCH is accepted instead of answered with 428 (RFC 9725 section 4.3.1), because each session has exactly one ICE session",
+        "answers omit a=rtcp-mux-only, which RFC 9725 section 4.4.1 asks for but RFC 8858 sections 3 and 4.3 forbid in an SDP answer"
+      ],
+      "verification": "CGO_ENABLED=0 go test ./module/webrtc -run 'TestWHIPAndWHEPResourcesAnswerGETWithoutContent|TestWHEPHeadAdvertisesDiscoveryProfile|TestOptionsAdvertisesAcceptedMediaTypes|TestOnReloadReplacesSignalingRateLimiter|TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer|TestSessionURLIsNotThePublisherOrSubscriberID|TestSDPContentTypeIsMatchedAsAMediaType|TestWHEPAnswerIsSendonlyForSendrecvOffer|TestBundleOnlySectionsCountAsActiveMedia|TestWHEPNotLiveReturnsConflictWithRetryAfter|TestWHEPGenerationRacesAreAnsweredAsNotLive|TestWHIPRejectsUnsupportedTrackCountsWith422|TestSessionPatchFollowsTrickleICESemantics|TestTrickleBudgetStopsApplyingCandidates|TestTrickleCandidateBudgetIsPerSession|TestTrickleFragmentParserBoundsInput|TestCandidateSyntaxFollowsRFC8839|TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia|TestPeerConnectionTerminalStatesCloseSessions|TestCleanClientCloseReleasesSessions|TestDTLSFailureReleasesWHIPSession|TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly' -count=1; CGO_ENABLED=0 go test ./core -run 'TestAddSubscriberForGenerationReportsInactiveGeneration|TestSimulcast' -count=1; CGO_ENABLED=0 go test ./module/api -run 'TestOpenAPIIncludesMiddlewareResponseStatuses' -count=1",
+      "docs": "docs/recipes/webrtc-whip-whep-conformance.md"
     }
   },
   "review_hardening": {
@@ -1049,6 +1247,25 @@
     "WebRTC browser publishing and playback require correct ICE/TURN and secure-context configuration in real deployments.",
     "Simulcast selection is fixed per WHEP session; local pause does not control upstream encoders or guarantee network bandwidth savings."
   ],
+  "watch_list": [
+    {
+      "topic": "Media over QUIC (MoQ)",
+      "status": "not implemented; MoQ Transport is draft-ietf-moq-transport-23 (2026-11-02) and not an RFC; drafts 14, 16, 17, and 23 do not interoperate",
+      "signals": "Meta Instagram Live MoQ ingest (2026-10-12), MediaMTX native MoQ (2026-08-05), Cloudflare MoQ relay API beta (2026-07-31), Pipecat MOQTransport",
+      "re_evaluate": "when MoQ Transport is published as an RFC or a frozen draft with at least two interoperable implementations you must talk to, or when a target CDN, player, or deployment needs a MoQ relay"
+    },
+    {
+      "topic": "C2PA live video",
+      "status": "not implemented; C2PA 2.3 Chapter 19 Live Video and C2PA 2.5 section 16 Live Media exist, but c2pa-rs keeps live video behind the unstable_live_video feature flag (PR #2631), c2patool exposes live-video-sign, and the dash.js live integration is open PR #5102",
+      "alternative": "LiveForge labels AI-generated streams in-band with H.264/H.265 SEI, fMP4 emsg, HLS EXT-X-DATERANGE, and optional burn-in",
+      "re_evaluate": "when c2pa-rs removes the unstable_live_video gate and a stable live HLS/DASH signing and validation path exists"
+    },
+    {
+      "topic": "WHEP draft",
+      "status": "implemented against draft-ietf-wish-whep-05 (document dated 2026-10-11, posted 2026-10-12; IESG state AD Evaluation::Revised I-D Needed on 2026-12-25, so a revised draft is expected), which may change before publication; WHIP is RFC 9725 (2025-03)",
+      "re_evaluate": "when a new WHEP draft or the RFC is published; diff HTTP resources, trickle PATCH, and the conformance matrix in docs/recipes/webrtc-whip-whep-conformance.md, then rerun its verification"
+    }
+  ],
   "recipes": [
     "docs/recipes/source-build.md",
     "docs/recipes/docker-local.md",
@@ -1077,10 +1294,20 @@
     "docs/recipes/artifact-storage.md",
     "docs/recipes/hls-subtitles.md",
     "docs/recipes/burned-subtitles.md",
+    "docs/recipes/dub-audio-renditions.md",
     "docs/recipes/timed-metadata.md",
     "docs/recipes/webrtc-datachannel-metadata.md",
     "docs/recipes/analyze-streaming.md",
+    "docs/recipes/analyze-sampling.md",
     "docs/recipes/tenant-quotas.md",
-    "docs/recipes/privacy-controls.md"
+    "docs/recipes/privacy-controls.md",
+    "docs/recipes/aigc-labeling.md",
+    "docs/recipes/pre-air-moderation.md",
+    "docs/recipes/ai-data-persistence.md",
+    "docs/recipes/ai-metrics.md",
+    "docs/recipes/console-ai-operations.md",
+    "docs/recipes/ai-backend-examples.md",
+    "docs/recipes/gb28181-voice-broadcast-cascade.md",
+    "docs/recipes/webrtc-whip-whep-conformance.md"
   ]
 }

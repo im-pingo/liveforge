@@ -25,6 +25,9 @@ type OriginPull struct {
 	retryDelay  time.Duration
 	idleTimeout time.Duration
 	metrics     *RelayMetrics
+	// relayToken marks RTMP and SRT pulls so the origin counts them as relay
+	// legs rather than viewers.
+	relayToken string
 
 	mu        sync.Mutex
 	closed    chan struct{}
@@ -92,7 +95,7 @@ func (op *OriginPull) Run() {
 			default:
 			}
 
-			url := fmt.Sprintf("%s/%s", server, op.streamKey)
+			url := op.pullURL(server)
 			err := op.pullOnce(url)
 			if err != nil {
 				slog.Warn("origin pull failed", "module", "cluster",
@@ -107,6 +110,21 @@ func (op *OriginPull) Run() {
 			// Successful pull ended (stream ended on origin or idle timeout)
 			return
 		}
+	}
+}
+
+// pullURL builds the pull URL for one origin server. RTMP and SRT pulls carry
+// the relay marker when a relay token is configured.
+func (op *OriginPull) pullURL(server string) string {
+	switch extractScheme(server) {
+	case "rtmp":
+		// The marker rides on the play stream name, which is everything after
+		// the app segment, so it is appended to the end of the URL.
+		return fmt.Sprintf("%s/%s", server, markRelayStreamName(op.streamKey, op.relayToken, core.ClusterRelayRolePlay, op.streamKey))
+	case "srt":
+		return markRelaySRTURL(fmt.Sprintf("%s/%s", server, op.streamKey), op.relayToken, core.ClusterRelayRolePlay, op.streamKey)
+	default:
+		return fmt.Sprintf("%s/%s", server, op.streamKey)
 	}
 }
 
@@ -268,6 +286,10 @@ func (p *originPublisher) ID() string                    { return p.id }
 func (p *originPublisher) MediaInfo() *avframe.MediaInfo { return p.info }
 func (p *originPublisher) Close() error                  { return nil }
 
+// ClusterRelay marks origin pulls and incoming relay pushes as cluster relays,
+// so tenant quota counts the stream once, on its origin node.
+func (p *originPublisher) ClusterRelay() bool { return true }
+
 // OriginManager manages origin pulls for streams that have subscribers but no publisher.
 type OriginManager struct {
 	hub         *core.StreamHub
@@ -280,11 +302,12 @@ type OriginManager struct {
 	retryDelay  time.Duration
 	idleTimeout time.Duration
 
-	mu      sync.Mutex
-	active  map[string]*OriginPull
-	closed  chan struct{}
-	close   sync.Once
-	metrics *RelayMetrics
+	mu         sync.Mutex
+	active     map[string]*OriginPull
+	closed     chan struct{}
+	close      sync.Once
+	metrics    *RelayMetrics
+	relayToken string
 }
 
 // NewOriginManager creates a new origin manager.
@@ -328,6 +351,13 @@ func (om *OriginManager) Hooks() []core.HookRegistration {
 			Handler:  om.onSubscribe,
 		},
 	}
+}
+
+// SetRelayToken updates the marker key used by new RTMP and SRT origin pulls.
+func (om *OriginManager) SetRelayToken(token string) {
+	om.mu.Lock()
+	om.relayToken = token
+	om.mu.Unlock()
 }
 
 func (om *OriginManager) UpdatePolicy(cfg config.OriginConfig, allowedHosts []string, health *HealthTracker) {
@@ -384,6 +414,7 @@ func (om *OriginManager) onSubscribe(ctx *core.EventContext) error {
 	}
 
 	op := NewOriginPull(ctx.StreamKey, servers, stream, om.registry, om.health, om.pool, om.retryMax, om.retryDelay, om.idleTimeout, om.metrics)
+	op.relayToken = om.relayToken
 	om.active[ctx.StreamKey] = op
 
 	om.eventBus.Emit(core.EventOriginPullStart, &core.EventContext{ //nolint:errcheck

@@ -23,6 +23,46 @@ type Module struct {
 
 	pubsMu sync.Mutex
 	pubs   map[string]*Publisher // streamKey -> publisher
+
+	// relayConns records publish connections whose stream ID carried a
+	// verified cluster relay marker, keyed by publisher ID, between the
+	// connect callback and the publish handler. Entries are consumed by the
+	// publish handler and expire if the handshake never completes.
+	relayMu    sync.Mutex
+	relayConns map[string]time.Time
+}
+
+// relayConnectionTTL bounds how long a verified relay marker waits for its
+// SRT handshake to complete.
+const relayConnectionTTL = 30 * time.Second
+
+// subscriberRelayKey identifies a subscribing connection between the connect
+// callback and the subscribe handler.
+func subscriberRelayKey(streamKey string, socketID, peerSocketID uint32) string {
+	return fmt.Sprintf("srt-sub-%s-%d-%d", streamKey, socketID, peerSocketID)
+}
+
+func (m *Module) markRelayConnection(publisherID string) {
+	m.relayMu.Lock()
+	defer m.relayMu.Unlock()
+	now := time.Now()
+	if m.relayConns == nil {
+		m.relayConns = make(map[string]time.Time)
+	}
+	for id, expires := range m.relayConns {
+		if now.After(expires) {
+			delete(m.relayConns, id)
+		}
+	}
+	m.relayConns[publisherID] = now.Add(relayConnectionTTL)
+}
+
+func (m *Module) takeRelayConnection(publisherID string) bool {
+	m.relayMu.Lock()
+	defer m.relayMu.Unlock()
+	expires, ok := m.relayConns[publisherID]
+	delete(m.relayConns, publisherID)
+	return ok && time.Now().Before(expires)
 }
 
 // NewModule creates a new SRT module.
@@ -141,6 +181,31 @@ func parseStreamID(streamID string) (mode string, streamKey string) {
 	return "subscribe", normalizeStreamKey(streamID)
 }
 
+// streamIDParams returns the query parameters of a mode:path stream ID, such
+// as "publish:/live/cam?cluster_relay=..."; other formats carry none.
+func streamIDParams(streamID string) map[string]string {
+	raw := streamID
+	switch {
+	case strings.HasPrefix(raw, "publish:"):
+		raw = strings.TrimPrefix(raw, "publish:")
+	case strings.HasPrefix(raw, "subscribe:"):
+		raw = strings.TrimPrefix(raw, "subscribe:")
+	default:
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.RawQuery == "" {
+		return nil
+	}
+	params := make(map[string]string)
+	for key, values := range u.Query() {
+		if len(values) > 0 {
+			params[key] = values[0]
+		}
+	}
+	return params
+}
+
 // normalizeStreamKey strips leading slash and URL query parameters.
 func normalizeStreamKey(raw string) string {
 	// Parse as URL to strip query string
@@ -183,11 +248,15 @@ func (m *Module) handleConnect(req gosrt.ConnRequest) gosrt.ConnType {
 			PublisherID: publisherID(streamKey, req.SocketId(), req.PeerSocketId()),
 			Protocol:    "srt",
 			RemoteAddr:  req.RemoteAddr().String(),
+			Params:      streamIDParams(streamID),
 		}
 		if err := m.eventBus.EmitSync(core.EventPublish, ctx); err != nil {
 			slog.Warn("publish auth rejected", "module", "srt", "stream", streamKey, "error", err)
 			m.server.ReleaseConn()
 			return gosrt.REJECT
+		}
+		if core.IsClusterRelayEvent(ctx) {
+			m.markRelayConnection(ctx.PublisherID)
 		}
 		return gosrt.PUBLISH
 
@@ -196,11 +265,15 @@ func (m *Module) handleConnect(req gosrt.ConnRequest) gosrt.ConnType {
 			StreamKey:  streamKey,
 			Protocol:   "srt",
 			RemoteAddr: req.RemoteAddr().String(),
+			Params:     streamIDParams(streamID),
 		}
 		if err := m.eventBus.EmitSync(core.EventSubscribe, ctx); err != nil {
 			slog.Warn("subscribe auth rejected", "module", "srt", "stream", streamKey, "error", err)
 			m.server.ReleaseConn()
 			return gosrt.REJECT
+		}
+		if core.IsClusterRelayEvent(ctx) {
+			m.markRelayConnection(subscriberRelayKey(streamKey, req.SocketId(), req.PeerSocketId()))
 		}
 		return gosrt.SUBSCRIBE
 
@@ -222,6 +295,9 @@ func (m *Module) handlePublish(conn gosrt.Conn) {
 	}
 
 	pub := NewPublisher(conn, streamKey, m.hub, m.eventBus)
+	// The connect callback keys the marker by the connection-level ID; the
+	// publisher ID adds a per-publisher sequence.
+	pub.relay = m.takeRelayConnection(publisherID(streamKey, conn.SocketId(), conn.PeerSocketId()))
 
 	m.pubsMu.Lock()
 	if _, exists := m.pubs[streamKey]; exists {
@@ -254,6 +330,7 @@ func (m *Module) handleSubscribe(conn gosrt.Conn) {
 	}
 
 	sub := NewSubscriber(conn, streamKey, m.hub, m.eventBus, m.server.Config().SRT.SkipTracker)
+	sub.relay = m.takeRelayConnection(subscriberRelayKey(streamKey, conn.SocketId(), conn.PeerSocketId()))
 
 	slog.Info("subscribe start", "module", "srt", "stream", streamKey, "remote", conn.RemoteAddr())
 	sub.Run()

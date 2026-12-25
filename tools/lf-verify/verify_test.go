@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"math"
+	"os"
 	"strings"
 	"testing"
 )
@@ -23,6 +25,23 @@ func TestValidateMatrixRejectsManifestDrift(t *testing.T) {
 	manifest = []byte(`{"capabilities":[{"id":"rtmp"}],"operations":{"console":{}}}`)
 	if err := validateMatrix(manifest, sampleMatrix()); err != nil {
 		t.Fatalf("matching matrix rejected: %v", err)
+	}
+}
+
+// TestCheckedInMatrixMatchesManifest keeps the embedded matrix in step with
+// agent-manifest.json, so a new capability or operation without an anchor fails
+// here instead of only when lf-verify runs.
+func TestCheckedInMatrixMatchesManifest(t *testing.T) {
+	manifest, err := os.ReadFile("../../agent-manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var matrix Matrix
+	if err := json.Unmarshal(matrixBytes, &matrix); err != nil {
+		t.Fatalf("embedded matrix: %v", err)
+	}
+	if err := validateMatrix(manifest, matrix); err != nil {
+		t.Fatalf("embedded matrix does not match agent-manifest.json: %v", err)
 	}
 }
 

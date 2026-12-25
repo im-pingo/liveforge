@@ -38,9 +38,18 @@ func newMCPTestServer(t *testing.T, cfg *config.Config) (*httptest.Server, *core
 	return ts, s, audit
 }
 
+func acceptMCPElicitation(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+	return &mcp.ElicitResult{Action: "accept"}, nil
+}
+
 func connectMCP(t *testing.T, addr, token string) *mcp.ClientSession {
 	t.Helper()
-	client := mcp.NewClient(&mcp.Implementation{Name: "liveforge-test", Version: "test"}, nil)
+	return connectMCPWithOptions(t, addr, token, &mcp.ClientOptions{ElicitationHandler: acceptMCPElicitation})
+}
+
+func connectMCPWithOptions(t *testing.T, addr, token string, opts *mcp.ClientOptions) *mcp.ClientSession {
+	t.Helper()
+	client := mcp.NewClient(&mcp.Implementation{Name: "liveforge-test", Version: "test"}, opts)
 	transport := &mcp.StreamableClientTransport{
 		Endpoint:             addr + mcpPath,
 		HTTPClient:           &http.Client{Transport: bearerRoundTripper{token: token}},

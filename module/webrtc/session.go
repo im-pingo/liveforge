@@ -3,6 +3,7 @@ package webrtc
 import (
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/im-pingo/liveforge/core"
 	"github.com/pion/webrtc/v4"
@@ -18,11 +19,16 @@ const (
 
 // Session represents an active WebRTC peer connection for WHIP or WHEP.
 type Session struct {
-	id        string
+	id string
+	// resource is the unguessable path segment of the session URL
+	// (/webrtc/session/{resource}); it is never exposed as a publisher or
+	// subscriber ID.
+	resource  string
 	pc        *webrtc.PeerConnection
 	streamKey string
 	role      string // "whip" or "whep"
 	layer     string // selected simulcast RID, fixed for this WHEP session
+	etag      string // strong entity-tag of the ICE session (RFC 9725 §4.3.1)
 	module    *Module
 	done      chan struct{}
 	closeOnce sync.Once
@@ -38,6 +44,29 @@ type Session struct {
 	feedVideo      *TrackSender
 	feedAudio      *TrackSender
 	feedRTPStats   *rtpPeerStats
+
+	// trickleCandidates counts remote candidates accepted from PATCH
+	// requests against maxSessionTrickleCandidates.
+	trickleCandidates atomic.Int64
+}
+
+// claimTrickleCandidates reserves up to n remote candidates from the
+// session's trickle budget and returns how many may be applied.
+func (s *Session) claimTrickleCandidates(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	for {
+		used := s.trickleCandidates.Load()
+		remaining := maxSessionTrickleCandidates - used
+		if remaining <= 0 {
+			return 0
+		}
+		take := min(int64(n), remaining)
+		if s.trickleCandidates.CompareAndSwap(used, used+take) {
+			return int(take)
+		}
+	}
 }
 
 func (s *Session) setFeedStatus(status *whepFeedStatus) {
@@ -145,9 +174,11 @@ func (s *Session) statusResponse() (sessionStatusResponse, bool) {
 func newSession(id string, pc *webrtc.PeerConnection, streamKey, role string, m *Module) *Session {
 	s := &Session{
 		id:        id,
+		resource:  newSessionResource(),
 		pc:        pc,
 		streamKey: streamKey,
 		role:      role,
+		etag:      newICEETag(),
 		module:    m,
 		done:      make(chan struct{}),
 		sendGate:  newWHEPSendGate(),

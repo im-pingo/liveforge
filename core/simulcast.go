@@ -14,6 +14,10 @@ import (
 
 var ErrUnknownSimulcastLayer = errors.New("unknown simulcast layer")
 
+// ErrSimulcastGenerationEnded reports that the simulcast family's publisher
+// generation ended while a subscriber was being admitted.
+var ErrSimulcastGenerationEnded = errors.New("simulcast generation ended")
+
 // SimulcastFamily owns at most two private streams beside its canonical parent.
 // Only the parent is registered in StreamHub and emits publisher lifecycle events.
 type SimulcastFamily struct {
@@ -155,7 +159,7 @@ func (f *SimulcastFamily) Acquire(selection, protocol string) (*Stream, string, 
 	}
 	if f.closed.Load() {
 		releaseParent()
-		return nil, "", nil, fmt.Errorf("simulcast generation ended")
+		return nil, "", nil, ErrSimulcastGenerationEnded
 	}
 	if layer.stream == f.parent {
 		return f.parent, rid, releaseParent, nil

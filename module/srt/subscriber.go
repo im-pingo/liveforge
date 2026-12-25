@@ -25,6 +25,9 @@ type Subscriber struct {
 	id        string
 	skipCfg   *config.SkipTrackerConfig
 	closed    chan struct{}
+	// relay marks an edge's origin pull, which is counted as a relay leg
+	// rather than a viewer.
+	relay bool
 }
 
 var subscriberSequence atomic.Uint64
@@ -57,8 +60,12 @@ func (s *Subscriber) Run() {
 		return
 	}
 
-	pending := stream.StartupSnapshot()
-	releaseSubscriber, err := stream.AddSubscriberForGeneration("srt", pending.Generation)
+	pending := stream.ViewerSnapshot()
+	protocol := "srt"
+	if s.relay {
+		protocol = core.RelaySubscriberProtocol("srt")
+	}
+	releaseSubscriber, err := stream.AddSubscriberForGeneration(protocol, pending.Generation)
 	if err != nil {
 		slog.Error("add subscriber error", "module", "srt", "stream", s.streamKey, "error", err)
 		return
@@ -97,7 +104,7 @@ func (s *Subscriber) Run() {
 	snapshot := pending
 	if !snapshot.Ready {
 		var ok bool
-		snapshot, ok = stream.WaitForStartup(ctx)
+		snapshot, ok = stream.WaitForViewerStartup(ctx)
 		if !ok || snapshot.Generation != pending.Generation {
 			return
 		}
@@ -123,7 +130,7 @@ func (s *Subscriber) Run() {
 		}
 	}
 
-	reader := stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
+	reader := stream.ViewerReaderAt(snapshot.LiveCursor)
 	filter := core.NewSlowConsumerFilter(reader, stream.Config().SlowConsumer, s.skipCfg)
 
 	// Watch for subscriber close and unblock any in-progress Read().

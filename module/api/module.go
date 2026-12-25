@@ -110,7 +110,7 @@ func (m *Module) Init(s *core.Server) error {
 func (m *Module) auditRateLimitDenial(r *http.Request) {
 	permission := permissionForRequest(r)
 	if m.permissionFor != nil {
-		permission, _ = m.permissionFor(r)
+		permission, _, _ = m.permissionFor(r)
 	}
 	if m.audit == nil || !isAuditedOperation(permission) {
 		return
@@ -268,7 +268,7 @@ func buildAuthHandler(mux *http.ServeMux, cfg config.APIConfig) http.Handler {
 			if cfg.Console.Username != "" {
 				if !validateSession(r, cfg.Console) {
 					loginURL := "/console/login"
-					if r.URL.Path == "/console/publish" {
+					if consoleShellRoute(r.URL.Path) {
 						loginURL += "?redirect=" + url.QueryEscape(r.URL.Path)
 					}
 					http.Redirect(w, r, loginURL, http.StatusFound)
@@ -327,10 +327,7 @@ func validateSession(r *http.Request, cfg config.ConsoleConfig) bool {
 func handleLogin(w http.ResponseWriter, r *http.Request, cfg config.ConsoleConfig, secure bool) {
 	if r.Method == http.MethodGet {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		redirect := "/console"
-		if r.URL.Query().Get("redirect") == "/console/publish" {
-			redirect = "/console/publish"
-		}
+		redirect := consoleLoginRedirect(r.URL.Query().Get("redirect"))
 		if _, err := w.Write(renderLoginPage(loginHTML, redirect)); err != nil {
 			return
 		}
@@ -345,10 +342,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request, cfg config.ConsoleConfi
 	r.ParseForm()
 	username := r.FormValue("username")
 	password := r.FormValue("password")
-	redirect := "/console"
-	if r.FormValue("redirect") == "/console/publish" {
-		redirect = "/console/publish"
-	}
+	redirect := consoleLoginRedirect(r.FormValue("redirect"))
 
 	if !secureEqual(username, cfg.Username) || !secureEqual(password, cfg.Password) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -372,10 +366,16 @@ func handleLogin(w http.ResponseWriter, r *http.Request, cfg config.ConsoleConfi
 	http.Redirect(w, r, redirect, http.StatusSeeOther)
 }
 
+// consoleShellRoute reports whether path is a standalone console shell that
+// preserves its destination through login.
+func consoleShellRoute(path string) bool {
+	return path == "/console/publish" || path == "/console/ai"
+}
+
 // consoleLoginRedirect keeps login return targets local to the console. Only
-// the two supported shells are accepted; all other values fall back safely.
+// supported console shells are accepted; all other values fall back safely.
 func consoleLoginRedirect(raw string) string {
-	if raw == "/console/publish" {
+	if consoleShellRoute(raw) {
 		return raw
 	}
 	return "/console"

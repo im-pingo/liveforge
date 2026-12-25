@@ -343,9 +343,12 @@ func TestWHIPLifecycleUsesSessionGenerationAndDeleteCleansUp(t *testing.T) {
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("WHIP status = %d, want 201: %s", rr.Code, rr.Body.String())
 	}
-	sessionID := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
-	if sessionID == "" {
-		t.Fatal("WHIP response did not contain a session ID")
+	// Location carries the session resource token; lifecycle events carry
+	// the session ID, which deliberately differs from it.
+	resource := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
+	sessionID := sessionFromLocation(t, m, rr).id
+	if sessionID == resource {
+		t.Fatal("session URL exposes the session ID")
 	}
 	connected := make(chan struct{})
 	var connectedOnce sync.Once
@@ -379,12 +382,12 @@ func TestWHIPLifecycleUsesSessionGenerationAndDeleteCleansUp(t *testing.T) {
 		t.Fatalf("WHIP start publisher ID = %q, want %q", start.PublisherID, sessionID)
 	}
 
-	deleteWebRTCSession(t, m, sessionID, http.StatusOK)
+	deleteWebRTCSession(t, m, resource, http.StatusOK)
 	stop := receiveLifecycleContext(t, stops, "WHIP stop")
 	if stop.PublisherID != sessionID {
 		t.Fatalf("WHIP stop publisher ID = %q, want %q", stop.PublisherID, sessionID)
 	}
-	deleteWebRTCSession(t, m, sessionID, http.StatusNotFound)
+	deleteWebRTCSession(t, m, resource, http.StatusNotFound)
 	assertNoLifecycleContext(t, stops, "duplicate WHIP stop")
 	if got := server.ConnectionCount(); got != 0 {
 		t.Fatalf("WHIP connection count = %d, want 0", got)
@@ -433,9 +436,12 @@ func TestWHEPLifecycleUsesSubscriberGenerationAndDeleteCleansUp(t *testing.T) {
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("WHEP status = %d, want 201: %s", rr.Code, rr.Body.String())
 	}
-	sessionID := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
-	if sessionID == "" {
-		t.Fatal("WHEP response did not contain a session ID")
+	// Location carries the session resource token; lifecycle events carry
+	// the session ID, which deliberately differs from it.
+	resource := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
+	sessionID := sessionFromLocation(t, m, rr).id
+	if sessionID == resource {
+		t.Fatal("session URL exposes the session ID")
 	}
 	start := receiveLifecycleContext(t, starts, "WHEP start")
 	if start.SubscriberID != sessionID {
@@ -448,7 +454,7 @@ func TestWHEPLifecycleUsesSubscriberGenerationAndDeleteCleansUp(t *testing.T) {
 			startup.StreamInstanceID, startup.Generation, startup.PublisherID)
 	}
 
-	deleteWebRTCSession(t, m, sessionID, http.StatusOK)
+	deleteWebRTCSession(t, m, resource, http.StatusOK)
 	stop := receiveLifecycleContext(t, stops, "WHEP stop")
 	if stop.SubscriberID != sessionID {
 		t.Fatalf("WHEP stop subscriber ID = %q, want %q", stop.SubscriberID, sessionID)
@@ -458,7 +464,7 @@ func TestWHEPLifecycleUsesSubscriberGenerationAndDeleteCleansUp(t *testing.T) {
 			stop.StreamInstanceID, stop.PublisherGeneration, stop.PublisherID,
 			startup.StreamInstanceID, startup.Generation, startup.PublisherID)
 	}
-	deleteWebRTCSession(t, m, sessionID, http.StatusNotFound)
+	deleteWebRTCSession(t, m, resource, http.StatusNotFound)
 	assertNoLifecycleContext(t, stops, "duplicate WHEP stop")
 	if got := stream.Subscribers()["webrtc"]; got != 0 {
 		t.Fatalf("WHEP subscriber count = %d, want 0", got)
@@ -501,9 +507,12 @@ func TestWHEPGenerationTerminationClosesSessionAndRetainsTerminalStatus(t *testi
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("WHEP status = %d, want 201: %s", rr.Code, rr.Body.String())
 	}
-	sessionID := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
-	if sessionID == "" {
-		t.Fatal("WHEP response did not contain a session ID")
+	// Location carries the session resource token; lifecycle events carry
+	// the session ID, which deliberately differs from it.
+	resource := strings.TrimPrefix(rr.Header().Get("Location"), "/webrtc/session/")
+	sessionID := sessionFromLocation(t, m, rr).id
+	if sessionID == resource {
+		t.Fatal("session URL exposes the session ID")
 	}
 
 	stream.RemovePublisher()
@@ -525,7 +534,7 @@ func TestWHEPGenerationTerminationClosesSessionAndRetainsTerminalStatus(t *testi
 		t.Fatalf("terminal subscriber ID = %q, want %q", stop.SubscriberID, sessionID)
 	}
 
-	statusReq := httptest.NewRequest(http.MethodGet, "/webrtc/session/"+sessionID+"/status", nil)
+	statusReq := httptest.NewRequest(http.MethodGet, "/webrtc/session/"+resource+"/status", nil)
 	statusRR := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(statusRR, statusReq)
 	if statusRR.Code != http.StatusOK {
@@ -538,12 +547,12 @@ func TestWHEPGenerationTerminationClosesSessionAndRetainsTerminalStatus(t *testi
 	if response.Feed.State != WHEPFeedGenerationEnded {
 		t.Fatalf("terminal feed state = %q, want %q", response.Feed.State, WHEPFeedGenerationEnded)
 	}
-	deleteWebRTCSession(t, m, sessionID, http.StatusNotFound)
+	deleteWebRTCSession(t, m, resource, http.StatusNotFound)
 }
 
-func deleteWebRTCSession(t *testing.T, m *Module, sessionID string, wantStatus int) {
+func deleteWebRTCSession(t *testing.T, m *Module, resource string, wantStatus int) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodDelete, "/webrtc/session/"+sessionID, nil)
+	req := httptest.NewRequest(http.MethodDelete, "/webrtc/session/"+resource, nil)
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
 	if rr.Code != wantStatus {

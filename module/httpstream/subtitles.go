@@ -24,10 +24,17 @@ const (
 	defaultSubtitleMaxCues           = 512
 	defaultSubtitleMaxTextBytes      = 2048
 	defaultSubtitleMaxCuesPerRequest = 32
+	defaultSubtitleMaxLanguages      = 8
+	maxSubtitleLanguages             = 64
 	maxSubtitleTracks                = 1024
 	maxSubtitleCueDuration           = 10 * time.Minute
 	maxSubtitleRequestBytes          = 1 << 20
+	subtitleLanguageUnd              = "und"
 )
+
+// errSubtitleLanguageLimit reports that a stream already tracks the maximum
+// number of subtitle languages.
+var errSubtitleLanguageLimit = errors.New("subtitle language limit reached")
 
 // SubtitleCue is one timed WebVTT cue. Times are in the stream's media DTS
 // domain (milliseconds), matching the values an analysis backend receives.
@@ -43,17 +50,18 @@ type subtitleSegment struct {
 	Duration      float64
 	StartMS       int64
 	EndMS         int64
+	ProgramTime   time.Time
 	Discontinuity bool
 }
 
 type subtitleTrack struct {
-	mu   sync.RWMutex
-	cues []SubtitleCue
+	mu        sync.RWMutex
+	languages map[string][]SubtitleCue
 }
 
 // subtitleRegistry bounds cue memory per stream and the number of tracked
-// streams. Cues are reset when a new publisher generation starts and removed
-// when a stream is destroyed.
+// streams. Cues are grouped by canonical BCP-47 language tag and reset when a
+// new publisher generation starts; they are removed when a stream is destroyed.
 type subtitleRegistry struct {
 	mu     sync.Mutex
 	tracks map[string]*subtitleTrack
@@ -75,33 +83,55 @@ func (r *subtitleRegistry) track(streamKey string) *subtitleTrack {
 		delete(r.tracks, oldest)
 		r.order = r.order[1:]
 	}
-	track := &subtitleTrack{}
+	track := &subtitleTrack{languages: make(map[string][]SubtitleCue)}
 	r.tracks[streamKey] = track
 	r.order = append(r.order, streamKey)
 	return track
 }
 
+// add appends cues to the stream's legacy untagged ("und") track.
 func (r *subtitleRegistry) add(streamKey string, cues []SubtitleCue, maxCues int) int {
+	total, _ := r.addLanguage(streamKey, subtitleLanguageUnd, cues, maxCues, 0)
+	return total
+}
+
+// addLanguage appends cues to one language track. A new language is rejected
+// with errSubtitleLanguageLimit when maxLanguages tracks already exist; an
+// existing language keeps accepting cues at the limit.
+func (r *subtitleRegistry) addLanguage(streamKey, language string, cues []SubtitleCue, maxCues, maxLanguages int) (int, error) {
+	lang, err := normalizeSubtitleLanguage(language)
+	if err != nil {
+		return 0, err
+	}
 	track := r.track(streamKey)
 	track.mu.Lock()
 	defer track.mu.Unlock()
-	track.cues = append(track.cues, cues...)
-	sort.SliceStable(track.cues, func(i, j int) bool {
-		if track.cues[i].StartMS == track.cues[j].StartMS {
-			return track.cues[i].EndMS < track.cues[j].EndMS
+	if track.languages == nil {
+		track.languages = make(map[string][]SubtitleCue)
+	}
+	existing, ok := track.languages[lang]
+	if !ok && maxLanguages > 0 && len(track.languages) >= maxLanguages {
+		return 0, errSubtitleLanguageLimit
+	}
+	existing = append(existing, cues...)
+	sort.SliceStable(existing, func(i, j int) bool {
+		if existing[i].StartMS == existing[j].StartMS {
+			return existing[i].EndMS < existing[j].EndMS
 		}
-		return track.cues[i].StartMS < track.cues[j].StartMS
+		return existing[i].StartMS < existing[j].StartMS
 	})
 	if maxCues <= 0 {
 		maxCues = defaultSubtitleMaxCues
 	}
-	if len(track.cues) > maxCues {
-		track.cues = append([]SubtitleCue(nil), track.cues[len(track.cues)-maxCues:]...)
+	if len(existing) > maxCues {
+		existing = append([]SubtitleCue(nil), existing[len(existing)-maxCues:]...)
 	}
-	return len(track.cues)
+	track.languages[lang] = existing
+	return len(existing), nil
 }
 
-func (r *subtitleRegistry) snapshot(streamKey string) []SubtitleCue {
+// languages returns the stream's tracked language tags in lexical order.
+func (r *subtitleRegistry) languages(streamKey string) []string {
 	r.mu.Lock()
 	track, ok := r.tracks[streamKey]
 	r.mu.Unlock()
@@ -110,7 +140,83 @@ func (r *subtitleRegistry) snapshot(streamKey string) []SubtitleCue {
 	}
 	track.mu.RLock()
 	defer track.mu.RUnlock()
-	return append([]SubtitleCue(nil), track.cues...)
+	if len(track.languages) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(track.languages))
+	for lang := range track.languages {
+		out = append(out, lang)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// defaultLanguage picks the rendition advertised as DEFAULT=YES: the "und"
+// track when present, otherwise the lexically first language.
+func (r *subtitleRegistry) defaultLanguage(streamKey string) string {
+	languages := r.languages(streamKey)
+	if len(languages) == 0 {
+		return ""
+	}
+	for _, lang := range languages {
+		if lang == subtitleLanguageUnd {
+			return lang
+		}
+	}
+	return languages[0]
+}
+
+// snapshotLanguage returns a copy of one language track's cues.
+func (r *subtitleRegistry) snapshotLanguage(streamKey, language string) []SubtitleCue {
+	lang, err := normalizeSubtitleLanguage(language)
+	if err != nil {
+		return nil
+	}
+	r.mu.Lock()
+	track, ok := r.tracks[streamKey]
+	r.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	track.mu.RLock()
+	defer track.mu.RUnlock()
+	cues, ok := track.languages[lang]
+	if !ok || len(cues) == 0 {
+		return nil
+	}
+	return append([]SubtitleCue(nil), cues...)
+}
+
+// snapshotDefault returns the cues of the stream's default language track.
+func (r *subtitleRegistry) snapshotDefault(streamKey string) []SubtitleCue {
+	lang := r.defaultLanguage(streamKey)
+	if lang == "" {
+		return nil
+	}
+	return r.snapshotLanguage(streamKey, lang)
+}
+
+// clearLanguage removes one language track and drops the stream entry when no
+// language remains.
+func (r *subtitleRegistry) clearLanguage(streamKey, language string) {
+	lang, err := normalizeSubtitleLanguage(language)
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	track, ok := r.tracks[streamKey]
+	if !ok {
+		return
+	}
+	track.mu.Lock()
+	delete(track.languages, lang)
+	empty := len(track.languages) == 0
+	track.mu.Unlock()
+	if empty {
+		delete(r.tracks, streamKey)
+		r.order = removeSubtitleKey(r.order, streamKey)
+	}
 }
 
 func (r *subtitleRegistry) clear(streamKey string) {
@@ -127,6 +233,66 @@ func removeSubtitleKey(keys []string, target string) []string {
 		}
 	}
 	return keys
+}
+
+// normalizeSubtitleLanguage canonicalizes a BCP-47-like tag: language is
+// lowercase, 4-letter scripts are title-cased, 2-letter regions are
+// uppercase, and numeric region codes are kept as-is. An empty tag maps to
+// "und".
+func normalizeSubtitleLanguage(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return subtitleLanguageUnd, nil
+	}
+	if len(trimmed) > 35 {
+		return "", fmt.Errorf("invalid language tag %q", raw)
+	}
+	parts := strings.Split(trimmed, "-")
+	if len(parts) == 0 || len(parts) > 8 {
+		return "", fmt.Errorf("invalid language tag %q", raw)
+	}
+	out := make([]string, 0, len(parts))
+	for i, part := range parts {
+		if part == "" || len(part) > 8 || !isASCIIAlnum(part) {
+			return "", fmt.Errorf("invalid language tag %q", raw)
+		}
+		if i == 0 {
+			if len(part) < 2 || !isASCIIAlpha(part) {
+				return "", fmt.Errorf("invalid language tag %q", raw)
+			}
+			out = append(out, strings.ToLower(part))
+			continue
+		}
+		switch {
+		case len(part) == 4 && isASCIIAlpha(part):
+			out = append(out, strings.ToUpper(part[:1])+strings.ToLower(part[1:]))
+		case len(part) == 2 && isASCIIAlpha(part):
+			out = append(out, strings.ToUpper(part))
+		default:
+			out = append(out, strings.ToLower(part))
+		}
+	}
+	return strings.Join(out, "-"), nil
+}
+
+func isASCIIAlpha(value string) bool {
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+			return false
+		}
+	}
+	return len(value) > 0
+}
+
+func isASCIIAlnum(value string) bool {
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return false
+		}
+	}
+	return len(value) > 0
 }
 
 // validateSubtitleCues bounds and normalizes a posted cue batch.
@@ -245,33 +411,97 @@ func escapeVTTCueText(text string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(text)
 }
 
+// hlsAudioRendition is one EXT-X-MEDIA TYPE=AUDIO entry advertised in the HLS
+// master playlist.
+type hlsAudioRendition struct {
+	Name     string
+	Language string
+	URI      string
+	Default  bool
+}
+
+// hlsMasterOptions collects the variants advertised by the HLS master
+// playlist: the source media playlist, subtitle renditions, the optional
+// burned-in variant, dubbed audio renditions, and AIGC session data.
+type hlsMasterOptions struct {
+	StreamKey         string
+	BandwidthKbps     int64
+	Subtitles         bool
+	SubtitleLanguages []string
+	SubtitleDefault   string
+	Burned            bool
+	Audio             []hlsAudioRendition
+	AIGC              *core.AIGCState
+}
+
 // buildHLSMasterPlaylist advertises the source media-playlist variant, the
-// optional WebVTT rendition, and the optional burned-in variant.
-func buildHLSMasterPlaylist(streamKey string, bandwidthKbps int64, subtitles, burned bool) string {
+// WebVTT renditions, the optional burned-in variant, the optional dubbed audio
+// group, and any AIGC session data for the stream.
+func buildHLSMasterPlaylist(opts hlsMasterOptions) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
-	if subtitles {
-		b.WriteString(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Subtitles",DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,LANGUAGE="und",URI="subtitles.m3u8"` + "\n")
+	b.WriteString(buildAIGCSessionData(opts.AIGC))
+	languages := opts.SubtitleLanguages
+	if opts.Subtitles && len(languages) == 0 {
+		languages = []string{subtitleLanguageUnd}
 	}
-	bandwidth := bandwidthKbps * 1000
+	defaultLanguage := opts.SubtitleDefault
+	if defaultLanguage == "" && len(languages) > 0 {
+		defaultLanguage = languages[0]
+		for _, lang := range languages {
+			if lang == subtitleLanguageUnd {
+				defaultLanguage = lang
+				break
+			}
+		}
+	}
+	if opts.Subtitles {
+		for _, lang := range languages {
+			name := lang
+			uri := "subtitles/" + url.PathEscape(lang) + ".m3u8"
+			if lang == subtitleLanguageUnd {
+				name = "Subtitles"
+				uri = "subtitles.m3u8"
+			}
+			defaultValue := "NO"
+			if lang == defaultLanguage {
+				defaultValue = "YES"
+			}
+			fmt.Fprintf(&b, `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="%s",DEFAULT=%s,AUTOSELECT=YES,FORCED=NO,LANGUAGE="%s",URI="%s"`+"\n",
+				sanitizeHLSQuoted(name), defaultValue, sanitizeHLSQuoted(lang), sanitizeHLSQuoted(uri))
+		}
+	}
+	for _, rendition := range opts.Audio {
+		defaultValue := "NO"
+		if rendition.Default {
+			defaultValue = "YES"
+		}
+		fmt.Fprintf(&b, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="%s",DEFAULT=%s,AUTOSELECT=YES,LANGUAGE="%s",URI="%s"`+"\n",
+			sanitizeHLSQuoted(rendition.Name), defaultValue, sanitizeHLSQuoted(rendition.Language), sanitizeHLSQuoted(rendition.URI))
+	}
+	bandwidth := opts.BandwidthKbps * 1000
 	if bandwidth <= 0 {
 		bandwidth = 1
 	}
-	if subtitles {
-		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,SUBTITLES=\"subs\"\n", bandwidth)
-	} else {
-		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d\n", bandwidth)
+	attrs := fmt.Sprintf("#EXT-X-STREAM-INF:BANDWIDTH=%d", bandwidth)
+	if opts.Subtitles {
+		attrs += `,SUBTITLES="subs"`
 	}
-	fmt.Fprintf(&b, "../%s.m3u8\n", url.PathEscape(path.Base(streamKey)))
-	if burned {
+	if len(opts.Audio) > 0 {
+		attrs += `,AUDIO="audio"`
+	}
+	b.WriteString(attrs + "\n")
+	fmt.Fprintf(&b, "../%s.m3u8\n", url.PathEscape(path.Base(opts.StreamKey)))
+	if opts.Burned {
 		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d\nburned.m3u8\n", bandwidth)
 	}
 	return b.String()
 }
 
-// buildSubtitleMediaPlaylist mirrors the media segment window. Subtitle
-// segments use the same sequence numbers so clients pair them by position.
-func buildSubtitleMediaPlaylist(segments []subtitleSegment) string {
+// buildSubtitleMediaPlaylist mirrors the media segment window for one
+// language. Subtitle segments use the same sequence numbers so clients pair
+// them by position. The legacy "und" track keeps the unprefixed paths.
+func buildSubtitleMediaPlaylist(segments []subtitleSegment, language string) string {
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n")
 	maxDuration := 1.0
@@ -286,74 +516,191 @@ func buildSubtitleMediaPlaylist(segments []subtitleSegment) string {
 		sequence = segments[0].SeqNum
 	}
 	fmt.Fprintf(&b, "#EXT-X-MEDIA-SEQUENCE:%d\n", sequence)
+	prefix := "subtitles"
+	if language != "" && language != subtitleLanguageUnd {
+		prefix = "subtitles/" + url.PathEscape(language)
+	}
 	for _, seg := range segments {
 		if seg.Discontinuity {
 			b.WriteString("#EXT-X-DISCONTINUITY\n")
 		}
-		fmt.Fprintf(&b, "#EXTINF:%.3f,\nsubtitles/%d.vtt\n", seg.Duration, seg.SeqNum)
+		if !seg.ProgramTime.IsZero() {
+			fmt.Fprintf(&b, "#EXT-X-PROGRAM-DATE-TIME:%s\n", formatHLSProgramDateTime(seg.ProgramTime))
+		}
+		fmt.Fprintf(&b, "#EXTINF:%.3f,\n%s/%d.vtt\n", seg.Duration, prefix, seg.SeqNum)
 	}
 	return b.String()
 }
 
-// parseSubtitlePath recognizes /{app}/{key}/master.m3u8,
-// /{app}/{key}/subtitles.m3u8, and /{app}/{key}/subtitles/{seq}.vtt while
-// preserving nested keys.
-func parseSubtitlePath(urlPath string) (app, key, action string, seq int, ok bool) {
+// subtitleRoute is the parsed form of a subtitle, burned-in, or dub path below
+// /{app}/{key}/.
+type subtitleRoute struct {
+	App      string
+	Key      string
+	Language string
+	Action   string
+	Seq      int
+	Ext      string
+}
+
+// parseSubtitlePath recognizes the master playlist, per-language subtitle
+// playlists and segments, the legacy untagged subtitle paths, the burned-in
+// variant, and dubbed audio playlists, init segments, and media segments while
+// preserving nested stream keys. Dub language tags must already be canonical.
+func parseSubtitlePath(urlPath string) (subtitleRoute, bool) {
 	cleaned := path.Clean(urlPath)
 	cleaned = strings.TrimPrefix(cleaned, "/")
 	if cleaned == "" || cleaned == "." {
-		return "", "", "", 0, false
+		return subtitleRoute{}, false
 	}
 	parts := strings.Split(cleaned, "/")
-	if len(parts) < 2 {
-		return "", "", "", 0, false
-	}
-	last := parts[len(parts)-1]
-	keyParts := parts[:len(parts)-1]
+	n := len(parts)
+	last := parts[n-1]
+	route := subtitleRoute{}
 	switch {
 	case last == "master.m3u8":
-		action = "master"
+		route.Action = "master"
+		parts = parts[:n-1]
 	case last == "subtitles.m3u8":
-		action = "playlist"
+		route.Action = "playlist"
+		route.Language = subtitleLanguageUnd
+		parts = parts[:n-1]
 	case last == "burned.m3u8":
-		action = "burned_playlist"
-	case strings.HasSuffix(last, ".ts"):
-		if len(parts) < 3 || parts[len(parts)-2] != "burned" {
-			return "", "", "", 0, false
+		route.Action = "burned_playlist"
+		parts = parts[:n-1]
+	case strings.HasSuffix(last, ".m3u8") && n >= 2 && parts[n-2] == "subtitles":
+		lang, ok := parseSubtitleLanguageSegment(strings.TrimSuffix(last, ".m3u8"), false)
+		if !ok {
+			return subtitleRoute{}, false
 		}
-		value, err := strconv.Atoi(strings.TrimSuffix(last, ".ts"))
-		if err != nil || value < 0 {
-			return "", "", "", 0, false
+		route.Action = "playlist"
+		route.Language = lang
+		parts = parts[:n-2]
+	case strings.HasSuffix(last, ".m3u8") && n >= 2 && parts[n-2] == "dub":
+		lang, ok := parseSubtitleLanguageSegment(strings.TrimSuffix(last, ".m3u8"), true)
+		if !ok {
+			return subtitleRoute{}, false
 		}
-		action = "burned_segment"
-		seq = value
-		keyParts = parts[:len(parts)-2]
+		route.Action = "dub_playlist"
+		route.Language = lang
+		parts = parts[:n-2]
+	case last == "init.mp4" && n >= 3 && parts[n-3] == "dub":
+		lang, ok := parseSubtitleLanguageSegment(parts[n-2], true)
+		if !ok {
+			return subtitleRoute{}, false
+		}
+		route.Action = "dub_init"
+		route.Language = lang
+		parts = parts[:n-3]
 	case strings.HasSuffix(last, ".vtt"):
-		if len(parts) < 3 || parts[len(parts)-2] != "subtitles" {
-			return "", "", "", 0, false
+		seq, ok := parseSubtitleSeq(strings.TrimSuffix(last, ".vtt"))
+		if !ok {
+			return subtitleRoute{}, false
 		}
-		value, err := strconv.Atoi(strings.TrimSuffix(last, ".vtt"))
-		if err != nil || value < 0 {
-			return "", "", "", 0, false
+		switch {
+		case n >= 2 && parts[n-2] == "subtitles":
+			route.Action = "segment"
+			route.Language = subtitleLanguageUnd
+			route.Seq = seq
+			parts = parts[:n-2]
+		case n >= 3 && parts[n-3] == "subtitles":
+			lang, ok := parseSubtitleLanguageSegment(parts[n-2], false)
+			if !ok {
+				return subtitleRoute{}, false
+			}
+			route.Action = "segment"
+			route.Language = lang
+			route.Seq = seq
+			parts = parts[:n-3]
+		default:
+			return subtitleRoute{}, false
 		}
-		action = "segment"
-		seq = value
-		keyParts = parts[:len(parts)-2]
+	case strings.HasSuffix(last, ".ts"):
+		seq, ok := parseSubtitleSeq(strings.TrimSuffix(last, ".ts"))
+		if !ok {
+			return subtitleRoute{}, false
+		}
+		switch {
+		case n >= 2 && parts[n-2] == "burned":
+			route.Action = "burned_segment"
+			route.Seq = seq
+			route.Ext = "ts"
+			parts = parts[:n-2]
+		case n >= 3 && parts[n-3] == "dub":
+			lang, ok := parseSubtitleLanguageSegment(parts[n-2], true)
+			if !ok {
+				return subtitleRoute{}, false
+			}
+			route.Action = "dub_segment"
+			route.Language = lang
+			route.Seq = seq
+			route.Ext = "ts"
+			parts = parts[:n-3]
+		default:
+			return subtitleRoute{}, false
+		}
+	case strings.HasSuffix(last, ".m4s"):
+		seq, ok := parseSubtitleSeq(strings.TrimSuffix(last, ".m4s"))
+		if !ok || n < 3 || parts[n-3] != "dub" {
+			return subtitleRoute{}, false
+		}
+		lang, ok := parseSubtitleLanguageSegment(parts[n-2], true)
+		if !ok {
+			return subtitleRoute{}, false
+		}
+		route.Action = "dub_segment"
+		route.Language = lang
+		route.Seq = seq
+		route.Ext = "m4s"
+		parts = parts[:n-3]
 	default:
-		return "", "", "", 0, false
+		return subtitleRoute{}, false
 	}
-	if len(keyParts) == 0 {
-		return "", "", "", 0, false
+	if len(parts) == 0 {
+		return subtitleRoute{}, false
 	}
-	for _, part := range keyParts {
+	for _, part := range parts {
 		if part == "" {
-			return "", "", "", 0, false
+			return subtitleRoute{}, false
 		}
 	}
-	if len(keyParts) == 1 {
-		return "", keyParts[0], action, seq, true
+	if len(parts) == 1 {
+		route.Key = parts[0]
+		return route, true
 	}
-	return keyParts[0], strings.Join(keyParts[1:], "/"), action, seq, true
+	route.App = parts[0]
+	route.Key = strings.Join(parts[1:], "/")
+	return route, true
+}
+
+func parseSubtitleLanguageSegment(raw string, dub bool) (string, bool) {
+	if raw == "" {
+		return "", false
+	}
+	lang, err := normalizeSubtitleLanguage(raw)
+	if err != nil {
+		return "", false
+	}
+	if dub && (lang == subtitleLanguageUnd || lang != raw) {
+		return "", false
+	}
+	return lang, true
+}
+
+func parseSubtitleSeq(raw string) (int, bool) {
+	if raw == "" {
+		return 0, false
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 0 {
+		return 0, false
+	}
+	return value, true
 }
 
 func (m *Module) subtitleConfig() config.HLSSubtitleConfig {
@@ -402,7 +749,8 @@ func (m *Module) handleSubtitleIngest(w http.ResponseWriter, r *http.Request) {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	var request struct {
-		Cues []SubtitleCue `json:"cues"`
+		Language string        `json:"language"`
+		Cues     []SubtitleCue `json:"cues"`
 	}
 	if err := decoder.Decode(&request); err != nil {
 		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid subtitle request body"})
@@ -412,13 +760,32 @@ func (m *Module) handleSubtitleIngest(w http.ResponseWriter, r *http.Request) {
 		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid subtitle request body"})
 		return
 	}
+	language, err := normalizeSubtitleLanguage(request.Language)
+	if err != nil {
+		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	cues, err := validateSubtitleCues(request.Cues, cfg)
 	if err != nil {
 		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	total := m.subtitles.add(streamKey, cues, cfg.MaxCues)
-	writeSubtitleJSON(w, http.StatusOK, map[string]any{"accepted": len(cues), "total": total})
+	maxLanguages := cfg.MaxLanguages
+	if maxLanguages <= 0 {
+		maxLanguages = defaultSubtitleMaxLanguages
+	}
+	total, err := m.subtitles.addLanguage(streamKey, language, cues, cfg.MaxCues, maxLanguages)
+	if err != nil {
+		if errors.Is(err, errSubtitleLanguageLimit) {
+			writeSubtitleJSON(w, http.StatusUnprocessableEntity, map[string]string{
+				"error": fmt.Sprintf("stream supports at most %d subtitle languages", maxLanguages),
+			})
+			return
+		}
+		writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeSubtitleJSON(w, http.StatusOK, map[string]any{"language": language, "accepted": len(cues), "total": total})
 }
 
 func (m *Module) handleSubtitleClear(w http.ResponseWriter, r *http.Request) {
@@ -429,6 +796,17 @@ func (m *Module) handleSubtitleClear(w http.ResponseWriter, r *http.Request) {
 	}
 	streamKey, ok := m.subtitleStream(w, r, false)
 	if !ok {
+		return
+	}
+	requested := strings.TrimSpace(r.URL.Query().Get("language"))
+	if requested != "" {
+		language, err := normalizeSubtitleLanguage(requested)
+		if err != nil {
+			writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		m.subtitles.clearLanguage(streamKey, language)
+		writeSubtitleJSON(w, http.StatusOK, map[string]any{"cleared": true, "language": language})
 		return
 	}
 	m.subtitles.clear(streamKey)
@@ -445,11 +823,32 @@ func (m *Module) handleSubtitleList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cues := m.subtitles.snapshot(streamKey)
+	languages := m.subtitles.languages(streamKey)
+	if languages == nil {
+		languages = []string{}
+	}
+	language := m.subtitles.defaultLanguage(streamKey)
+	if requested := strings.TrimSpace(r.URL.Query().Get("language")); requested != "" {
+		normalized, err := normalizeSubtitleLanguage(requested)
+		if err != nil {
+			writeSubtitleJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		language = normalized
+	}
+	if language == "" {
+		language = subtitleLanguageUnd
+	}
+	cues := m.subtitles.snapshotLanguage(streamKey, language)
 	if cues == nil {
 		cues = []SubtitleCue{}
 	}
-	writeSubtitleJSON(w, http.StatusOK, map[string]any{"stream_key": streamKey, "cues": cues})
+	writeSubtitleJSON(w, http.StatusOK, map[string]any{
+		"stream_key": streamKey,
+		"language":   language,
+		"languages":  languages,
+		"cues":       cues,
+	})
 }
 
 // serveHLSMaster serves a single-variant master playlist. The media playlist
@@ -465,16 +864,32 @@ func (m *Module) serveHLSMaster(w http.ResponseWriter, _ *http.Request, streamKe
 	if _, enabled := m.burnInConfig(); enabled {
 		burned = streamHasVideo(stream)
 	}
-	body := buildHLSMasterPlaylist(streamKey, stream.Stats().BitrateKbps, cfg.Enabled, burned)
+	languages := m.subtitles.languages(streamKey)
+	defaultLanguage := m.subtitles.defaultLanguage(streamKey)
+	if len(languages) == 0 {
+		languages = []string{subtitleLanguageUnd}
+		defaultLanguage = subtitleLanguageUnd
+	}
+	body := buildHLSMasterPlaylist(hlsMasterOptions{
+		StreamKey:         streamKey,
+		BandwidthKbps:     stream.Stats().BitrateKbps,
+		Subtitles:         cfg.Enabled,
+		SubtitleLanguages: languages,
+		SubtitleDefault:   defaultLanguage,
+		Burned:            burned,
+		Audio:             m.dubAudioRenditions(streamKey),
+		AIGC:              stream.AIGCState(),
+	})
 	m.setCORSHeaders(w)
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	_ = writeHTTPResponse(w, []byte(body), httpStreamWriteTimeout)
 }
 
-// serveSubtitlePlaylist serves the WebVTT media playlist. It mirrors the HLS
-// or LL-HLS segment window so clients can align renditions by sequence number.
-func (m *Module) serveSubtitlePlaylist(w http.ResponseWriter, _ *http.Request, streamKey string) {
+// serveSubtitlePlaylist serves the WebVTT media playlist for one language. It
+// mirrors the HLS or LL-HLS segment window so clients can align renditions by
+// sequence number.
+func (m *Module) serveSubtitlePlaylist(w http.ResponseWriter, _ *http.Request, streamKey, language string) {
 	if !m.subtitleConfig().Enabled {
 		writeHTTPError(w, "subtitles are disabled", http.StatusNotFound)
 		return
@@ -489,14 +904,17 @@ func (m *Module) serveSubtitlePlaylist(w http.ResponseWriter, _ *http.Request, s
 		writeHTTPError(w, "initial subtitle segment not ready", http.StatusServiceUnavailable)
 		return
 	}
-	body := buildSubtitleMediaPlaylist(segments)
+	if language == "" {
+		language = subtitleLanguageUnd
+	}
+	body := buildSubtitleMediaPlaylist(segments, language)
 	m.setCORSHeaders(w)
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	_ = writeHTTPResponse(w, []byte(body), httpStreamWriteTimeout)
 }
 
-func (m *Module) serveSubtitleSegment(w http.ResponseWriter, _ *http.Request, streamKey string, seq int) {
+func (m *Module) serveSubtitleSegment(w http.ResponseWriter, _ *http.Request, streamKey, language string, seq int) {
 	if !m.subtitleConfig().Enabled {
 		writeHTTPError(w, "subtitles are disabled", http.StatusNotFound)
 		return
@@ -518,7 +936,10 @@ func (m *Module) serveSubtitleSegment(w http.ResponseWriter, _ *http.Request, st
 		writeHTTPError(w, "subtitle segment not found", http.StatusNotFound)
 		return
 	}
-	body := buildWebVTT(m.subtitles.snapshot(streamKey), segment.StartMS, segment.EndMS)
+	if language == "" {
+		language = subtitleLanguageUnd
+	}
+	body := buildWebVTT(m.subtitles.snapshotLanguage(streamKey, language), segment.StartMS, segment.EndMS)
 	m.setCORSHeaders(w)
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=5")

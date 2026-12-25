@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/im-pingo/liveforge/core"
@@ -37,15 +38,20 @@ func (m *Module) Snapshot(ctx context.Context, streamKey string) (core.CaptureAr
 		return core.CaptureArtifact{}, errors.New("capture capacity is exhausted")
 	}
 
+	started := time.Now()
 	artifact, err := m.store.create(KindSnapshot, streamKey)
 	if err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		return core.CaptureArtifact{}, err
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	if err := m.captureSnapshot(ctx, stream, artifact); err != nil {
+		m.observeSnapshot(time.Since(started), err)
 		m.failArtifact(artifact.ID, err)
 		failed, _ := m.store.get(artifact.ID)
 		return captureArtifact(failed), err
 	}
+	m.observeSnapshot(time.Since(started), nil)
 	m.snapshots.Add(1)
 	ready, _ := m.store.get(artifact.ID)
 	return captureArtifact(ready), nil
@@ -75,6 +81,7 @@ func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Durat
 	if err != nil {
 		return core.CaptureArtifact{}, err
 	}
+	m.store.setAIGC(artifact.ID, stream.AIGCState())
 	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
 	select {
 	case m.clips <- request:
@@ -116,6 +123,7 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 		SizeBytes:   artifact.SizeBytes,
 		DurationMS:  artifact.DurationMS,
 		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
+		AIGC:        artifact.AIGC,
 		Error:       artifact.Error,
 	}
 }
@@ -137,4 +145,45 @@ func (m *Module) CaptureArtifacts(limit int) []core.CaptureArtifact {
 		out = append(out, captureArtifact(artifact))
 	}
 	return out
+}
+
+// CaptureContent returns the bytes of a ready capture artifact up to maxBytes.
+// It implements core.CaptureContentReader for in-process consumers.
+func (m *Module) CaptureContent(ctx context.Context, id string, maxBytes int64) ([]byte, core.CaptureArtifact, error) {
+	if m.store == nil {
+		return nil, core.CaptureArtifact{}, errDisabled
+	}
+	if maxBytes <= 0 {
+		return nil, core.CaptureArtifact{}, errors.New("capture content byte limit must be positive")
+	}
+	reader, artifact, ok := m.store.open(ctx, id)
+	if !ok {
+		return nil, core.CaptureArtifact{}, fmt.Errorf("capture artifact %q not found", id)
+	}
+	defer reader.Close()
+	converted := captureArtifact(artifact)
+	if artifact.SizeBytes > maxBytes {
+		return nil, converted, fmt.Errorf("capture artifact %q is %d bytes, exceeding the %d byte limit", id, artifact.SizeBytes, maxBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
+	if err != nil {
+		return nil, converted, fmt.Errorf("read capture artifact %q: %w", id, err)
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, converted, fmt.Errorf("capture artifact %q exceeds the %d byte limit", id, maxBytes)
+	}
+	return data, converted, nil
+}
+
+// CaptureArtifact returns one retained capture artifact by ID. It implements
+// core.CaptureLookup.
+func (m *Module) CaptureArtifact(id string) (core.CaptureArtifact, bool) {
+	if m.store == nil {
+		return core.CaptureArtifact{}, false
+	}
+	artifact, ok := m.store.get(id)
+	if !ok {
+		return core.CaptureArtifact{}, false
+	}
+	return captureArtifact(artifact), true
 }

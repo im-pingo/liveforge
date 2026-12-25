@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/internal/objectstore"
 )
 
@@ -37,18 +38,19 @@ const (
 // Artifact is the management representation of one capture. The file path is
 // deliberately not serialized: callers address artifacts by ID.
 type Artifact struct {
-	ID           string        `json:"id"`
-	Kind         ArtifactKind  `json:"kind"`
-	StreamKey    string        `json:"stream_key"`
-	State        ArtifactState `json:"state"`
-	ContentType  string        `json:"content_type,omitempty"`
-	SizeBytes    int64         `json:"size_bytes"`
-	DurationMS   int64         `json:"duration_ms,omitempty"`
-	Truncated    bool          `json:"truncated,omitempty"`
-	AudioOmitted string        `json:"audio_omitted,omitempty"`
-	CreatedAt    time.Time     `json:"created_at"`
-	CompletedAt  *time.Time    `json:"completed_at,omitempty"`
-	Error        string        `json:"error,omitempty"`
+	ID           string          `json:"id"`
+	Kind         ArtifactKind    `json:"kind"`
+	StreamKey    string          `json:"stream_key"`
+	State        ArtifactState   `json:"state"`
+	ContentType  string          `json:"content_type,omitempty"`
+	SizeBytes    int64           `json:"size_bytes"`
+	DurationMS   int64           `json:"duration_ms,omitempty"`
+	Truncated    bool            `json:"truncated,omitempty"`
+	AudioOmitted string          `json:"audio_omitted,omitempty"`
+	CreatedAt    time.Time       `json:"created_at"`
+	CompletedAt  *time.Time      `json:"completed_at,omitempty"`
+	AIGC         *core.AIGCState `json:"aigc,omitempty"`
+	Error        string          `json:"error,omitempty"`
 
 	path string
 }
@@ -272,6 +274,19 @@ func (s *Store) fail(id string, err error) {
 	artifact.State = StateFailed
 	artifact.Error = boundedError(err)
 	artifact.CompletedAt = &now
+}
+
+// setAIGC records the stream's AIGC state at capture creation so the
+// artifact carries the AI content label alongside the media.
+func (s *Store) setAIGC(id string, state *core.AIGCState) {
+	if state == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if artifact, ok := s.items[id]; ok {
+		artifact.AIGC = state
+	}
 }
 
 // setAudioOmitted records why a clip carries no audio track.

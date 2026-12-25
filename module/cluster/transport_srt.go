@@ -2,9 +2,11 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"time"
 
 	gosrt "github.com/datarhei/gosrt"
@@ -49,7 +51,7 @@ func (t *SRTTransport) Push(ctx context.Context, targetURL string, stream *core.
 	stopCancelWatch := closeOnContextDone(relayCtx, conn)
 	defer stopCancelWatch()
 
-	slog.Info("srt relay push connected", "module", "cluster", "target", targetURL)
+	slog.Info("srt relay push connected", "module", "cluster", "target", statusEndpoint(targetURL))
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil
@@ -148,7 +150,7 @@ func (t *SRTTransport) Pull(ctx context.Context, sourceURL string, stream *core.
 		}
 	}()
 
-	slog.Info("srt relay pull connected", "module", "cluster", "source", sourceURL)
+	slog.Info("srt relay pull connected", "module", "cluster", "source", statusEndpoint(sourceURL))
 	markRelayConnected(ctx)
 
 	pub := newOriginPublisher("srt-pull", stream.Key(), &avframe.MediaInfo{})
@@ -216,7 +218,12 @@ func (t *SRTTransport) buildConfig() gosrt.Config {
 func parseSRTURL(rawURL string) (addr, streamID string, err error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return "", "", fmt.Errorf("invalid SRT URL: %w", err)
+		// url.Error embeds the raw URL, which may carry the relay marker.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			return "", "", fmt.Errorf("invalid SRT URL: %w", urlErr.Err)
+		}
+		return "", "", fmt.Errorf("invalid SRT URL")
 	}
 	if u.Scheme != "srt" {
 		return "", "", fmt.Errorf("unsupported scheme %q, want srt", u.Scheme)
@@ -237,6 +244,11 @@ func parseSRTURL(rawURL string) (addr, streamID string, err error) {
 		streamID = u.Path
 	} else {
 		return "", "", fmt.Errorf("missing stream path in SRT URL")
+	}
+	// Carry the cluster relay marker into the stream ID query so the
+	// receiving node can verify it.
+	if tag := u.Query().Get(relayTagField); tag != "" && !strings.Contains(streamID, "?") {
+		streamID += "?" + relayTagField + "=" + url.QueryEscape(tag)
 	}
 
 	return addr, streamID, nil

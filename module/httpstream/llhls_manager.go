@@ -17,11 +17,14 @@ type LLHLSManager struct {
 	mu               sync.Mutex
 	cond             *sync.Cond
 
-	segments     []*LLHLSSegment
-	currentParts []*LLHLSPart
-	currentMSN   int
-	initSegment  []byte
-	initSegments map[string][]byte
+	segments        []*LLHLSSegment
+	currentParts    []*LLHLSPart
+	currentMSN      int
+	initSegment     []byte
+	initSegments    map[string][]byte
+	programEnd      time.Time
+	aigcSource      func() *core.AIGCState
+	dateRangeSource func(startMS, endMS int64) []hlsDateRange
 
 	segmenter           *LLHLSSegmenter
 	playlist            *LLHLSPlaylist
@@ -83,6 +86,13 @@ func NewLLHLSManager(streamKey, basePath string, partDuration, segmentDuration f
 		},
 		OnSegment: func(seg *LLHLSSegment) {
 			m.mu.Lock()
+			segmentDuration := time.Duration(seg.Duration * float64(time.Second))
+			if m.programEnd.IsZero() {
+				seg.ProgramTime = time.Now().UTC().Add(-segmentDuration)
+			} else {
+				seg.ProgramTime = m.programEnd
+			}
+			m.programEnd = seg.ProgramTime.Add(segmentDuration)
 			seg.DiscontinuitySequence = m.discontinuitySeq
 			if seg.Discontinuity {
 				m.discontinuitySeq++
@@ -121,6 +131,23 @@ func NewLLHLSManager(streamKey, basePath string, partDuration, segmentDuration f
 // must be called before the manager starts running.
 func (m *LLHLSManager) SetTimedEventSource(source func(startMS, endMS int64) []fmp4.Emsg) {
 	m.segmenter.timedEvents = source
+}
+
+// SetAIGCStateSource wires the per-stream AIGC state lookup used to emit
+// EXT-X-DATERANGE attributes in the LL-HLS playlist.
+func (m *LLHLSManager) SetAIGCStateSource(source func() *core.AIGCState) {
+	m.mu.Lock()
+	m.aigcSource = source
+	m.mu.Unlock()
+}
+
+// SetDateRangeSource wires the timed metadata and subtitle lookup used to emit
+// EXT-X-DATERANGE tags aligned with EXT-X-PROGRAM-DATE-TIME. The callback
+// receives the media DTS window [startMS, endMS) covered by the playlist.
+func (m *LLHLSManager) SetDateRangeSource(source func(startMS, endMS int64) []hlsDateRange) {
+	m.mu.Lock()
+	m.dateRangeSource = source
+	m.mu.Unlock()
 }
 
 func llhlsBlockingReloadHoldDuration(segmentCount int, partDuration float64) time.Duration {
@@ -213,6 +240,19 @@ func (m *LLHLSManager) GeneratePlaylist(ctx context.Context, targetMSN, targetPa
 		}
 	}
 
+	var aigcLine, dateRangeLine string
+	if m.aigcSource != nil {
+		aigcLine = formatAIGCDateRanges(m.aigcSource())
+	}
+	if m.dateRangeSource != nil && len(m.segments) > 0 {
+		first := m.segments[0]
+		last := m.segments[len(m.segments)-1]
+		if !first.ProgramTime.IsZero() {
+			anchor := hlsPlaybackAnchor{startDTS: first.StartDTS, programTime: first.ProgramTime}
+			dateRangeLine = formatHLSDateRanges(anchor, m.dateRangeSource(first.StartDTS, last.EndDTS))
+		}
+	}
+	m.playlist.SetTimelineMetadata(aigcLine, dateRangeLine, m.programEnd)
 	return m.playlist.Generate(m.segments, m.currentParts, m.currentMSN, skip, targetMSN >= 0), nil
 }
 
@@ -399,6 +439,7 @@ func (m *LLHLSManager) SubtitleSegments() []subtitleSegment {
 			Duration:      seg.Duration,
 			StartMS:       seg.StartDTS,
 			EndMS:         seg.EndDTS,
+			ProgramTime:   seg.ProgramTime,
 			Discontinuity: seg.Discontinuity,
 		})
 	}

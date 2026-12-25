@@ -13,7 +13,10 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 )
+
+const transcribeOperation = "transcribe"
 
 const maxTranscribeResponse = 1 << 20
 
@@ -28,6 +31,7 @@ type transcribeSegment struct {
 type transcribeResponse struct {
 	Segments []transcribeSegment `json:"segments"`
 	Text     string              `json:"text"`
+	GenAI    json.RawMessage     `json:"gen_ai,omitempty"`
 }
 
 // transcribeRecording posts a completed WAV to the transcription backend and
@@ -52,22 +56,30 @@ func (m *Module) transcribeRecording(ctx context.Context, cfg config.VoiceAIConf
 		req.Header.Set(name, value)
 	}
 	client := &http.Client{Timeout: cfg.Transcribe.Timeout}
+	started := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
+		genai.ObserveOperation(transcribeOperation, time.Since(started), genai.Usage{}, err)
 		return fmt.Errorf("transcribe request: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("transcribe backend status %d", resp.StatusCode)
+		statusErr := fmt.Errorf("transcribe backend status %d", resp.StatusCode)
+		genai.ObserveOperation(transcribeOperation, time.Since(started), genai.Usage{}, statusErr)
+		return statusErr
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTranscribeResponse))
 	if err != nil {
+		genai.ObserveOperation(transcribeOperation, time.Since(started), genai.Usage{}, err)
 		return fmt.Errorf("read transcribe response: %w", err)
 	}
 	var parsed transcribeResponse
 	if unmarshalErr := json.Unmarshal(body, &parsed); unmarshalErr != nil {
+		genai.ObserveOperation(transcribeOperation, time.Since(started), genai.Usage{}, unmarshalErr)
 		return fmt.Errorf("decode transcribe response: %w", unmarshalErr)
 	}
+	usage, _ := genai.Parse(parsed.GenAI)
+	genai.ObserveOperation(transcribeOperation, time.Since(started), usage, nil)
 	segments := make([]core.TranscriptSegment, 0, len(parsed.Segments)+1)
 	for _, segment := range parsed.Segments {
 		segments = append(segments, core.TranscriptSegment{

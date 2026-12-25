@@ -16,6 +16,7 @@ func RegisterRoutes(mux *http.ServeMux, s *core.Server) {
 func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	h := newHandlersWithAudit(s, audit)
 	registerMCPRoute(mux, s, audit)
+	registerMCPOAuthRoutes(mux, s)
 	mux.HandleFunc("GET /api/v1/streams", h.handleStreams)
 	mux.HandleFunc("GET /api/v1/server/info", h.handleServerInfo)
 	mux.HandleFunc("GET /api/v1/server/stats", h.handleServerStats)
@@ -54,6 +55,7 @@ func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	mux.HandleFunc("GET /api/v1/streams/", h.handleStreamDetail)
 	mux.HandleFunc("GET /console", h.handleConsole)
 	mux.HandleFunc("GET /console/publish", h.handleConsole)
+	mux.HandleFunc("GET /console/ai", h.handleConsole)
 	mux.HandleFunc("GET /console/cert.pem", h.handleCertDownload)
 	mux.HandleFunc("GET /debug/webrtc", h.handleDebugWebRTC)
 	mux.Handle("GET /console/static/", staticHandler())

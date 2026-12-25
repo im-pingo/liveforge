@@ -54,9 +54,11 @@ At least one of `snapshot` or `clip` must be enabled.
    bounded last error without blocking the alarm path.
 2. The device ID is resolved through the GB28181 catalog. An alarm whose
    device has no live matching channel increments `unresolved` and is skipped.
-3. The snapshot request waits for the next video keyframe and runs the same
+3. The snapshot request decodes the newest GOP-cache keyframe immediately
+   (falling back to waiting for the next video keyframe) and runs the same
    ffmpeg path as `POST /api/v1/captures/snapshot/{stream_key}`. A clip, when
-   enabled, uses the capture clip worker and waits up to `timeout`.
+   enabled, uses the capture clip worker, includes the GOP-cache pre-roll, and
+   waits up to `timeout`.
 4. Up to `max_recent_events` analysis events retained for that stream are
    copied into the event.
 5. `EventAlarmEnriched` is emitted asynchronously. Capture failures do not

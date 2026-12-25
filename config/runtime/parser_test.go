@@ -193,15 +193,34 @@ func TestClassifyClusterPolicyAndTransportPaths(t *testing.T) {
 	}
 }
 
+func TestClassifyClusterPeerPaths(t *testing.T) {
+	for _, path := range []string{
+		"cluster.peers.members", "cluster.peers.node_id", "cluster.peers.sync_interval",
+		"cluster.peers.timeout", "cluster.peers.stale_after",
+	} {
+		if got := classifyPath(path); got != ChangeHot {
+			t.Errorf("classifyPath(%q) = %q, want hot", path, got)
+		}
+	}
+	for _, path := range []string{"cluster.peers.enabled", "cluster.peers.event_buffer", "cluster.peers.max_event_bytes", "quota.scope"} {
+		if got := classifyPath(path); got != ChangeRestart {
+			t.Errorf("classifyPath(%q) = %q, want restart", path, got)
+		}
+	}
+}
+
 func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
 		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
 		"stream.gop_cache_num", "auth.subscribe.callback.url", "notify.http.endpoints",
 		"dvr.window", "api.auth.tokens", "api.console.role",
+		"api.oauth.enabled", "api.oauth.resource", "api.oauth.authorization_servers", "api.oauth.scopes_supported",
 		"quota.tenants",
 		"http_stream.hls.segment_duration", "http_stream.dash.playlist_size", "http_stream.llhls.container",
 		"http_stream.llhls.segment_duration",
 		"webrtc.gcc.max_bitrate",
+		"alarm_enrich.stream_pattern", "alarm_enrich.timeout", "alarm_enrich.max_recent_events",
+		"alarm_enrich.broadcast.text", "alarm_enrich.broadcast.cooldown",
 	} {
 		if got := classifyPath(path); got != ChangeHot {
 			t.Errorf("classifyPath(%q)=%q want hot_reload", path, got)
@@ -209,8 +228,10 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	}
 	for _, path := range []string{
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
-		"quota.enabled", "quota.window",
+		"quota.enabled", "quota.window", "quota.scope",
 		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path",
+		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
+		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",
 	} {
 		if got := classifyPath(path); got != ChangeRestart {
 			t.Errorf("classifyPath(%q)=%q want restart_required", path, got)

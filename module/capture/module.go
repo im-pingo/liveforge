@@ -34,6 +34,7 @@ type Module struct {
 	cfg     atomic.Pointer[config.CaptureConfig]
 	store   *Store
 	command commandFunc
+	metrics *captureMetrics
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -74,6 +75,7 @@ func NewModule() *Module {
 		ctx:     ctx,
 		cancel:  cancel,
 		command: exec.CommandContext,
+		metrics: newCaptureMetrics(),
 		clips:   make(chan *clipRequest),
 	}
 	m.lastError.Store("")
@@ -114,7 +116,7 @@ func (m *Module) Init(s *core.Server) error {
 		return err
 	}
 	m.store = store
-	m.store.onReady = m.recordArtifactBytes
+	m.store.onReady = m.onArtifactReady
 	if objects != nil {
 		reapCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		store.ReapObjects(reapCtx, time.Now())
@@ -259,6 +261,24 @@ func (m *Module) allowCapture(streamKey string) error {
 		return err
 	}
 	return nil
+}
+
+// onArtifactReady records completed artifact bytes and publishes the capture
+// event consumed by control-plane subscriptions and metrics.
+func (m *Module) onArtifactReady(artifact Artifact) {
+	m.recordArtifactBytes(artifact)
+	if m.server == nil {
+		return
+	}
+	if err := m.server.GetEventBus().Emit(core.EventCapture, &core.EventContext{
+		StreamKey: artifact.StreamKey,
+		Extra: map[string]any{
+			"capture_id": artifact.ID,
+			"kind":       string(artifact.Kind),
+		},
+	}); err != nil {
+		slog.Error("capture event admission failed", "module", "capture", "id", artifact.ID, "error", err)
+	}
 }
 
 // recordArtifactBytes accounts completed artifact bytes against the tenant's

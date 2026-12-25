@@ -25,6 +25,7 @@ type Publisher struct {
 	info                atomic.Pointer[avframe.MediaInfo]
 	streamInstanceID    uint64
 	publisherGeneration uint64
+	relay               bool
 }
 
 var publisherSequence atomic.Uint64
@@ -60,6 +61,10 @@ func (p *Publisher) MediaInfo() *avframe.MediaInfo { return p.info.Load() }
 // Close disconnects the publisher.
 func (p *Publisher) Close() error { return p.conn.Close() }
 
+// ClusterRelay reports whether the stream ID carried a verified cluster relay
+// marker. Tenant quota counts relays once, on the origin node.
+func (p *Publisher) ClusterRelay() bool { return p.relay }
+
 // Run reads MPEG-TS packets from the SRT connection and demuxes them
 // into AVFrames written to the stream. It blocks until the connection
 // is closed or an error occurs.
@@ -84,6 +89,9 @@ func (p *Publisher) Run() {
 		PublisherID:         p.ID(),
 		Protocol:            "srt",
 		RemoteAddr:          p.conn.RemoteAddr().String(),
+	}
+	if p.relay {
+		lifecycleCtx.Extra = map[string]any{core.ExtraClusterRelay: true}
 	}
 	if err := p.eventBus.EmitAsync(core.EventPublish, lifecycleCtx); err != nil {
 		stream.RemovePublisherIf(p)

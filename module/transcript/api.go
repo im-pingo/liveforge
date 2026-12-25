@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -87,7 +88,8 @@ func (m *Module) handleIngest(w http.ResponseWriter, r *http.Request) {
 		segment.Text = m.redactText(segment.Text)
 		segments = append(segments, segment)
 	}
-	m.store.add(streamKey, segments, *cfg)
+	evicted := m.store.add(streamKey, segments, *cfg)
+	m.persistAdded(streamKey, evicted)
 	m.accepted.Add(uint64(len(segments))) // #nosec G115 -- segment count is positive and bounded.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accepted": len(segments),
@@ -215,8 +217,66 @@ func (m *Module) handleClear(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	m.store.clear(streamKey)
+	if err := m.clearStream(streamKey); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errTranscriptPersist.Error()})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"cleared": true, "stream_key": streamKey})
+}
+
+func (m *Module) handleEraseAll(w http.ResponseWriter, r *http.Request) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errDisabled.Error()})
+		return
+	}
+	if strings.TrimSpace(r.URL.Query().Get("confirm")) != "erase_all" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "erasing every transcript requires confirm=erase_all"})
+		return
+	}
+	erased, err := m.eraseAllStreams()
+	if err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errTranscriptPersist.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"erased": erased})
+}
+
+// handleExport returns every retained transcript as one bulk document. The
+// per-stream query endpoint remains the bounded view; export is intended for
+// compliance export and backup.
+func (m *Module) handleExport(w http.ResponseWriter, r *http.Request) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": errDisabled.Error()})
+		return
+	}
+	keys := m.store.keys()
+	sort.Strings(keys)
+	transcripts := make([]transcriptDoc, 0, len(keys))
+	for _, key := range keys {
+		segments := m.store.export(key, cfg.Retention)
+		if len(segments) == 0 {
+			continue
+		}
+		transcripts = append(transcripts, transcriptDoc{StreamKey: key, Segments: segments})
+	}
+	switch format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format"))); format {
+	case "", "json":
+		writeJSON(w, http.StatusOK, map[string]any{"count": len(transcripts), "transcripts": transcripts})
+	case "ndjson":
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		enc := json.NewEncoder(w)
+		for _, transcript := range transcripts {
+			if err := enc.Encode(transcript); err != nil {
+				return
+			}
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "format must be json or ndjson"})
+	}
 }
 
 func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {

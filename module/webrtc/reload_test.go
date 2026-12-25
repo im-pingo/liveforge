@@ -90,5 +90,8 @@ func TestOnReloadReplacesSignalingRateLimiter(t *testing.T) {
 		if attempt == 1 && resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("second request status=%d want=429", resp.StatusCode)
 		}
+		if attempt == 1 && resp.Header.Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatal("429 response has no CORS headers, so browsers cannot read it")
+		}
 	}
 }
