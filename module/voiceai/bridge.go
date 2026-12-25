@@ -317,9 +317,11 @@ func (b *bridge) requestMark(name string) {
 }
 
 func (b *bridge) emitMark(name string) {
+	// Count before sending: once the backend has the receipt, the status
+	// counters must already include it.
+	b.module.marks.Add(1)
 	played := true
 	b.sendControl(controlMessage{Type: "mark", Name: name, Played: &played})
-	b.module.marks.Add(1)
 }
 
 // playbackClock advances the estimated playback position while queued audio
