@@ -43,8 +43,12 @@ func TestValidateModerationConfigRejectsInvalidValues(t *testing.T) {
 		{"negative score", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", MinScore: -0.1}} }, "min_score"},
 		{"score above one", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", MinScore: 1.1}} }, "min_score"},
 		{"unknown action", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "drop"}} }, "action"},
-		{"negative rule duration", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "mute", Duration: -time.Second}} }, "duration"},
-		{"large rule duration", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "cut", Duration: 11 * time.Minute}} }, "duration"},
+		{"negative rule duration", func(c *ModerationConfig) {
+			c.Rules = []ModerationRule{{Type: "x", Action: "mute", Duration: -time.Second}}
+		}, "duration"},
+		{"large rule duration", func(c *ModerationConfig) {
+			c.Rules = []ModerationRule{{Type: "x", Action: "cut", Duration: 11 * time.Minute}}
+		}, "duration"},
 		{"slate without slate stream", func(c *ModerationConfig) { c.Rules = []ModerationRule{{Type: "x", Action: "slate"}} }, "slate_stream"},
 		{"negative slate duration", func(c *ModerationConfig) { c.SlateDuration = -time.Second }, "slate_duration"},
 		{"large slate duration", func(c *ModerationConfig) { c.SlateDuration = 11 * time.Minute }, "slate_duration"},

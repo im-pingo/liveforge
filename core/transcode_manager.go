@@ -129,14 +129,14 @@ type transcodeOutput struct {
 // It is attached to a Stream and creates TranscodedTracks lazily when a subscriber
 // requests conversion or needs to follow same-generation source codec epochs.
 type TranscodeManager struct {
-	mu                 sync.Mutex
-	tracks             map[avframe.CodecType]*TranscodedTrack // legacy audio + video tracks
-	audioTracks        map[avframe.CodecType]*TranscodedTrack // WebRTC audio-only tracks
-	viewerTracks       map[avframe.CodecType]*TranscodedTrack // viewer tracks (output delay + directives)
-	viewerAudioTracks  map[avframe.CodecType]*TranscodedTrack // viewer audio-only tracks
-	stream             *Stream
-	registry           *audiocodec.Registry
-	bufSize            int
+	mu                sync.Mutex
+	tracks            map[avframe.CodecType]*TranscodedTrack // legacy audio + video tracks
+	audioTracks       map[avframe.CodecType]*TranscodedTrack // WebRTC audio-only tracks
+	viewerTracks      map[avframe.CodecType]*TranscodedTrack // viewer tracks (output delay + directives)
+	viewerAudioTracks map[avframe.CodecType]*TranscodedTrack // viewer audio-only tracks
+	stream            *Stream
+	registry          *audiocodec.Registry
+	bufSize           int
 }
 
 // NewTranscodeManager creates a TranscodeManager for the given stream.
