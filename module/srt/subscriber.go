@@ -25,6 +25,9 @@ type Subscriber struct {
 	id        string
 	skipCfg   *config.SkipTrackerConfig
 	closed    chan struct{}
+	// relay marks an edge's origin pull, which is counted as a relay leg
+	// rather than a viewer.
+	relay bool
 }
 
 var subscriberSequence atomic.Uint64
@@ -58,7 +61,11 @@ func (s *Subscriber) Run() {
 	}
 
 	pending := stream.ViewerSnapshot()
-	releaseSubscriber, err := stream.AddSubscriberForGeneration("srt", pending.Generation)
+	protocol := "srt"
+	if s.relay {
+		protocol = core.RelaySubscriberProtocol("srt")
+	}
+	releaseSubscriber, err := stream.AddSubscriberForGeneration(protocol, pending.Generation)
 	if err != nil {
 		slog.Error("add subscriber error", "module", "srt", "stream", s.streamKey, "error", err)
 		return

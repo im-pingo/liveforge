@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/pkg/audiocodec"
@@ -19,6 +20,7 @@ type StreamHub struct {
 	limits            config.LimitsConfig
 	eventBus          *EventBus
 	audioCodecEnabled bool
+	usage             atomic.Pointer[streamUsageHolder]
 }
 
 type orderedStream struct {
@@ -99,6 +101,7 @@ func (h *StreamHub) GetOrCreateWithCreated(key string) (*Stream, bool, error) {
 	}
 
 	s := NewStream(key, h.config, h.limits, h.eventBus)
+	s.usage = &h.usage
 	s.setDestroyCallback(func() { h.removeIfCurrent(key, s) })
 	if h.audioCodecEnabled {
 		s.transcodeManager = NewTranscodeManager(s, audiocodec.Global(), h.config.RingBufferSize)

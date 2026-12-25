@@ -1,10 +1,12 @@
 package quota
 
 import (
+	"container/list"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,10 +17,24 @@ import (
 
 const apiPrefix = "/api/v1/quota"
 
+// publishReservationTTL bounds how long an admitted publish holds a tenant
+// publisher slot before its publisher attaches. Protocol adapters attach
+// within one handshake, so an expired reservation means the publish failed
+// after admission.
+const publishReservationTTL = 10 * time.Second
+
 // Module enforces per-tenant limits on publishers, subscribers, analysis
-// sessions, voice calls, and capture artifacts. Enforcement is in-process and
-// stateless: concurrent limits reject new work, and cost metrics are kept in a
-// bounded rolling window per tenant.
+// sessions, voice calls, and capture artifacts. Concurrent limits reject new
+// work, and cost metrics are kept in a bounded rolling window per tenant.
+//
+// Publisher and subscriber usage is the live attachment state reported by the
+// stream hub, so it is released on every teardown path, including
+// asynchronously delivered stop events and streams destroyed without a stop
+// event. Synchronous admission hooks only decide whether new work may start.
+// Cluster relays are counted once, on the node where the stream originated.
+// Subscriber admission is a soft check: browsers of HLS and DASH authorize
+// through the same hook without attaching, so a burst of concurrent
+// subscribes can briefly overshoot max_subscribers until attachments settle.
 type Module struct {
 	server *core.Server
 	cfg    atomic.Pointer[config.QuotaConfig]
@@ -27,20 +43,50 @@ type Module struct {
 	tenants *tenantSet
 	states  map[string]*tenantState
 
-	// Active admissions keyed by stable identity. Values record the tenant name
-	// at admission time so releases stay correct across config reloads.
-	publishers      map[string]string
-	subscribers     map[string]string
-	analyzeSessions map[string]string
-	voiceCalls      map[string]string
+	// Live attachments keyed by stable identity. Values record the tenant that
+	// currently matches the stream; a reload re-matches them so a renamed or
+	// re-added tenant counts work that is still live, and releases land on
+	// whichever tenant matches at release time.
+	publishers       map[string]string
+	publisherStreams map[string]int            // stream key -> attached publishers
+	subscribers      map[string]map[string]int // stream key -> tenant -> count
+	analyzeSessions  map[string]trackedLease
+	voiceCalls       map[string]trackedLease
+
+	// Admitted publishes whose publisher has not attached yet, keyed by
+	// stream key. A stream has at most one publisher, so one reservation per
+	// stream keeps concurrent admissions from overshooting max_publishers.
+	// Only tenants with a publisher limit reserve slots. reservationOrder
+	// sorts reservations by expiry so pruning visits only expired entries.
+	reservations     map[string]publishReservation
+	reservationOrder *list.List
+
+	// peers reports usage held by other cluster nodes. It is resolved lazily
+	// because the cluster module may initialize after quota.
+	peers     core.ClusterQuotaSource
+	peersOnce sync.Once
 
 	now func() time.Time
+}
+
+type publishReservation struct {
+	tenant  string
+	expires time.Time
+	elem    *list.Element
+}
+
+// trackedLease is a live analysis session or voice call. The stream key lets
+// a reload re-match the lease against the new tenant list.
+type trackedLease struct {
+	tenant    string
+	streamKey string
 }
 
 type tenantState struct {
 	limits config.QuotaTenantConfig
 
 	publishers      int
+	reserved        int
 	subscribers     int
 	analyzeSessions int
 	voiceCalls      int
@@ -66,7 +112,8 @@ func NewModule() *Module {
 // Name returns the module name.
 func (m *Module) Name() string { return "quota" }
 
-// Init compiles tenant policies and registers the status endpoint.
+// Init compiles tenant policies, starts usage observation, and registers the
+// status endpoint.
 func (m *Module) Init(s *core.Server) error {
 	m.server = s
 	cfg := s.Config().Quota
@@ -79,7 +126,8 @@ func (m *Module) Init(s *core.Server) error {
 		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
 
 	if cfg.Enabled {
-		slog.Info("enabled", "module", "quota", "tenants", len(cfg.Tenants), "window", m.window().String())
+		s.StreamHub().SetUsageObserver(m)
+		slog.Info("enabled", "module", "quota", "tenants", len(cfg.Tenants), "window", m.window().String(), "scope", m.scope())
 	} else {
 		slog.Info("disabled", "module", "quota")
 	}
@@ -87,23 +135,30 @@ func (m *Module) Init(s *core.Server) error {
 }
 
 // Hooks returns synchronous admission hooks. Quota runs after authentication
-// (priority 10) so rejected credentials never consume tenant capacity.
+// (priority 10) and after the cluster relay marker (priority 5), so rejected
+// credentials never consume tenant capacity and verified relays are exempt.
+// Releases come from the stream hub's usage observer, not from stop events.
 func (m *Module) Hooks() []core.HookRegistration {
 	if !m.enabled() {
 		return nil
 	}
 	return []core.HookRegistration{
 		{Event: core.EventPublish, Mode: core.HookSync, Priority: 15, Consumer: "quota", Handler: m.onPublish},
-		{Event: core.EventPublishStop, Mode: core.HookSync, Priority: 15, Consumer: "quota", Handler: m.onPublishStop},
 		{Event: core.EventSubscribe, Mode: core.HookSync, Priority: 15, Consumer: "quota", Handler: m.onSubscribe},
-		{Event: core.EventSubscribeStop, Mode: core.HookSync, Priority: 15, Consumer: "quota", Handler: m.onSubscribeStop},
 	}
 }
 
-// OnReload applies tenant policy changes. The enabled flag and window are
-// restart settings; tenant limits and patterns are hot.
+// OnReload applies tenant policy changes. The enabled flag, window, and scope
+// are restart settings; tenant limits and patterns are hot.
 func (m *Module) OnReload(s *core.Server) error {
 	cfg := s.Config().Quota
+	current := m.cfg.Load()
+	if current != nil {
+		// Keep restart-only settings until the process restarts.
+		cfg.Enabled = current.Enabled
+		cfg.Window = current.Window
+		cfg.Scope = current.Scope
+	}
 	m.cfg.Store(&cfg)
 	m.mu.Lock()
 	m.rebuildLocked(cfg)
@@ -111,8 +166,13 @@ func (m *Module) OnReload(s *core.Server) error {
 	return nil
 }
 
-// Close is a no-op for the quota module.
-func (m *Module) Close() error { return nil }
+// Close detaches the usage observer.
+func (m *Module) Close() error {
+	if m.server != nil && m.enabled() {
+		m.server.StreamHub().SetUsageObserver(nil)
+	}
+	return nil
+}
 
 func (m *Module) enabled() bool {
 	cfg := m.cfg.Load()
@@ -127,9 +187,44 @@ func (m *Module) window() time.Duration {
 	return time.Hour
 }
 
-// rebuildLocked compiles policies and keeps rolling metrics for tenants that
-// survive a reload. Removed tenants drop their state; their active admissions
-// become no-ops on release.
+func (m *Module) scope() string {
+	cfg := m.cfg.Load()
+	if cfg != nil && cfg.Scope == config.QuotaScopeCluster {
+		return config.QuotaScopeCluster
+	}
+	return config.QuotaScopeLocal
+}
+
+// peerSource returns the cluster usage source when cluster.peers is enabled.
+func (m *Module) peerSource() core.ClusterQuotaSource {
+	m.peersOnce.Do(func() {
+		if m.server == nil {
+			return
+		}
+		if source, ok := m.server.ModuleByName("cluster").(core.ClusterQuotaSource); ok && source.ClusterPeersEnabled() {
+			m.peers = source
+		}
+	})
+	return m.peers
+}
+
+// peerUsage returns the usage other nodes reported for a tenant when the
+// cluster scope is active. It never holds m.mu.
+func (m *Module) peerUsage(tenant string) core.QuotaUsage {
+	if m.scope() != config.QuotaScopeCluster {
+		return core.QuotaUsage{}
+	}
+	source := m.peerSource()
+	if source == nil {
+		return core.QuotaUsage{}
+	}
+	return source.PeerTenantUsage(tenant)
+}
+
+// rebuildLocked compiles policies, keeps rolling metrics for tenants that
+// survive a reload, and re-matches every live attachment against the new
+// tenant list. Live counters are recomputed from the tracked attachments, so
+// renamed, re-added, or re-patterned tenants count work that is still live.
 func (m *Module) rebuildLocked(cfg config.QuotaConfig) {
 	m.tenants = compileTenants(cfg)
 	if m.states == nil {
@@ -139,13 +234,19 @@ func (m *Module) rebuildLocked(cfg config.QuotaConfig) {
 		m.publishers = make(map[string]string)
 	}
 	if m.subscribers == nil {
-		m.subscribers = make(map[string]string)
+		m.subscribers = make(map[string]map[string]int)
 	}
 	if m.analyzeSessions == nil {
-		m.analyzeSessions = make(map[string]string)
+		m.analyzeSessions = make(map[string]trackedLease)
 	}
 	if m.voiceCalls == nil {
-		m.voiceCalls = make(map[string]string)
+		m.voiceCalls = make(map[string]trackedLease)
+	}
+	if m.reservations == nil {
+		m.reservations = make(map[string]publishReservation)
+	}
+	if m.reservationOrder == nil {
+		m.reservationOrder = list.New()
 	}
 	next := make(map[string]*tenantState, len(cfg.Tenants))
 	for _, tenant := range cfg.Tenants {
@@ -154,106 +255,299 @@ func (m *Module) rebuildLocked(cfg config.QuotaConfig) {
 			state = &tenantState{window: newRollingWindow(m.window())}
 		}
 		state.limits = tenant
+		state.publishers, state.reserved, state.subscribers = 0, 0, 0
+		state.analyzeSessions, state.voiceCalls = 0, 0
 		next[tenant.Name] = state
 	}
 	m.states = next
+
+	streams := make(map[string]int, len(m.publisherStreams))
+	for key := range m.publishers {
+		streamKey, _, _ := strings.Cut(key, "\x00")
+		name, state := m.tenantForLocked(streamKey)
+		m.publishers[key] = name
+		streams[streamKey]++
+		if state != nil {
+			state.publishers++
+		}
+	}
+	m.publisherStreams = streams
+
+	subs := make(map[string]map[string]int, len(m.subscribers))
+	for streamKey, byTenant := range m.subscribers {
+		total := 0
+		for _, count := range byTenant {
+			total += count
+		}
+		if total <= 0 {
+			continue
+		}
+		name, state := m.tenantForLocked(streamKey)
+		subs[streamKey] = map[string]int{name: total}
+		if state != nil {
+			state.subscribers += total
+		}
+	}
+	m.subscribers = subs
+
+	for id, lease := range m.analyzeSessions {
+		name, state := m.tenantForLocked(lease.streamKey)
+		lease.tenant = name
+		m.analyzeSessions[id] = lease
+		if state != nil {
+			state.analyzeSessions++
+		}
+	}
+	for id, lease := range m.voiceCalls {
+		name, state := m.tenantForLocked(lease.streamKey)
+		lease.tenant = name
+		m.voiceCalls[id] = lease
+		if state != nil {
+			state.voiceCalls++
+		}
+	}
+
+	// Expired reservations are dropped; the rest re-match by stream key.
+	m.pruneReservationsLocked(m.now())
+	for streamKey, reservation := range m.reservations {
+		name, state := m.tenantForLocked(streamKey)
+		if state == nil {
+			m.removeReservationLocked(streamKey, reservation, false)
+			continue
+		}
+		reservation.tenant = name
+		m.reservations[streamKey] = reservation
+		state.reserved++
+	}
 }
 
+// pruneReservationsLocked drops publish reservations whose publisher never
+// attached. Reservations expire in insertion order, so only the expired
+// prefix is visited.
+func (m *Module) pruneReservationsLocked(now time.Time) {
+	for {
+		front := m.reservationOrder.Front()
+		if front == nil {
+			return
+		}
+		streamKey, _ := front.Value.(string)
+		reservation, ok := m.reservations[streamKey]
+		if !ok || reservation.elem != front {
+			m.reservationOrder.Remove(front)
+			continue
+		}
+		if now.Before(reservation.expires) {
+			return
+		}
+		m.removeReservationLocked(streamKey, reservation, true)
+	}
+}
+
+// releaseReservationLocked consumes the reservation for a stream, if any.
+func (m *Module) releaseReservationLocked(streamKey string) {
+	if reservation, ok := m.reservations[streamKey]; ok {
+		m.removeReservationLocked(streamKey, reservation, true)
+	}
+}
+
+// removeReservationLocked forgets a reservation. release reports whether the
+// reservation's tenant slot must be returned; callers that recompute counters
+// from scratch pass false.
+func (m *Module) removeReservationLocked(streamKey string, reservation publishReservation, release bool) {
+	delete(m.reservations, streamKey)
+	if reservation.elem != nil {
+		m.reservationOrder.Remove(reservation.elem)
+	}
+	if !release {
+		return
+	}
+	if state := m.states[reservation.tenant]; state != nil && state.reserved > 0 {
+		state.reserved--
+	}
+}
+
+// streamHasPublisherLocked reports whether a tenant publisher is attached to
+// the stream.
+func (m *Module) streamHasPublisherLocked(streamKey string) bool {
+	return m.publisherStreams[streamKey] > 0
+}
+
+// tenantFor returns the matching tenant's name and state.
+func (m *Module) tenantForLocked(streamKey string) (string, *tenantState) {
+	tenant, ok := m.tenants.match(streamKey)
+	if !ok {
+		return "", nil
+	}
+	state := m.states[tenant.limits.Name]
+	if state == nil {
+		return "", nil
+	}
+	return tenant.limits.Name, state
+}
+
+func (m *Module) tenantNameFor(streamKey string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	name, _ := m.tenantForLocked(streamKey)
+	return name
+}
+
+// onPublish admits a new publisher and reserves its tenant slot until the
+// publisher attaches. Verified cluster relays and unmanaged streams are
+// exempt. A stream that already holds a slot (an attached tenant publisher or
+// a pending reservation) is admitted without another slot: a stream has at
+// most one publisher, so the attempt either replaces the current one or fails
+// to attach.
 func (m *Module) onPublish(ctx *core.EventContext) error {
-	if ctx == nil {
+	if ctx == nil || core.IsClusterRelayEvent(ctx) {
 		return nil
 	}
+	name := m.tenantNameFor(ctx.StreamKey)
+	if name == "" {
+		return nil
+	}
+	peer := m.peerUsage(name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tenant, ok := m.tenants.match(ctx.StreamKey)
-	if !ok {
-		return nil
-	}
-	state := m.states[tenant.limits.Name]
+	tenant, state := m.tenantForLocked(ctx.StreamKey)
 	if state == nil {
 		return nil
 	}
-	key := publisherKey(ctx)
-	if _, exists := m.publishers[key]; exists {
+	now := m.now()
+	m.pruneReservationsLocked(now)
+	if _, reserved := m.reservations[ctx.StreamKey]; reserved || m.streamHasPublisherLocked(ctx.StreamKey) {
 		return nil
 	}
-	if limit := state.limits.MaxPublishers; limit > 0 && state.publishers >= limit {
+	limit := state.limits.MaxPublishers
+	if limit <= 0 {
+		// Unlimited tenants need no reservation: nothing to overshoot.
+		return nil
+	}
+	if state.publishers+state.reserved+peer.Publishers >= limit {
 		state.rejectedPublishers++
-		return fmt.Errorf("%w: tenant %q publisher limit %d reached", core.ErrQuotaExceeded, tenant.limits.Name, limit)
+		return fmt.Errorf("%w: tenant %q publisher limit %d reached", core.ErrQuotaExceeded, tenant, limit)
 	}
-	m.publishers[key] = tenant.limits.Name
-	state.publishers++
-	state.admittedPublishers++
+	elem := m.reservationOrder.PushBack(ctx.StreamKey)
+	m.reservations[ctx.StreamKey] = publishReservation{tenant: tenant, expires: now.Add(publishReservationTTL), elem: elem}
+	state.reserved++
 	return nil
 }
 
-func (m *Module) onPublishStop(ctx *core.EventContext) error {
-	if ctx == nil {
-		return nil
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.releasePublisherLocked(publisherKey(ctx))
-	return nil
-}
-
+// onSubscribe admits a new subscriber against live subscriber usage. Verified
+// cluster relay play legs are exempt: they feed other nodes and must connect
+// even when the origin's own subscribers have reached the limit.
 func (m *Module) onSubscribe(ctx *core.EventContext) error {
-	if ctx == nil {
+	if ctx == nil || core.IsClusterRelayEvent(ctx) {
 		return nil
 	}
+	name := m.tenantNameFor(ctx.StreamKey)
+	if name == "" {
+		return nil
+	}
+	peer := m.peerUsage(name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tenant, ok := m.tenants.match(ctx.StreamKey)
-	if !ok {
-		return nil
-	}
-	state := m.states[tenant.limits.Name]
+	tenant, state := m.tenantForLocked(ctx.StreamKey)
 	if state == nil {
 		return nil
 	}
-	key := subscriberKey(ctx)
-	if _, exists := m.subscribers[key]; exists {
-		return nil
-	}
-	if limit := state.limits.MaxSubscribers; limit > 0 && state.subscribers >= limit {
+	if limit := state.limits.MaxSubscribers; limit > 0 && state.subscribers+peer.Subscribers >= limit {
 		state.rejectedSubscribers++
-		return fmt.Errorf("%w: tenant %q subscriber limit %d reached", core.ErrQuotaExceeded, tenant.limits.Name, limit)
+		return fmt.Errorf("%w: tenant %q subscriber limit %d reached", core.ErrQuotaExceeded, tenant, limit)
 	}
-	m.subscribers[key] = tenant.limits.Name
-	state.subscribers++
-	state.admittedSubscribers++
 	return nil
 }
 
-func (m *Module) onSubscribeStop(ctx *core.EventContext) error {
-	if ctx == nil {
-		return nil
-	}
+// PublisherAttached implements core.StreamUsageObserver. Cluster relay
+// publishers (origin pulls and relay pushes) are not tenant usage.
+func (m *Module) PublisherAttached(streamKey string, pub core.Publisher) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.releaseSubscriberLocked(subscriberKey(ctx))
-	return nil
+	m.releaseReservationLocked(streamKey)
+	if core.IsRelayPublisher(pub) {
+		return
+	}
+	key := publisherKey(streamKey, pub.ID())
+	if _, exists := m.publishers[key]; exists {
+		return
+	}
+	// Track every tenant publisher, including one that currently matches no
+	// tenant, so a later reload can count it.
+	name, state := m.tenantForLocked(streamKey)
+	m.publishers[key] = name
+	m.publisherStreams[streamKey]++
+	if state != nil {
+		state.publishers++
+		state.admittedPublishers++
+	}
 }
 
-func (m *Module) releasePublisherLocked(key string) {
+// PublisherDetached implements core.StreamUsageObserver.
+func (m *Module) PublisherDetached(streamKey string, pub core.Publisher) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := publisherKey(streamKey, pub.ID())
 	name, ok := m.publishers[key]
 	if !ok {
 		return
 	}
 	delete(m.publishers, key)
+	if count := m.publisherStreams[streamKey]; count <= 1 {
+		delete(m.publisherStreams, streamKey)
+	} else {
+		m.publisherStreams[streamKey] = count - 1
+	}
 	if state := m.states[name]; state != nil && state.publishers > 0 {
 		state.publishers--
 	}
 }
 
-func (m *Module) releaseSubscriberLocked(key string) {
-	name, ok := m.subscribers[key]
-	if !ok {
+// SubscribersChanged implements core.StreamUsageObserver. Relay legs that
+// feed other cluster nodes are not tenant usage.
+func (m *Module) SubscribersChanged(streamKey, protocol string, delta int) {
+	if delta == 0 || core.IsRelaySubscriberProtocol(protocol) {
 		return
 	}
-	delete(m.subscribers, key)
-	if state := m.states[name]; state != nil && state.subscribers > 0 {
-		state.subscribers--
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if delta > 0 {
+		name, state := m.tenantForLocked(streamKey)
+		if state == nil {
+			return
+		}
+		byTenant := m.subscribers[streamKey]
+		if byTenant == nil {
+			byTenant = make(map[string]int)
+			m.subscribers[streamKey] = byTenant
+		}
+		byTenant[name] += delta
+		state.subscribers += delta
+		state.admittedSubscribers += uint64(delta)
+		return
+	}
+	// Release from the tenant that admitted the subscriber, even if a reload
+	// changed which tenant matches the stream since then.
+	remaining := -delta
+	byTenant := m.subscribers[streamKey]
+	for name, count := range byTenant {
+		if remaining == 0 {
+			break
+		}
+		release := min(count, remaining)
+		remaining -= release
+		if count == release {
+			delete(byTenant, name)
+		} else {
+			byTenant[name] = count - release
+		}
+		if state := m.states[name]; state != nil {
+			state.subscribers = max(state.subscribers-release, 0)
+		}
+	}
+	if len(byTenant) == 0 {
+		delete(m.subscribers, streamKey)
 	}
 }
 
@@ -263,24 +557,26 @@ func (m *Module) AcquireAnalyzeSession(streamKey, sessionID string) error {
 	if !m.enabled() || sessionID == "" {
 		return nil
 	}
+	name := m.tenantNameFor(streamKey)
+	if name == "" {
+		return nil
+	}
+	peer := m.peerUsage(name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, tracked := m.analyzeSessions[sessionID]; tracked {
 		return nil
 	}
-	tenant, ok := m.tenants.match(streamKey)
-	if !ok {
-		return nil
-	}
-	state := m.states[tenant.limits.Name]
+	tenant, state := m.tenantForLocked(streamKey)
 	if state == nil {
 		return nil
 	}
-	if limit := state.limits.MaxAnalyzeSessions; limit > 0 && state.analyzeSessions >= limit {
+	if limit := state.limits.MaxAnalyzeSessions; limit > 0 && state.analyzeSessions+peer.AnalyzeSessions >= limit {
 		state.rejectedAnalyze++
-		return fmt.Errorf("%w: tenant %q analysis session limit %d reached", core.ErrQuotaExceeded, tenant.limits.Name, limit)
+		return fmt.Errorf("%w: tenant %q analysis session limit %d reached", core.ErrQuotaExceeded, tenant, limit)
 	}
-	m.analyzeSessions[sessionID] = tenant.limits.Name
+	m.analyzeSessions[sessionID] = trackedLease{tenant: tenant, streamKey: streamKey}
 	state.analyzeSessions++
 	return nil
 }
@@ -292,12 +588,12 @@ func (m *Module) ReleaseAnalyzeSession(sessionID string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	name, ok := m.analyzeSessions[sessionID]
+	lease, ok := m.analyzeSessions[sessionID]
 	if !ok {
 		return
 	}
 	delete(m.analyzeSessions, sessionID)
-	if state := m.states[name]; state != nil && state.analyzeSessions > 0 {
+	if state := m.states[lease.tenant]; state != nil && state.analyzeSessions > 0 {
 		state.analyzeSessions--
 	}
 }
@@ -307,24 +603,26 @@ func (m *Module) AcquireVoiceCall(streamKey, callID string) error {
 	if !m.enabled() || callID == "" {
 		return nil
 	}
+	name := m.tenantNameFor(streamKey)
+	if name == "" {
+		return nil
+	}
+	peer := m.peerUsage(name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, tracked := m.voiceCalls[callID]; tracked {
 		return nil
 	}
-	tenant, ok := m.tenants.match(streamKey)
-	if !ok {
-		return nil
-	}
-	state := m.states[tenant.limits.Name]
+	tenant, state := m.tenantForLocked(streamKey)
 	if state == nil {
 		return nil
 	}
-	if limit := state.limits.MaxVoiceCalls; limit > 0 && state.voiceCalls >= limit {
+	if limit := state.limits.MaxVoiceCalls; limit > 0 && state.voiceCalls+peer.VoiceCalls >= limit {
 		state.rejectedVoice++
-		return fmt.Errorf("%w: tenant %q voice call limit %d reached", core.ErrQuotaExceeded, tenant.limits.Name, limit)
+		return fmt.Errorf("%w: tenant %q voice call limit %d reached", core.ErrQuotaExceeded, tenant, limit)
 	}
-	m.voiceCalls[callID] = tenant.limits.Name
+	m.voiceCalls[callID] = trackedLease{tenant: tenant, streamKey: streamKey}
 	state.voiceCalls++
 	return nil
 }
@@ -336,30 +634,33 @@ func (m *Module) ReleaseVoiceCall(callID string) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	name, ok := m.voiceCalls[callID]
+	lease, ok := m.voiceCalls[callID]
 	if !ok {
 		return
 	}
 	delete(m.voiceCalls, callID)
-	if state := m.states[name]; state != nil && state.voiceCalls > 0 {
+	if state := m.states[lease.tenant]; state != nil && state.voiceCalls > 0 {
 		state.voiceCalls--
 	}
 }
 
 // AllowCapture reports whether the tenant has capture byte budget left in the
 // rolling window. The check is advisory against concurrent requests; recorded
-// bytes are authoritative once artifacts complete.
+// bytes are authoritative once artifacts complete. With the cluster scope,
+// peers' reported window bytes count against the same budget.
 func (m *Module) AllowCapture(streamKey string) error {
 	if !m.enabled() {
 		return nil
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	tenant, ok := m.tenants.match(streamKey)
-	if !ok {
+	name := m.tenantNameFor(streamKey)
+	if name == "" {
 		return nil
 	}
-	state := m.states[tenant.limits.Name]
+	peer := m.peerUsage(name)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tenant, state := m.tenantForLocked(streamKey)
 	if state == nil {
 		return nil
 	}
@@ -368,9 +669,9 @@ func (m *Module) AllowCapture(streamKey string) error {
 		return nil
 	}
 	used, _, _ := state.window.totals(m.now())
-	if used >= limit {
+	if used+peer.CaptureBytes >= limit {
 		state.rejectedCapture++
-		return fmt.Errorf("%w: tenant %q capture byte limit %d reached", core.ErrQuotaExceeded, tenant.limits.Name, limit)
+		return fmt.Errorf("%w: tenant %q capture byte limit %d reached", core.ErrQuotaExceeded, tenant, limit)
 	}
 	return nil
 }
@@ -405,29 +706,13 @@ func (m *Module) record(streamKey string, captureBytes, analyzeBytes, voiceSecon
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tenant, ok := m.tenants.match(streamKey)
-	if !ok {
-		return
-	}
-	if state := m.states[tenant.limits.Name]; state != nil {
+	if _, state := m.tenantForLocked(streamKey); state != nil {
 		state.window.add(m.now(), captureBytes, analyzeBytes, voiceSeconds)
 	}
 }
 
-func publisherKey(ctx *core.EventContext) string {
-	id := ctx.PublisherID
-	if id == "" {
-		id = ctx.RemoteAddr
-	}
-	return ctx.StreamKey + "\x00" + id
-}
-
-func subscriberKey(ctx *core.EventContext) string {
-	id := ctx.SubscriberID
-	if id == "" {
-		id = ctx.RemoteAddr
-	}
-	return ctx.StreamKey + "\x00" + id
+func publisherKey(streamKey, publisherID string) string {
+	return streamKey + "\x00" + publisherID
 }
 
 func (m *Module) handleStatus(w http.ResponseWriter, _ *http.Request) {

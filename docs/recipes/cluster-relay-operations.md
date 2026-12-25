@@ -136,6 +136,106 @@ If management auth is configured but no usable admin token exists, signaling fai
 
 Peer HTTP error bodies are bounded and redacted. Tokens, credentials, query secrets, arbitrary upstream bodies, and unbounded error content must not appear in status, API errors, or logs.
 
+## Relay Markers
+
+With `cluster.relay_token` set, relays identify themselves so the receiving node
+can treat them as relays rather than clients:
+
+- RTMP push and origin pull append `?cluster_relay=<hex>` to the stream name,
+  and SRT push and origin pull append it to the stream ID query. The value is
+  HMAC-SHA256 over the role, a NUL byte, and the stream key, keyed by the relay
+  token and truncated to 16 bytes. Forward pushes use the `publish` role and
+  origin pulls use the `play` role, so a marker observed on a play leg cannot
+  be replayed as a publish, and a publish marker cannot be replayed as a play
+  leg. The receiving `cluster` module verifies publish markers in the
+  synchronous publish hook and play markers in the subscribe hook, setting
+  `cluster_relay=true` on the event.
+- RTP and GB28181 pushes are relays by construction: their signaling is
+  authenticated, so the receiving node marks the publish event without a URL
+  marker. Pull legs created by RTP/GB signaling are attached as
+  `cluster-rtp` / `cluster-gb28181` subscribers.
+- RTSP relays carry no marker.
+
+A verified relay publish is skipped by `analyze.cluster_dedup` and is not
+tenant quota usage. A verified relay pull leg is counted under a `cluster-`
+prefixed protocol (for example `cluster-rtmp`) in stream subscriber counts and
+`liveforge_stream_subscribers`, and is not tenant quota usage. A missing or
+mismatched token disables marking; relays then count as ordinary clients.
+Markers never appear in logs or relay status, which show only scheme, host, and
+path.
+
+## Peer Exchange
+
+`cluster.peers` lets nodes share per-tenant quota usage and recent AI events.
+It requires `cluster.forward` or `cluster.origin` and `cluster.relay_token`.
+
+```yaml
+cluster:
+  relay_token: "${LIVEFORGE_CLUSTER_RELAY_TOKEN}"
+  allowed_hosts: [10.0.0.2:8090, 10.0.0.3:8090]
+  origin:
+    enabled: true
+  peers:
+    enabled: true
+    node_id: edge-1          # defaults to server.name
+    members: [10.0.0.2:8090, 10.0.0.3:8090]
+    sync_interval: 5s        # 1s-1m
+    timeout: 2s              # 100ms up to sync_interval
+    stale_after: 15s         # sync_interval-10m
+    event_buffer: 256        # 0 disables AI event sharing; max 4096
+    max_event_bytes: 8192    # 256-65536
+```
+
+- Members are peer API addresses, `host:port` or `http(s)://host:port`, with no
+  path, query, or credentials. Bare `host:port` follows this node's API TLS
+  mode. When `cluster.allowed_hosts` is set, every member must be in it. List
+  the other nodes only; at most 64 members.
+- Every node polls each member's `GET /api/v1/cluster/peer/state` every
+  `sync_interval` with `Authorization: Bearer <cluster.relay_token>`. Peer
+  endpoints accept only the relay token: management tokens and console
+  sessions are rejected with 401, so management credentials never travel
+  between nodes. Each node reports only its local usage.
+- Usage from a peer counts toward `quota.scope: cluster` while its last success
+  is within `stale_after`. Peer status, including bounded errors without URLs,
+  appears in `peers` of `GET /api/v1/quota/status`.
+- `enabled`, `event_buffer`, and `max_event_bytes` require a restart. Members,
+  `node_id`, `sync_interval`, `timeout`, and `stale_after` are hot; removing a
+  member drops its usage immediately.
+
+### Cluster AI events
+
+Each node keeps its last `event_buffer` analysis, moderation, alarm, enriched
+alarm, and AIGC events in a bounded ring. Text is redacted by the `privacy`
+module before it is buffered, and a payload larger than `max_event_bytes` is
+kept without its data and flagged `truncated`.
+
+Each peer event response is bounded by a 4 MiB byte budget: events whose
+payload does not fit keep their metadata with `extra` dropped and `truncated`
+set, and the response reports `truncated` when it was cut short. Peer-reported
+usage is clamped to non-negative sane bounds before it is counted, so a buggy
+or hostile peer cannot overflow local admission arithmetic. A sync that is in
+flight when a member is removed does not recreate that member's record.
+
+`GET /api/v1/cluster/ai-events` (`cluster:read`) merges this node's events with
+every peer's, newest first:
+
+```bash
+curl -s -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  'http://127.0.0.1:8090/api/v1/cluster/ai-events?limit=50&event=on_alarm'
+```
+
+Query parameters: `limit` (1-500, default 100), `stream_key` (exact match), and
+`event` (`on_analysis`, `on_moderation`, `on_alarm`, `on_alarm_enriched`,
+`on_aigc`). The response lists `events` (each with `node`, `seq`, `event`,
+`stream_key`, `time`, redacted `extra`, and `truncated`), `nodes` with a per-node
+`ok`, event count, and bounded `error`, and `truncated` when more events matched
+than `limit` or a peer bounded its response. An unreachable peer is reported in `nodes` and never fails the
+listing. Peers serve their buffer at `GET /api/v1/cluster/peer/ai-events`,
+which accepts only the relay token.
+
+The ring is in memory; events are lost on restart. Use notification webhooks or
+`transcript`/`moderation` persistence for durable history.
+
 ## Metrics And Diagnostics
 
 ```text

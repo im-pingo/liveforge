@@ -193,6 +193,22 @@ func TestClassifyClusterPolicyAndTransportPaths(t *testing.T) {
 	}
 }
 
+func TestClassifyClusterPeerPaths(t *testing.T) {
+	for _, path := range []string{
+		"cluster.peers.members", "cluster.peers.node_id", "cluster.peers.sync_interval",
+		"cluster.peers.timeout", "cluster.peers.stale_after",
+	} {
+		if got := classifyPath(path); got != ChangeHot {
+			t.Errorf("classifyPath(%q) = %q, want hot", path, got)
+		}
+	}
+	for _, path := range []string{"cluster.peers.enabled", "cluster.peers.event_buffer", "cluster.peers.max_event_bytes", "quota.scope"} {
+		if got := classifyPath(path); got != ChangeRestart {
+			t.Errorf("classifyPath(%q) = %q, want restart", path, got)
+		}
+	}
+}
+
 func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
 		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
@@ -212,7 +228,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	}
 	for _, path := range []string{
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
-		"quota.enabled", "quota.window",
+		"quota.enabled", "quota.window", "quota.scope",
 		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path",
 		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
 		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",

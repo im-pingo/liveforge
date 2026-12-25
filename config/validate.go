@@ -114,6 +114,12 @@ func Validate(cfg *Config) error {
 	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
+	if err := ValidateClusterPeersConfig(cfg.Cluster); err != nil {
+		return err
+	}
+	if err := validateQuotaScope(cfg.Quota, cfg.Cluster); err != nil {
+		return err
+	}
 	if err := ValidatePrivacyConfig(cfg.Privacy); err != nil {
 		return err
 	}

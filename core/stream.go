@@ -134,6 +134,7 @@ type Stream struct {
 	transcodeManager         *TranscodeManager
 	destroyCallback          func()
 	destroyOnce              sync.Once
+	usage                    *atomic.Pointer[streamUsageHolder]
 	simulcast                *SimulcastFamily
 	aigcMu                   sync.Mutex
 	aigc                     *AIGCState
@@ -386,6 +387,9 @@ func (s *Stream) SetPublisher(pub Publisher) error {
 	if publisherID != "" {
 		s.usedPublisherIDs[publisherID] = struct{}{}
 	}
+	if observer := s.usageObserver(); observer != nil {
+		observer.PublisherAttached(s.key, pub)
+	}
 
 	return nil
 }
@@ -418,6 +422,9 @@ func (s *Stream) removePublisherLocked() {
 		return
 	}
 	s.closeGenerationLocked()
+	if observer := s.usageObserver(); observer != nil && !isNilPublisher(s.publisher) {
+		observer.PublisherDetached(s.key, s.publisher)
+	}
 	s.publisher = nil
 	s.state = StreamStateNoPublisher
 	s.startupReady = false
@@ -612,6 +619,9 @@ func (s *Stream) Close() {
 
 	publisher := s.publisher
 	s.publisher = nil
+	if observer := s.usageObserver(); observer != nil && !isNilPublisher(publisher) {
+		observer.PublisherDetached(s.key, publisher)
+	}
 
 	s.closeGenerationLocked()
 	s.startupReady = false
@@ -1294,6 +1304,9 @@ func (s *Stream) addSubscriberLocked(protocol string) error {
 
 	s.subscribers[protocol]++
 	s.subscriberTotal.Add(1)
+	if observer := s.usageObserver(); observer != nil {
+		observer.SubscribersChanged(s.key, protocol, 1)
+	}
 
 	// Update feedback router with new subscriber count
 	s.feedbackRouter.SetSubscriberCount(s.totalSubscribers())
@@ -1348,6 +1361,9 @@ func (s *Stream) removeSubscriberForGeneration(protocol string, generation uint6
 	if s.subscribers[protocol] > 0 {
 		s.subscribers[protocol]--
 		s.subscriberTotal.Add(-1)
+		if observer := s.usageObserver(); observer != nil {
+			observer.SubscribersChanged(s.key, protocol, -1)
+		}
 		if s.subscribers[protocol] == 0 {
 			delete(s.subscribers, protocol)
 		}
@@ -1363,6 +1379,9 @@ func (s *Stream) RemoveSubscriber(protocol string) {
 	if s.subscribers[protocol] > 0 {
 		s.subscribers[protocol]--
 		s.subscriberTotal.Add(-1)
+		if observer := s.usageObserver(); observer != nil {
+			observer.SubscribersChanged(s.key, protocol, -1)
+		}
 	}
 	if s.subscribers[protocol] == 0 {
 		delete(s.subscribers, protocol)

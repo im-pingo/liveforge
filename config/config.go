@@ -549,6 +549,34 @@ type ClusterConfig struct {
 	// AllowedHosts restricts scheduler-returned peer targets to these
 	// host[:port] values. Empty disables the restriction.
 	AllowedHosts []string `yaml:"allowed_hosts"`
+	// Peers enables node-to-node state exchange for cluster-wide quota usage
+	// and AI event aggregation.
+	Peers ClusterPeersConfig `yaml:"peers"`
+}
+
+// ClusterPeersConfig controls cluster state exchange. Every member's
+// management API must accept cluster.relay_token as an admin credential.
+type ClusterPeersConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// NodeID labels this node in peer reports and aggregated AI events. Empty
+	// selects server.name.
+	NodeID string `yaml:"node_id"`
+	// Members lists peer management API addresses as host:port or
+	// http(s)://host:port. A bare host:port follows the API listener's TLS mode.
+	Members []string `yaml:"members"`
+	// SyncInterval is how often peer usage is refreshed.
+	SyncInterval time.Duration `yaml:"sync_interval"`
+	// Timeout bounds every peer request.
+	Timeout time.Duration `yaml:"timeout"`
+	// StaleAfter drops a peer's usage from cluster totals when its last
+	// successful report is older than this.
+	StaleAfter time.Duration `yaml:"stale_after"`
+	// EventBuffer bounds the recent AI events kept in memory for aggregation.
+	// Zero disables AI event recording.
+	EventBuffer int `yaml:"event_buffer"`
+	// MaxEventBytes bounds one recorded event's JSON payload; larger payloads
+	// are kept as metadata only.
+	MaxEventBytes int `yaml:"max_event_bytes"`
 }
 
 // HealthCheckConfig holds cluster node health monitoring settings.
@@ -848,8 +876,12 @@ type AIGCConfig struct {
 // match are unmanaged. Zero limits are unlimited. Cost metrics cover a rolling
 // window rather than calendar periods, so no persistent state is required.
 type QuotaConfig struct {
-	Enabled bool                `yaml:"enabled"`
-	Window  time.Duration       `yaml:"window"`
+	Enabled bool          `yaml:"enabled"`
+	Window  time.Duration `yaml:"window"`
+	// Scope selects which usage the concurrent limits compare against: local
+	// counts only this node; cluster adds the last fresh usage reported by
+	// cluster.peers members.
+	Scope   string              `yaml:"scope"`
 	Tenants []QuotaTenantConfig `yaml:"tenants"`
 }
 

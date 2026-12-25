@@ -393,6 +393,7 @@ func defaults() *Config {
 		},
 		Quota: QuotaConfig{
 			Window: time.Hour,
+			Scope:  QuotaScopeLocal,
 		},
 		Privacy: PrivacyConfig{
 			Redaction: PrivacyRedactionConfig{
@@ -441,6 +442,13 @@ func defaults() *Config {
 				SignalingPath: "/api/relay",
 				RTCPInterval:  5 * time.Second,
 				Timeout:       15 * time.Second,
+			},
+			Peers: ClusterPeersConfig{
+				SyncInterval:  5 * time.Second,
+				Timeout:       2 * time.Second,
+				StaleAfter:    15 * time.Second,
+				EventBuffer:   256,
+				MaxEventBytes: 8192,
 			},
 		},
 	}

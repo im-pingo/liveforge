@@ -140,7 +140,7 @@ func (t *GBTransport) Push(ctx context.Context, targetURL string, stream *core.S
 	defer conn.Close()
 	owner.ownSocket(conn)
 
-	slog.Info("gb relay push connected", "module", "cluster", "target", targetURL, "remote_port", remotePort)
+	slog.Info("gb relay push connected", "module", "cluster", "target", statusEndpoint(targetURL), "remote_port", remotePort)
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil
@@ -263,7 +263,7 @@ func (t *GBTransport) Pull(ctx context.Context, sourceURL string, stream *core.S
 		return fmt.Errorf("signaling request: %w", err)
 	}
 
-	slog.Info("gb relay pull started", "module", "cluster", "source", sourceURL, "local_port", rtpPort)
+	slog.Info("gb relay pull started", "module", "cluster", "source", statusEndpoint(sourceURL), "local_port", rtpPort)
 
 	markRelayConnected(ctx)
 

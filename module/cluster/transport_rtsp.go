@@ -140,7 +140,7 @@ func (t *RTSPTransport) Push(ctx context.Context, targetURL string, stream *core
 		return fmt.Errorf("RECORD: %w", err)
 	}
 
-	slog.Info("rtsp relay push connected", "module", "cluster", "target", targetURL)
+	slog.Info("rtsp relay push connected", "module", "cluster", "target", statusEndpoint(targetURL))
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil
@@ -340,7 +340,7 @@ func (t *RTSPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 		return fmt.Errorf("PLAY: %w", err)
 	}
 
-	slog.Info("rtsp relay pull connected", "module", "cluster", "source", sourceURL)
+	slog.Info("rtsp relay pull connected", "module", "cluster", "source", statusEndpoint(sourceURL))
 	markRelayConnected(ctx)
 
 	pub := newOriginPublisher("rtsp-pull", stream.Key(), mi)

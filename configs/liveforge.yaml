@@ -328,6 +328,19 @@ cluster:
         signaling_path: "/api/relay"
         rtcp_interval: 5s
         timeout: 15s
+    # Peer exchange: nodes share per-tenant quota usage (quota.scope: cluster)
+    # and recent AI events (GET /api/v1/cluster/ai-events). Requires forward or
+    # origin and relay_token; peers authenticate with the relay token only.
+    # Members are peer API addresses (host:port or http(s)://host:port).
+    peers:
+        enabled: false
+        node_id: ""
+        members: []
+        sync_interval: 5s
+        timeout: 2s
+        stale_after: 15s
+        event_buffer: 256
+        max_event_bytes: 8192
 record:
     enabled: true
     stream_pattern: "*"
@@ -600,6 +613,8 @@ voiceai:
 quota:
     enabled: false
     window: 1h
+    # local counts this node only; cluster adds usage reported by cluster.peers.
+    scope: local
     tenants: []
     # - name: tenant-a
     #   stream_pattern: "live/*"

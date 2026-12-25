@@ -54,7 +54,7 @@ func NewForwardTarget(streamKey, targetURL string, stream *core.Stream, transpor
 // It reconnects on failure up to retryMax times with exponential backoff.
 func (ft *ForwardTarget) Run() {
 	defer slog.Info("forward target stopped", "module", "cluster",
-		"stream", ft.streamKey, "target", ft.targetURL)
+		"stream", ft.streamKey, "target", statusEndpoint(ft.targetURL))
 
 	for attempt := 0; ; attempt++ {
 		select {
@@ -65,7 +65,7 @@ func (ft *ForwardTarget) Run() {
 
 		if ft.retryMax > 0 && attempt >= ft.retryMax {
 			slog.Warn("forward max retries exceeded", "module", "cluster",
-				"stream", ft.streamKey, "target", ft.targetURL, "attempts", attempt)
+				"stream", ft.streamKey, "target", statusEndpoint(ft.targetURL), "attempts", attempt)
 			return
 		}
 
@@ -75,7 +75,7 @@ func (ft *ForwardTarget) Run() {
 				delay = 30 * time.Second
 			}
 			slog.Info("forward reconnecting", "module", "cluster",
-				"stream", ft.streamKey, "target", ft.targetURL, "attempt", attempt)
+				"stream", ft.streamKey, "target", statusEndpoint(ft.targetURL), "attempt", attempt)
 			select {
 			case <-ft.closed:
 				return
@@ -137,11 +137,11 @@ func (ft *ForwardTarget) Run() {
 			}
 			if errors.Is(err, ErrCodecMismatch) {
 				slog.Warn("forward codec mismatch, not retrying", "module", "cluster",
-					"stream", ft.streamKey, "target", ft.targetURL, "error", err)
+					"stream", ft.streamKey, "target", statusEndpoint(ft.targetURL), "error", err)
 				return
 			}
 			slog.Warn("forward connection error", "module", "cluster",
-				"stream", ft.streamKey, "target", ft.targetURL, "error", err)
+				"stream", ft.streamKey, "target", statusEndpoint(ft.targetURL), "error", err)
 		} else if ft.health != nil {
 			ft.health.RecordSuccess(ft.targetURL)
 		}
@@ -307,17 +307,22 @@ func (fm *ForwardManager) onPublish(ctx *core.EventContext) error {
 	var fts []*ForwardTarget
 	for _, targetURL := range targets {
 		targetName := streamName
-		// RTMP stream names carry query parameters through publish, so the
-		// receiving node can verify the relay marker. Other transports do not
-		// propagate query parameters to publish events yet.
-		if fm.relayToken != "" && extractScheme(targetURL) == "rtmp" {
-			targetName = markRelayStreamName(streamName, fm.relayToken, ctx.StreamKey)
+		// RTMP stream names and SRT stream IDs carry query parameters through
+		// publish, so the receiving node can verify the relay marker. RTP and
+		// GB28181 pushes are verified by their authenticated signaling, and
+		// RTSP ANNOUNCE carries no parameters.
+		scheme := extractScheme(targetURL)
+		if fm.relayToken != "" && scheme == "rtmp" {
+			targetName = markRelayStreamName(streamName, fm.relayToken, core.ClusterRelayRolePublish, ctx.StreamKey)
 		}
 		fullURL := strings.TrimRight(targetURL, "/") + "/" + targetName
+		if fm.relayToken != "" && scheme == "srt" {
+			fullURL = markRelaySRTURL(fullURL, fm.relayToken, core.ClusterRelayRolePublish, ctx.StreamKey)
+		}
 		transport, err := fm.registry.Resolve(fullURL)
 		if err != nil {
 			slog.Warn("unsupported relay protocol", "module", "cluster",
-				"url", fullURL, "error", err)
+				"url", statusEndpoint(fullURL), "error", err)
 			continue
 		}
 

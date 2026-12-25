@@ -519,3 +519,30 @@ func schemaValuesEqual(left, right any) bool {
 	}
 	return reflect.DeepEqual(left, right)
 }
+
+func TestConfigSchemaMatchesClusterPeersContract(t *testing.T) {
+	schema := loadConfigSchema(t)
+	valid := map[string]any{
+		"cluster": map[string]any{"peers": map[string]any{
+			"enabled": true, "node_id": "edge-1", "members": []any{"10.0.0.2:8090", "https://10.0.0.3:8443"},
+			"sync_interval": "5s", "timeout": "2s", "stale_after": "15s", "event_buffer": 0, "max_event_bytes": 256,
+		}},
+		"quota": map[string]any{"scope": "cluster"},
+	}
+	if err := validateSchemaValue(schema, schema, valid, "$"); err != nil {
+		t.Fatalf("schema rejected a valid cluster.peers document: %v", err)
+	}
+	for name, document := range map[string]map[string]any{
+		"unknown scope":       {"quota": map[string]any{"scope": "global"}},
+		"invalid node id":     {"cluster": map[string]any{"peers": map[string]any{"node_id": "-edge"}}},
+		"event buffer high":   {"cluster": map[string]any{"peers": map[string]any{"event_buffer": 4097}}},
+		"event bytes low":     {"cluster": map[string]any{"peers": map[string]any{"max_event_bytes": 255}}},
+		"unknown peer field":  {"cluster": map[string]any{"peers": map[string]any{"token": "x"}}},
+		"negative sync":       {"cluster": map[string]any{"peers": map[string]any{"sync_interval": "-1s"}}},
+		"empty member string": {"cluster": map[string]any{"peers": map[string]any{"members": []any{""}}}},
+	} {
+		if err := validateSchemaValue(schema, schema, document, "$"); err == nil {
+			t.Errorf("schema accepted %s", name)
+		}
+	}
+}

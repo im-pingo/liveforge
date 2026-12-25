@@ -1688,6 +1688,63 @@
         }
       }
     },
+    "cluster_peers": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Peer exchange between cluster nodes. Nodes share per-tenant quota usage (for quota.scope: cluster) and recent AI events for GET /api/v1/cluster/ai-events. Requires cluster.forward or cluster.origin and cluster.relay_token; peers authenticate with the relay token only.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the peer exchange. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "node_id": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9][A-Za-z0-9_.:-]{0,63})?$",
+          "description": "Label for this node in peer reports and aggregated AI events. Defaults to server.name.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "members": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Peer API addresses as host:port or http(s)://host:port, without paths or credentials. Bare host:port follows this node's API TLS setting. Must be inside cluster.allowed_hosts when that list is set.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "sync_interval": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "How often peer usage is refreshed, 1s to 1m. Default 5s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "timeout": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "Per-request peer timeout, 100ms up to sync_interval. Default 2s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "stale_after": {
+          "$ref": "#/$defs/nonnegative_duration",
+          "description": "Peer usage older than this stops counting toward cluster quota, sync_interval to 10m. Default 15s.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "event_buffer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4096,
+          "description": "Recent AI events kept per node for aggregation. 0 disables AI event sharing. Default 256. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_event_bytes": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 65536,
+          "description": "Largest event payload kept; larger payloads are recorded without extra data and flagged truncated. Default 8192. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        }
+      }
+    },
     "cluster": {
       "type": "object",
       "additionalProperties": false,
@@ -1720,6 +1777,9 @@
         "gb28181": {
           "$ref": "#/$defs/cluster_gb",
           "x-liveforge-reload": "restart_required"
+        },
+        "peers": {
+          "$ref": "#/$defs/cluster_peers"
         },
         "relay_token": {
           "type": "string",
@@ -3162,6 +3222,16 @@
         "window": {
           "$ref": "#/$defs/nonnegative_duration",
           "description": "Rolling window for cost metrics (analyze bytes, capture bytes, voice seconds). Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "",
+            "local",
+            "cluster"
+          ],
+          "description": "local enforces limits against this node's usage only. cluster adds fresh usage reported by cluster.peers, so limits apply cluster-wide within one sync interval. Requires restart to change.",
           "x-liveforge-reload": "restart_required"
         },
         "tenants": {

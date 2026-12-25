@@ -839,7 +839,7 @@ paths:
       tags: [quota]
       operationId: getQuotaStatus
       summary: Read tenant quota limits, live usage, and cost metrics
-      description: Returns one entry per configured tenant with limits, live admissions, rolling cost metrics, and lifetime counters. Quotas are disabled unless `quota.enabled` is true; limits of zero are unlimited.
+      description: Returns one entry per configured tenant with limits, live usage, rolling cost metrics, and lifetime counters. Publisher and subscriber usage counts media attached to streams on this node; cluster relay publishers and relay legs are excluded. With `quota.scope` cluster, `cluster_usage` and `peers` show the fresh peer usage that admission adds. Quotas are disabled unless `quota.enabled` is true; limits of zero are unlimited.
       x-liveforge-permission: server:read
       responses:
         '200':
@@ -851,10 +851,15 @@ paths:
                 properties:
                   enabled: {type: boolean}
                   window: {type: string}
+                  scope: {type: string, enum: [local, cluster], description: Admission scope. cluster adds fresh peer usage from cluster.peers.}
                   tenants:
                     type: array
                     items: {$ref: '#/components/schemas/QuotaTenantStatus'}
                   totals: {$ref: '#/components/schemas/QuotaTotals'}
+                  peers:
+                    type: array
+                    description: Peer exchange state, present when cluster.peers is enabled.
+                    items: {$ref: '#/components/schemas/ClusterPeerSyncStatus'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -1560,6 +1565,58 @@ paths:
         '200': {description: Cluster status, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterStatusResponse'}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/ai-events:
+    get:
+      tags: [cluster]
+      operationId: listClusterAIEvents
+      summary: List recent AI events merged across cluster nodes
+      description: Registered only when `cluster.peers.enabled` is true. Merges this node's recent analysis, moderation, alarm, enriched alarm, and AIGC events with each peer's, newest first, truncated to `limit`. Text is redacted by the privacy module before it is buffered. Unreachable peers are reported in `nodes` and never fail the listing.
+      x-liveforge-permission: cluster:read
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: stream_key, in: query, schema: {type: string, maxLength: 512}, description: Exact stream key filter.}
+        - {name: event, in: query, schema: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}}
+      responses:
+        '200': {description: Merged AI events, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterAIEventList'}}}}
+        '400': {description: Invalid query, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/peer/state:
+    get:
+      tags: [internal-cluster]
+      operationId: getClusterPeerState
+      summary: Serve this node's local tenant quota usage to peers
+      description: Registered only when `cluster.peers.enabled` is true. Accepts only `Authorization Bearer <cluster.relay_token>`; management tokens and console sessions are rejected. Reports local usage only, so peers never double count.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Local usage, content: {application/json: {schema: {$ref: '#/components/schemas/ClusterPeerState'}}}}
+        '401': {description: Missing or wrong relay token, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/cluster/peer/ai-events:
+    get:
+      tags: [internal-cluster]
+      operationId: listClusterPeerAIEvents
+      summary: Serve this node's recent AI events to peers
+      description: Registered only when `cluster.peers.enabled` is true. Accepts only the cluster relay token and the same query as `/api/v1/cluster/ai-events`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: stream_key, in: query, schema: {type: string, maxLength: 512}}
+        - {name: event, in: query, schema: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}}
+      responses:
+        '200':
+          description: Local AI events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  node: {type: string}
+                  events: {type: array, items: {$ref: '#/components/schemas/ClusterAIEvent'}}
+        '400': {description: Invalid query, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
+        '401': {description: Missing or wrong relay token, content: {application/json: {schema: {$ref: '#/components/schemas/PeerError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/recordings:
     get:
@@ -2717,6 +2774,17 @@ components:
             capture_bytes: {type: integer, format: int64}
             analyze_bytes: {type: integer, format: int64}
             voice_seconds: {type: integer, format: int64}
+        cluster_usage:
+          type: object
+          description: Fresh usage reported by peers for this tenant; present when cluster.peers is enabled. Added to usage at admission only when quota.scope is cluster.
+          properties:
+            publishers: {type: integer}
+            subscribers: {type: integer}
+            analyze_sessions: {type: integer}
+            voice_calls: {type: integer}
+            capture_bytes: {type: integer, format: int64}
+            analyze_bytes: {type: integer, format: int64}
+            voice_seconds: {type: integer, format: int64}
         counters:
           type: object
           properties:
@@ -2727,6 +2795,56 @@ components:
             rejected_analyze: {type: integer}
             rejected_voice: {type: integer}
             rejected_capture: {type: integer}
+    ClusterPeerSyncStatus:
+      type: object
+      properties:
+        peer: {type: string, description: Peer host:port.}
+        node: {type: string, description: Node label the peer reported.}
+        fresh: {type: boolean, description: Last success is within cluster.peers.stale_after; only fresh peers count.}
+        last_success: {type: string, format: date-time}
+        error: {type: string, description: Bounded last error without URLs or credentials.}
+    ClusterPeerState:
+      type: object
+      properties:
+        node: {type: string}
+        time: {type: string, format: date-time}
+        tenants:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              usage: {type: object, additionalProperties: {type: integer}}
+    ClusterAIEvent:
+      type: object
+      properties:
+        node: {type: string}
+        seq: {type: integer, description: Per-node sequence number.}
+        event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc]}
+        stream_key: {type: string}
+        time: {type: string, format: date-time}
+        extra: {type: object, description: Redacted event payload.}
+        truncated: {type: boolean, description: Payload exceeded cluster.peers.max_event_bytes and was dropped.}
+    ClusterAIEventList:
+      type: object
+      properties:
+        events: {type: array, items: {$ref: '#/components/schemas/ClusterAIEvent'}}
+        nodes:
+          type: array
+          items:
+            type: object
+            properties:
+              node: {type: string}
+              peer: {type: string}
+              local: {type: boolean}
+              ok: {type: boolean}
+              events: {type: integer}
+              error: {type: string}
+        truncated: {type: boolean}
+    PeerError:
+      type: object
+      properties:
+        error: {type: string}
     QuotaTotals:
       type: object
       description: Lifetime counters summed across tenants.

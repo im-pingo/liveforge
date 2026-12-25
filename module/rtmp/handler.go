@@ -292,6 +292,8 @@ func (h *Handler) onPublish(vals []any) error {
 		_ = h.sendOnStatus("error", "NetStream.Publish.Rejected", err.Error())
 		return fmt.Errorf("publish %s: %w", h.streamKey, err)
 	}
+	// The cluster module verifies the relay marker in the synchronous hook.
+	pub.relay = core.IsClusterRelayEvent(publishCtx)
 	stream, err := h.hub.GetOrCreate(h.streamKey)
 	if err != nil {
 		_ = h.sendOnStatus("error", "NetStream.Publish.Rejected", err.Error())
@@ -329,6 +331,7 @@ func (h *Handler) onPlay(vals []any) error {
 	if h.subscribed {
 		return fmt.Errorf("play rejected: connection is already playing")
 	}
+	subscriberProtocol := "rtmp"
 	if len(vals) >= 4 {
 		if name, ok := vals[3].(string); ok {
 			// Parse query string from stream name
@@ -337,14 +340,20 @@ func (h *Handler) onPlay(vals []any) error {
 			mergedParams := mergeParams(h.appParams, params)
 
 			// Authorization is synchronous and independent from lifecycle start.
-			if err := h.eventBus.EmitSync(core.EventSubscribe, &core.EventContext{
+			subscribeCtx := &core.EventContext{
 				StreamKey:  h.streamKey,
 				Protocol:   "rtmp",
 				RemoteAddr: h.conn.RemoteAddr().String(),
 				Params:     mergedParams,
-			}); err != nil {
+			}
+			if err := h.eventBus.EmitSync(core.EventSubscribe, subscribeCtx); err != nil {
 				_ = h.sendOnStatus("error", "NetStream.Play.Rejected", err.Error())
 				return fmt.Errorf("play %s: %w", h.streamKey, err)
+			}
+			// An edge's origin pull carries the relay marker; count it as a
+			// relay leg rather than a viewer.
+			if core.IsClusterRelayEvent(subscribeCtx) {
+				subscriberProtocol = core.RelaySubscriberProtocol("rtmp")
 			}
 		}
 	}
@@ -369,7 +378,7 @@ func (h *Handler) onPlay(vals []any) error {
 		return fmt.Errorf("play %s: %w", h.streamKey, err)
 	}
 	startup := stream.ViewerSnapshot()
-	releaseSubscriber, err := stream.AddSubscriberForGeneration("rtmp", startup.Generation)
+	releaseSubscriber, err := stream.AddSubscriberForGeneration(subscriberProtocol, startup.Generation)
 	if err != nil {
 		_ = h.sendOnStatus("error", "NetStream.Play.Rejected", err.Error())
 		return fmt.Errorf("play %s: %w", h.streamKey, err)
