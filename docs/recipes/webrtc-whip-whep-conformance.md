@@ -33,11 +33,15 @@ Retry-After`. CORS headers are added outside the per-IP signaling rate limiter
 
 Preflight responses carry `Access-Control-Max-Age: 7200`, so a browser reuses a
 preflight result for up to two hours (Chromium caps the value at 7200 seconds)
-instead of sending `OPTIONS` before every `PATCH` or `DELETE`. `OPTIONS` stays
-inside the rate limiter like every other signaling request. A rate-limited
-preflight returns `429`, which a browser reports as a CORS failure because a
-preflight needs a `2xx` status, so size `limits.rate_limit` for the request
-rate of browser clients.
+instead of sending `OPTIONS` before every request. Requests with a conditional
+header are the exception: the Fetch standard sets a request that carries
+`If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, or
+`If-Range` to cache mode `no-store`, so Chromium sends a fresh preflight before
+every `PATCH` or `DELETE` that includes `If-Match`. `OPTIONS` stays inside the
+rate limiter like every other signaling request. A rate-limited preflight
+returns `429`, which a browser reports as a CORS failure because a preflight
+needs a `2xx` status, so size `limits.rate_limit` for the request rate of
+browser clients.
 
 ### Session URLs and entity-tags
 
