@@ -572,7 +572,7 @@ func whepFeedLoop(stream *core.Stream, startup core.StreamStartupSnapshot, video
 		if !needsAnnexB {
 			return true
 		}
-		current := stream.StartupSnapshot()
+		current := stream.ViewerSnapshot()
 		if current.StreamInstanceID != startup.StreamInstanceID || current.Generation != startup.Generation {
 			return false
 		}
@@ -1072,7 +1072,7 @@ var (
 )
 
 func newWHEPFeedReaders(stream *core.Stream, snapshot core.StreamStartupSnapshot, needsTranscode bool, targetAudioCodec avframe.CodecType) (*whepFeedReaders, error) {
-	readers := &whepFeedReaders{source: stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)}
+	readers := &whepFeedReaders{source: stream.ViewerReaderAt(snapshot.LiveCursor)}
 	if needsTranscode {
 		tm := stream.TranscodeManager()
 		if tm == nil {

@@ -3,12 +3,14 @@ package alarmenrich
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
@@ -29,8 +31,9 @@ type Module struct {
 	cfg    atomic.Pointer[config.AlarmEnrichConfig]
 
 	// Test overrides; nil resolves the module from the server at call time.
-	resolver core.AlarmStreamResolver
-	capture  core.CaptureService
+	resolver  core.AlarmStreamResolver
+	capture   core.CaptureService
+	broadcast core.VoiceBroadcastService
 
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -41,12 +44,18 @@ type Module struct {
 	recentMu sync.Mutex
 	recent   map[string][]core.AnalysisEvent
 
-	alarms     atomic.Uint64
-	enriched   atomic.Uint64
-	dropped    atomic.Uint64
-	unresolved atomic.Uint64
-	failed     atomic.Uint64
-	lastError  atomic.Value
+	broadcastMu   sync.Mutex
+	broadcastLast map[string]time.Time
+
+	alarms           atomic.Uint64
+	enriched         atomic.Uint64
+	dropped          atomic.Uint64
+	unresolved       atomic.Uint64
+	failed           atomic.Uint64
+	broadcasts       atomic.Uint64
+	broadcastSkipped atomic.Uint64
+	broadcastFailed  atomic.Uint64
+	lastError        atomic.Value
 }
 
 type alarmJob struct {
@@ -68,7 +77,12 @@ type Status struct {
 	Dropped       uint64 `json:"dropped"`
 	Unresolved    uint64 `json:"unresolved"`
 	Failed        uint64 `json:"failed"`
-	LastError     string `json:"last_error,omitempty"`
+	// Voice broadcast counters: alarm announcements played on device speakers.
+	BroadcastEnabled bool   `json:"broadcast_enabled"`
+	Broadcasts       uint64 `json:"broadcasts"`
+	BroadcastSkipped uint64 `json:"broadcast_skipped"`
+	BroadcastFailed  uint64 `json:"broadcast_failed"`
+	LastError        string `json:"last_error,omitempty"`
 }
 
 // NewModule creates a new alarm enrichment module.
@@ -97,6 +111,7 @@ func (m *Module) Init(s *core.Server) error {
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	m.jobs = make(chan alarmJob, queueSize)
 	m.recent = make(map[string][]core.AnalysisEvent)
+	m.broadcastLast = make(map[string]time.Time)
 	for i := 0; i < workers; i++ {
 		m.workers.Add(1)
 		go m.worker()
@@ -259,6 +274,9 @@ func (m *Module) runJob(job alarmJob) {
 	if events := m.recentEvents(streamKey); len(events) > 0 {
 		extra["recent_events"] = events
 	}
+	if cfg.Broadcast.Enabled {
+		m.broadcastAlarm(cfg, streamKey, deviceID, extra)
+	}
 
 	// Count the enrichment before publishing the event: subscribers receive the
 	// event asynchronously and may read status immediately, so the counter must
@@ -316,6 +334,125 @@ func (m *Module) captureService() core.CaptureService {
 	return service
 }
 
+func (m *Module) broadcastService() core.VoiceBroadcastService {
+	if m.broadcast != nil {
+		return m.broadcast
+	}
+	if m.server == nil {
+		return nil
+	}
+	service, _ := m.server.ModuleByName("gb28181").(core.VoiceBroadcastService)
+	return service
+}
+
+// broadcastAlarm renders cfg.Broadcast.Text and plays it through the GB28181
+// voice broadcast service. Per-stream cooldown limits repeated announcements.
+func (m *Module) broadcastAlarm(cfg *config.AlarmEnrichConfig, streamKey, deviceID string, extra map[string]any) {
+	service := m.broadcastService()
+	if service == nil {
+		m.broadcastSkipped.Add(1)
+		extra["broadcast_error"] = "voice broadcast service is not available"
+		return
+	}
+	text := strings.TrimSpace(renderBroadcastText(cfg.Broadcast.Text, extra, streamKey))
+	if text == "" {
+		m.broadcastSkipped.Add(1)
+		return
+	}
+	if !m.broadcastCooldownAllow(cfg.Broadcast.Cooldown, streamKey) {
+		m.broadcastSkipped.Add(1)
+		return
+	}
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(m.ctx, timeout)
+	defer cancel()
+	result, err := service.Broadcast(ctx, core.VoiceBroadcastRequest{
+		StreamKey: streamKey,
+		DeviceID:  deviceID,
+		Text:      text,
+	})
+	if err != nil {
+		m.broadcastFailed.Add(1)
+		extra["broadcast_error"] = err.Error()
+		m.setLastError("broadcast: " + err.Error())
+		return
+	}
+	extra["broadcast"] = result
+	m.broadcasts.Add(1)
+}
+
+// broadcastCooldownAllow records an attempt for streamKey and reports whether
+// the cooldown window has passed.
+func (m *Module) broadcastCooldownAllow(cooldown time.Duration, streamKey string) bool {
+	if cooldown <= 0 {
+		return true
+	}
+	now := time.Now()
+	m.broadcastMu.Lock()
+	defer m.broadcastMu.Unlock()
+	if m.broadcastLast == nil {
+		m.broadcastLast = make(map[string]time.Time)
+	}
+	if last, ok := m.broadcastLast[streamKey]; ok && now.Sub(last) < cooldown {
+		return false
+	}
+	if len(m.broadcastLast) >= maxTrackedStreams {
+		for key, last := range m.broadcastLast {
+			if now.Sub(last) >= cooldown {
+				delete(m.broadcastLast, key)
+			}
+		}
+		if len(m.broadcastLast) >= maxTrackedStreams {
+			var oldestKey string
+			var oldest time.Time
+			for key, last := range m.broadcastLast {
+				if oldestKey == "" || last.Before(oldest) {
+					oldestKey, oldest = key, last
+				}
+			}
+			delete(m.broadcastLast, oldestKey)
+		}
+	}
+	m.broadcastLast[streamKey] = now
+	return true
+}
+
+// renderBroadcastText replaces alarm placeholders such as {type} or
+// {alarm_id} with alarm context fields.
+func renderBroadcastText(template string, extra map[string]any, streamKey string) string {
+	if template == "" {
+		return ""
+	}
+	values := map[string]string{
+		"alarm_id":   extraText(extra, "alarm_id"),
+		"device_id":  extraText(extra, "device_id"),
+		"priority":   extraText(extra, "priority"),
+		"method":     extraText(extra, "method"),
+		"type":       extraText(extra, "type"),
+		"alarm_time": extraText(extra, "alarm_time"),
+		"stream_key": streamKey,
+	}
+	pairs := make([]string, 0, len(values)*2)
+	for key, value := range values {
+		pairs = append(pairs, "{"+key+"}", value)
+	}
+	return strings.NewReplacer(pairs...).Replace(template)
+}
+
+func extraText(extra map[string]any, key string) string {
+	value, ok := extra[key]
+	if !ok || value == nil {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		return strings.TrimSpace(text)
+	}
+	return fmt.Sprint(value)
+}
+
 func (m *Module) recentEvents(streamKey string) []core.AnalysisEvent {
 	m.recentMu.Lock()
 	defer m.recentMu.Unlock()
@@ -348,6 +485,12 @@ func (m *Module) status() Status {
 	st.Dropped = m.dropped.Load()
 	st.Unresolved = m.unresolved.Load()
 	st.Failed = m.failed.Load()
+	st.Broadcasts = m.broadcasts.Load()
+	st.BroadcastSkipped = m.broadcastSkipped.Load()
+	st.BroadcastFailed = m.broadcastFailed.Load()
+	if cfg != nil {
+		st.BroadcastEnabled = cfg.Broadcast.Enabled
+	}
 	if value, ok := m.lastError.Load().(string); ok {
 		st.LastError = value
 	}

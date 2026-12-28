@@ -276,10 +276,16 @@ func validateTimedMetadataEvents(events []TimedMetadataEvent, cfg config.HLSMeta
 // timedEventsBetween tolerates modules constructed without NewModule (tests
 // and embedders), matching the subtitle registry guards.
 func (m *Module) timedEventsBetween(streamKey string, startMS, endMS int64) []fmp4.Emsg {
-	if m.metadata == nil {
-		return nil
+	var events []fmp4.Emsg
+	if m.metadata != nil {
+		events = m.metadata.eventsBetween(streamKey, startMS, endMS)
 	}
-	return m.metadata.eventsBetween(streamKey, startMS, endMS)
+	if m.server != nil {
+		if stream, ok := m.server.StreamHub().Find(streamKey); ok {
+			events = append(events, aigcEmsgBetween(stream.AIGCState(), startMS, endMS)...)
+		}
+	}
+	return events
 }
 
 // rebaseEventTimes shifts emsg times by base so they match a media timeline

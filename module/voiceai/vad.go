@@ -3,6 +3,7 @@ package voiceai
 import (
 	"encoding/binary"
 	"math"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 )
@@ -22,6 +23,9 @@ type vadState struct {
 	speechFrames    int
 	silenceFrames   int
 	speaking        bool
+	// onset is the time of the first above-threshold frame in the current
+	// speech run, used to measure barge-in stop latency.
+	onset time.Time
 }
 
 func newVADState(cfg config.VoiceAIVADConfig) *vadState {
@@ -39,6 +43,9 @@ func newVADState(cfg config.VoiceAIVADConfig) *vadState {
 // process consumes one PCM16 chunk and reports speech start and end edges.
 func (v *vadState) process(pcm []byte) (started, ended bool) {
 	if pcmDBFS(pcm) >= v.cfg.ThresholdDB {
+		if v.speechFrames == 0 {
+			v.onset = time.Now()
+		}
 		v.speechFrames++
 		v.silenceFrames = 0
 		if !v.speaking && v.speechFrames >= v.minSpeechFrames {

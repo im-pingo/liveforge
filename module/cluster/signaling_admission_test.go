@@ -638,3 +638,56 @@ func TestClusterRTPPullFromPeerDeliversAdvertisedMedia(t *testing.T) {
 		})
 	}
 }
+
+func TestClusterPushIsMarkedAsVerifiedRelay(t *testing.T) {
+	for _, protocol := range []string{"rtp", "gb"} {
+		t.Run(protocol, func(t *testing.T) {
+			f := newSignalingFixture(t, protocol)
+			var marked, relayPublisher bool
+			f.server.GetEventBus().Register(core.HookRegistration{
+				Event: core.EventPublish, Mode: core.HookSync, Priority: 20,
+				Handler: func(ctx *core.EventContext) error {
+					marked = core.IsClusterRelayEvent(ctx)
+					return nil
+				},
+			})
+			w := httptest.NewRecorder()
+			f.push(w, signalingRequest("live/marked"))
+			if w.Code != http.StatusOK {
+				t.Fatalf("push status = %d, body = %s", w.Code, w.Body.String())
+			}
+			if stream, ok := f.server.StreamHub().Find("live/marked"); ok {
+				relayPublisher = core.IsRelayPublisher(stream.Publisher())
+			}
+			if !marked || !relayPublisher {
+				t.Fatalf("signaled push marked=%v relayPublisher=%v, want both true", marked, relayPublisher)
+			}
+		})
+	}
+}
+
+func TestClusterPullLegIsLabeledAsRelaySubscriber(t *testing.T) {
+	for _, protocol := range []string{"rtp", "gb"} {
+		t.Run(protocol, func(t *testing.T) {
+			f := newSignalingFixture(t, protocol)
+			stream, _ := f.server.StreamHub().GetOrCreate("live/legs")
+			if err := stream.SetPublisher(newOriginPublisher("test", stream.Key(), &avframe.MediaInfo{VideoCodec: avframe.CodecH264})); err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			f.pull(w, signalingRequest(stream.Key()))
+			if w.Code != http.StatusOK {
+				t.Fatalf("pull status = %d", w.Code)
+			}
+			subscribers := stream.Subscribers()
+			if len(subscribers) != 1 {
+				t.Fatalf("subscribers = %v", subscribers)
+			}
+			for label := range subscribers {
+				if !core.IsRelaySubscriberProtocol(label) {
+					t.Fatalf("relay leg label %q is not a relay subscriber", label)
+				}
+			}
+		})
+	}
+}

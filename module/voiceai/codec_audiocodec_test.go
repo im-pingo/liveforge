@@ -10,12 +10,12 @@ import (
 )
 
 func TestG722CallCodecRoundTrip(t *testing.T) {
-	encoder, err := newCallEncoder(avframe.CodecG722)
+	encoder, err := newCallEncoder(avframe.CodecG722, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallEncoder(G722): %v", err)
 	}
 	defer encoder.Close()
-	decoder, err := newCallDecoder(avframe.CodecG722)
+	decoder, err := newCallDecoder(avframe.CodecG722, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallDecoder(G722): %v", err)
 	}
@@ -60,12 +60,12 @@ func TestG722CallCodecRoundTrip(t *testing.T) {
 }
 
 func TestOpusCallCodecRoundTrip(t *testing.T) {
-	encoder, err := newCallEncoder(avframe.CodecOpus)
+	encoder, err := newCallEncoder(avframe.CodecOpus, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallEncoder(Opus): %v", err)
 	}
 	defer encoder.Close()
-	decoder, err := newCallDecoder(avframe.CodecOpus)
+	decoder, err := newCallDecoder(avframe.CodecOpus, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallDecoder(Opus): %v", err)
 	}
@@ -105,7 +105,7 @@ func TestOpusCallCodecRoundTrip(t *testing.T) {
 }
 
 func TestFFmpegCodecRejectsOddPCM(t *testing.T) {
-	encoder, err := newCallEncoder(avframe.CodecOpus)
+	encoder, err := newCallEncoder(avframe.CodecOpus, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallEncoder(Opus): %v", err)
 	}

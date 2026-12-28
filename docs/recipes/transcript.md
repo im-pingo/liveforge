@@ -12,7 +12,9 @@ ingest endpoint. The module stores text only.
 | `POST /api/v1/transcripts/{stream_key}` | `transcripts:write` | Append transcript segments |
 | `GET /api/v1/transcripts/{stream_key}` | `streams:read` | Read retained segments as JSON, or WebVTT with `format=vtt` |
 | `DELETE /api/v1/transcripts/{stream_key}` | `transcripts:write` | Clear one stream's transcript |
-| `GET /api/v1/transcripts/status` | `server:read` | Store counters |
+| `GET /api/v1/transcripts/export` | `transcripts:write` | Export every retained transcript as JSON or `ndjson` |
+| `DELETE /api/v1/transcripts?confirm=erase_all` | `transcripts:write` | Erase every transcript from memory and durable storage |
+| `GET /api/v1/transcripts/status` | `server:read` | Store counters and durable storage status |
 
 Segment times use the stream's media DTS milliseconds, matching analysis
 events and subtitle cues. JSON responses use `Cache-Control: no-store`.
@@ -30,9 +32,14 @@ transcript:
   max_segments_per_request: 32
   retention: 1h
   max_streams: 512
+  persist:
+    enabled: true
+    storage: file
+    path: data/transcript
+    retention: 168h
 ```
 
-- `enabled` requires a restart; every other field is hot.
+- `enabled` and `persist` require a restart; every other field is hot.
 - `stream_pattern` is a glob matched against the complete stream key. Ingest
   requests for other streams are rejected.
 - `from_analysis` stores `transcript` events from `analyze`. The event text is
@@ -102,17 +109,61 @@ curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
 The `liveforge_get_transcript` MCP tool exposes the same query to agents when
 the module is registered.
 
-## Lifecycle
+## Lifecycle and persistence
 
-The transcript is in memory only. A publisher replacement keeps the existing
-segments, because a reconnect usually continues the same logical stream.
-`DELETE` clears one stream, least-recently-used eviction bounds the number of
-streams, and `retention` bounds age. Restarting LiveForge starts empty.
+By default the transcript is in memory only. A publisher replacement keeps the
+existing segments, because a reconnect usually continues the same logical
+stream. `DELETE` clears one stream, least-recently-used eviction bounds the
+number of streams, and `retention` bounds age. Without persistence, restarting
+LiveForge starts empty.
+
+Setting `transcript.persist.enabled` stores each stream's transcript as one
+JSON document keyed by the stream key and restores it on `Init`:
+
+- `storage` is `file` (the default; `local` is an alias) or `s3`. File storage
+  writes one document per stream under `path`; S3 uses the shared `storage.s3`
+  backend under the `transcript` namespace and is validated against the S3
+  configuration.
+- New segments are written best-effort after they are added to memory: a
+  storage failure sets a sticky `persist.last_error` and increments nothing
+  else, while ingest still succeeds. Segments restored on `Init` are trimmed
+  and pruned by the same `max_segments`, `max_bytes`, `max_streams`, and
+  `retention` rules as live updates; generated segment IDs continue after the
+  highest restored ID so reused IDs never collide.
+- `persist.retention` (zero keeps documents until deleted) prunes stored
+  documents by record age on restore and through a background sweeper; the
+  in-memory `retention` continues to govern segment visibility.
+- Clearing one stream, `DELETE /api/v1/transcripts?confirm=erase_all`, and
+  segment eviction delete the durable document first (for explicit clears) so
+  a storage failure returns HTTP 503 and leaves memory unchanged.
+- A corrupt stored document is skipped with `persist.last_error`; a document
+  store load failure fails `Init` so an operator notices.
+- `GET /api/v1/transcripts/status` reports `persist.enabled`,
+  `persist.backend`, `persist.retention`, `persist.restored`, `persist.expired`,
+  and `persist.last_error`.
+
+Export and erase for compliance:
+
+```bash
+curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  "http://127.0.0.1:8090/api/v1/transcripts/export?format=ndjson" > transcripts.ndjson
+
+curl -sS -X DELETE -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  "http://127.0.0.1:8090/api/v1/transcripts/live/meeting"
+
+curl -sS -X DELETE -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  "http://127.0.0.1:8090/api/v1/transcripts?confirm=erase_all"
+```
+
+`GET /api/v1/transcripts/export` returns `{count, transcripts:[{stream_key,
+segments}]}` in stream-key order; `format=ndjson` streams one stream transcript
+per line. The bounded per-stream query endpoint remains the day-to-day view.
 
 ## Limitations
 
-- Text is not persisted to disk or S3; downstream systems should pull the
-  transcript before retention expires.
+- Without `transcript.persist.enabled`, text is not persisted to disk or S3;
+  downstream systems should pull the transcript before retention expires.
+- Persistence is per process: cluster nodes do not share stored transcripts.
 - Only events with `type: "transcript"` are stored; other analysis results
   continue to flow to `moderation` and `on_analysis`.
 - The HLS WebVTT subtitle rendition remains a separate ingest path

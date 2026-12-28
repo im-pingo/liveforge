@@ -10,6 +10,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/docstore"
 )
 
 const (
@@ -30,6 +31,14 @@ type Module struct {
 	mu      sync.Mutex
 	records map[string]consentEntry
 	now     func() time.Time
+
+	// store is the optional durable consent registry, set once in Init.
+	store       docstore.Store
+	persistCfg  config.PersistConfig
+	persistMu   sync.Mutex
+	restored    int
+	expired     atomic.Uint64
+	lastPersist atomic.Value
 }
 
 type consentEntry struct {
@@ -43,7 +52,9 @@ type consentEntry struct {
 // NewModule creates a privacy module. It is inert until Init loads an enabled
 // privacy section.
 func NewModule() *Module {
-	return &Module{records: make(map[string]consentEntry), now: time.Now}
+	m := &Module{records: make(map[string]consentEntry), now: time.Now}
+	m.lastPersist.Store("")
+	return m
 }
 
 // Name returns the module name.
@@ -65,11 +76,17 @@ func (m *Module) Init(s *core.Server) error {
 		m.records = make(map[string]consentEntry)
 	}
 	m.mu.Unlock()
+	if cfg.Enabled && cfg.Consent.Persist.Enabled {
+		if err := m.openPersist(s, cfg.Consent.Persist); err != nil {
+			return err
+		}
+	}
 	registerAPI(s, m)
 	if cfg.Enabled {
 		slog.Info("enabled", "module", "privacy",
 			"patterns", len(cfg.Redaction.Patterns), "custom_patterns", len(cfg.Redaction.Custom),
-			"consent_default", config.PrivacyConsentDefault(cfg.Consent))
+			"consent_default", config.PrivacyConsentDefault(cfg.Consent),
+			"persist", m.persistCfg.Enabled, "backend", m.persistBackend(), "restored", m.restored)
 	} else {
 		slog.Info("disabled", "module", "privacy")
 	}
@@ -105,8 +122,13 @@ func (m *Module) OnReload(s *core.Server) error {
 	return nil
 }
 
-// Close releases the module state.
-func (m *Module) Close() error { return nil }
+// Close releases the module state, including the durable consent store.
+func (m *Module) Close() error {
+	if m.store != nil {
+		return m.store.Close()
+	}
+	return nil
+}
 
 func (m *Module) enabled() bool {
 	cfg := m.cfg.Load()
@@ -133,12 +155,13 @@ func (m *Module) Redact(text string) (string, int) {
 
 // Status is the bounded operator view of the privacy controls.
 type Status struct {
-	Enabled          bool     `json:"enabled"`
-	RedactionEnabled bool     `json:"redaction_enabled"`
-	Patterns         []string `json:"patterns"`
-	CustomPatterns   int      `json:"custom_patterns"`
-	ConsentDefault   string   `json:"consent_default"`
-	ConsentRecords   int      `json:"consent_records"`
+	Enabled          bool          `json:"enabled"`
+	RedactionEnabled bool          `json:"redaction_enabled"`
+	Patterns         []string      `json:"patterns"`
+	CustomPatterns   int           `json:"custom_patterns"`
+	ConsentDefault   string        `json:"consent_default"`
+	ConsentRecords   int           `json:"consent_records"`
+	Persist          PersistStatus `json:"persist"`
 }
 
 func (m *Module) status() Status {
@@ -154,6 +177,7 @@ func (m *Module) status() Status {
 	m.mu.Lock()
 	st.ConsentRecords = len(m.records)
 	m.mu.Unlock()
+	st.Persist = m.persistStatus()
 	return st
 }
 

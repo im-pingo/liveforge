@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"path"
 
 	"github.com/im-pingo/liveforge/config"
@@ -26,6 +27,16 @@ type job struct {
 	Video               *jobTrack `json:"video,omitempty"`
 	Audio               *jobTrack `json:"audio,omitempty"`
 	MediaBytes          int64     `json:"-"`
+	SessionID           string    `json:"session_id,omitempty"`
+	Backend             string    `json:"backend,omitempty"`
+	Sampling            string    `json:"sampling,omitempty"`
+	Format              string    `json:"format,omitempty"`
+	AudioFormat         string    `json:"audio_format,omitempty"`
+
+	// endpoint and headers carry per-session delivery settings resolved from
+	// the selected backend. They are never serialized into the job.
+	endpoint string
+	headers  map[string]string
 }
 
 // streamStart is the first message of a streaming analysis session. A backend
@@ -42,6 +53,10 @@ type streamStart struct {
 	IntervalMS             int64  `json:"interval_ms"`
 	Video                  bool   `json:"video"`
 	Audio                  bool   `json:"audio"`
+	Backend                string `json:"backend,omitempty"`
+	Sampling               string `json:"sampling,omitempty"`
+	Format                 string `json:"format,omitempty"`
+	AudioFormat            string `json:"audio_format,omitempty"`
 	VideoCodec             string `json:"video_codec,omitempty"`
 	AudioCodec             string `json:"audio_codec,omitempty"`
 	VideoSequenceHeaderB64 string `json:"video_sequence_header_b64,omitempty"`
@@ -56,6 +71,7 @@ type streamEventMessage struct {
 	JobID  string          `json:"job_id,omitempty"`
 	Window *jobWindow      `json:"window,omitempty"`
 	Events []analysisEvent `json:"events"`
+	GenAI  json.RawMessage `json:"gen_ai,omitempty"`
 }
 
 type jobWindow struct {
@@ -65,6 +81,7 @@ type jobWindow struct {
 
 type jobTrack struct {
 	Codec             string     `json:"codec"`
+	Format            string     `json:"format,omitempty"`
 	SequenceHeaderB64 string     `json:"sequence_header_b64,omitempty"`
 	SampleRate        int        `json:"sample_rate,omitempty"`
 	Channels          int        `json:"channels,omitempty"`
@@ -92,46 +109,77 @@ type trackInfo struct {
 // audio-only windows start on the first audio frame.
 type builder struct {
 	info       trackInfo
+	policy     samplingPolicy
 	videoCodec avframe.CodecType
 	audioCodec avframe.CodecType
 	startDTS   int64
 	endDTS     int64
 	rawBytes   int64
 	frameCount int
+	speech     bool
 	video      *jobTrack
 	audio      *jobTrack
 }
 
-func newBuilder(first *avframe.AVFrame, info trackInfo) *builder {
-	b := &builder{info: info, startDTS: first.DTS, endDTS: first.DTS}
+func newBuilder(first *avframe.AVFrame, info trackInfo, policy samplingPolicy) *builder {
+	b := &builder{info: info, policy: policy, startDTS: first.DTS, endDTS: first.DTS}
 	b.add(first)
 	return b
 }
 
+// newBuilderWithPayload opens a window with an already packaged payload, such
+// as a decoded JPEG image or 16 kHz PCM audio.
+func newBuilderWithPayload(first *avframe.AVFrame, payload []byte, info trackInfo, policy samplingPolicy) *builder {
+	b := &builder{info: info, policy: policy, startDTS: first.DTS, endDTS: first.DTS}
+	b.addPayload(first, payload, int64(len(payload)))
+	return b
+}
+
 func (b *builder) add(frame *avframe.AVFrame) {
+	b.addPayload(frame, frame.Payload, int64(len(frame.Payload)))
+}
+
+func (b *builder) addPayload(frame *avframe.AVFrame, payload []byte, mediaBytes int64) {
 	encoded := jobFrame{
 		DTSMS:      frame.DTS,
 		PTSMS:      frame.PTS,
-		PayloadB64: encodeBase64(frame.Payload),
+		PayloadB64: encodeBase64(payload),
 	}
 	if frame.MediaType.IsVideo() {
 		if b.video == nil {
 			b.videoCodec = frame.Codec
-			b.video = &jobTrack{
-				Codec:             frame.Codec.String(),
-				SequenceHeaderB64: encodeBase64(b.info.VideoSequenceHeader),
+			if b.policy.format == config.AnalyzeFormatJPEG {
+				b.video = &jobTrack{Codec: jpegCodecName, Format: config.AnalyzeFormatJPEG}
+			} else {
+				b.video = &jobTrack{
+					Codec:             frame.Codec.String(),
+					SequenceHeaderB64: encodeBase64(b.info.VideoSequenceHeader),
+				}
 			}
 		}
-		encoded.Type = frameTypeString(frame.FrameType)
+		if b.policy.format == config.AnalyzeFormatJPEG {
+			encoded.Type = "image"
+		} else {
+			encoded.Type = frameTypeString(frame.FrameType)
+		}
 		b.video.Frames = append(b.video.Frames, encoded)
 	} else {
 		if b.audio == nil {
 			b.audioCodec = frame.Codec
-			b.audio = newAudioTrack(frame.Codec, b.info)
+			if b.policy.audioFormat == config.AnalyzeAudioFormatPCM16K {
+				b.audio = &jobTrack{
+					Codec:      pcm16kCodecName,
+					Format:     config.AnalyzeAudioFormatPCM16K,
+					SampleRate: pcm16kSampleRate,
+					Channels:   pcm16kChannels,
+				}
+			} else {
+				b.audio = newAudioTrack(frame.Codec, b.info)
+			}
 		}
 		b.audio.Frames = append(b.audio.Frames, encoded)
 	}
-	b.rawBytes += int64(len(frame.Payload))
+	b.rawBytes += mediaBytes
 	b.frameCount++
 	if frame.DTS > b.endDTS {
 		b.endDTS = frame.DTS

@@ -112,6 +112,18 @@ func encodeFromPCM(codec avframe.CodecType, pcm []byte) ([]byte, bool) {
 	if len(pcm) < 2 || len(pcm)%2 != 0 {
 		return nil, false
 	}
+	samples, ok := pcmBytesToSamples(pcm)
+	if !ok {
+		return nil, false
+	}
+	return encodeSamples(codec, samples)
+}
+
+// encodeSamples converts PCM16 samples to the negotiated G.711 codec.
+func encodeSamples(codec avframe.CodecType, samples []int16) ([]byte, bool) {
+	if len(samples) == 0 {
+		return nil, false
+	}
 	var encode func(int16) byte
 	switch codec {
 	case avframe.CodecG711U:
@@ -121,9 +133,9 @@ func encodeFromPCM(codec avframe.CodecType, pcm []byte) ([]byte, bool) {
 	default:
 		return nil, false
 	}
-	out := make([]byte, len(pcm)/2)
-	for i := range out {
-		out[i] = encode(int16(binary.LittleEndian.Uint16(pcm[i*2:]))) //nolint:gosec // raw PCM bytes are reinterpreted as PCM16
+	out := make([]byte, len(samples))
+	for i, sample := range samples {
+		out[i] = encode(sample)
 	}
 	return out, true
 }

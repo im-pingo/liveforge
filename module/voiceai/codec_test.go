@@ -32,12 +32,12 @@ func pcmRMS(pcm []byte) float64 {
 func TestG711CallCodecRoundTrip(t *testing.T) {
 	for _, codec := range []avframe.CodecType{avframe.CodecG711U, avframe.CodecG711A} {
 		t.Run(codec.String(), func(t *testing.T) {
-			encoder, err := newCallEncoder(codec)
+			encoder, err := newCallEncoder(codec, voiceSampleRate)
 			if err != nil {
 				t.Fatalf("newCallEncoder: %v", err)
 			}
 			defer encoder.Close()
-			decoder, err := newCallDecoder(codec)
+			decoder, err := newCallDecoder(codec, voiceSampleRate)
 			if err != nil {
 				t.Fatalf("newCallDecoder: %v", err)
 			}
@@ -66,7 +66,7 @@ func TestG711CallCodecRoundTrip(t *testing.T) {
 }
 
 func TestCallCodecRejectsOddPCM(t *testing.T) {
-	encoder, err := newCallEncoder(avframe.CodecG711U)
+	encoder, err := newCallEncoder(avframe.CodecG711U, voiceSampleRate)
 	if err != nil {
 		t.Fatalf("newCallEncoder: %v", err)
 	}
@@ -80,10 +80,10 @@ func TestCallCodecRejectsUnsupportedCodec(t *testing.T) {
 	rejects := func(err error) bool {
 		return errors.Is(err, ErrCodecUnsupported)
 	}
-	if _, err := newCallDecoder(avframe.CodecAAC); !rejects(err) {
+	if _, err := newCallDecoder(avframe.CodecAAC, voiceSampleRate); !rejects(err) {
 		t.Fatalf("newCallDecoder(AAC) error = %v, want ErrCodecUnsupported", err)
 	}
-	if _, err := newCallEncoder(avframe.CodecAAC); !rejects(err) {
+	if _, err := newCallEncoder(avframe.CodecAAC, voiceSampleRate); !rejects(err) {
 		t.Fatalf("newCallEncoder(AAC) error = %v, want ErrCodecUnsupported", err)
 	}
 }

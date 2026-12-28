@@ -185,6 +185,7 @@ func defaults() *Config {
 				MaxCues:           512,
 				MaxTextBytes:      2048,
 				MaxCuesPerRequest: 32,
+				MaxLanguages:      8,
 				BurnIn: HLSBurnInConfig{
 					FFmpegPath:      "ffmpeg",
 					Workers:         2,
@@ -201,6 +202,10 @@ func defaults() *Config {
 				MaxEvents:           256,
 				MaxEventBytes:       4096,
 				MaxEventsPerRequest: 32,
+			},
+			Dubs: HLSDubConfig{
+				Suffix:        "@dub-",
+				MaxRenditions: 8,
 			},
 		},
 		WS: WSConfig{
@@ -300,17 +305,29 @@ func defaults() *Config {
 			MaxArtifactBytes:    256 << 20,
 		},
 		Analyze: AnalyzeConfig{
-			Mode:          "jobs",
-			StreamPattern: "*",
-			ClusterDedup:  true,
-			Interval:      2 * time.Second,
-			Timeout:       10 * time.Second,
-			QueueSize:     8,
-			Workers:       2,
-			MaxJobBytes:   4 << 20,
-			MaxFrames:     600,
-			Video:         true,
-			Audio:         true,
+			Mode:                 "jobs",
+			StreamPattern:        "*",
+			ClusterDedup:         true,
+			Interval:             2 * time.Second,
+			Timeout:              10 * time.Second,
+			QueueSize:            8,
+			Workers:              2,
+			MaxJobBytes:          4 << 20,
+			MaxFrames:            600,
+			Video:                true,
+			Audio:                true,
+			Sampling:             AnalyzeSamplingAll,
+			Format:               AnalyzeFormatRaw,
+			AudioFormat:          AnalyzeAudioFormatRaw,
+			VADThresholdDB:       DefaultAnalyzeVADThresholdDB,
+			FFmpegPath:           DefaultAnalyzeFFmpegPath,
+			MaxSessionsPerStream: DefaultAnalyzeMaxSessionsPerStream,
+			Triggers: AnalyzeTriggerConfig{
+				Events:   []string{"alarm", "moderation"},
+				Backend:  DefaultAnalyzeBackend,
+				Duration: DefaultAnalyzeTriggerDuration,
+				Cooldown: DefaultAnalyzeTriggerCooldown,
+			},
 		},
 		Moderation: ModerationConfig{
 			StreamPattern: "*",
@@ -335,8 +352,13 @@ func defaults() *Config {
 			Workers:         2,
 			QueueSize:       8,
 			MaxRecentEvents: 5,
+			Broadcast: AlarmEnrichBroadcastConfig{
+				Cooldown: 30 * time.Second,
+			},
 		},
 		VoiceAI: VoiceAIConfig{
+			Protocol:        "liveforge",
+			SampleRate:      8000,
 			StreamPattern:   "*",
 			QueueSize:       32,
 			MaxMessageBytes: 64 << 10,
@@ -345,6 +367,10 @@ func defaults() *Config {
 			ReconnectMax:    30 * time.Second,
 			Outbound: VoiceAIOutboundConfig{
 				StreamPrefix: "sip/voiceai",
+				RateWindow:   time.Minute,
+			},
+			Transfer: VoiceAITransferConfig{
+				RateWindow: time.Minute,
 			},
 			VAD: VoiceAIVADConfig{
 				ThresholdDB: -35,
@@ -361,9 +387,13 @@ func defaults() *Config {
 			Transcribe: VoiceAITranscribeConfig{
 				Timeout: 60 * time.Second,
 			},
+			AIGCNotice: VoiceAIAIGCNoticeConfig{
+				Text: "This call is handled by an AI assistant.",
+			},
 		},
 		Quota: QuotaConfig{
 			Window: time.Hour,
+			Scope:  QuotaScopeLocal,
 		},
 		Privacy: PrivacyConfig{
 			Redaction: PrivacyRedactionConfig{
@@ -372,6 +402,12 @@ func defaults() *Config {
 			},
 			Consent: PrivacyConsentConfig{Default: "allow"},
 		},
+		AIGC: AIGCConfig{
+			StreamPattern: "*",
+			ImplicitSEI:   true,
+			SEIInterval:   2 * time.Second,
+			PublishParams: true,
+		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
 			Path:            "./dvr/{stream_key}",
@@ -379,7 +415,20 @@ func defaults() *Config {
 			SegmentDuration: 6 * time.Second,
 			CleanupInterval: 30 * time.Second,
 		},
-		GB28181: GB28181Config{MaxLabSessions: 16},
+		GB28181: GB28181Config{
+			MaxLabSessions: 16,
+			VoiceBroadcast: GB28181VoiceBroadcastConfig{
+				TTSTimeout:       15 * time.Second,
+				InviteTimeout:    10 * time.Second,
+				MaxTextLength:    500,
+				MaxAudioDuration: 60 * time.Second,
+				Codec:            "pcma",
+			},
+			Cascade: GB28181CascadeConfig{
+				RegisterExpires:   3600 * time.Second,
+				KeepaliveInterval: 60 * time.Second,
+			},
+		},
 		Cluster: ClusterConfig{
 			SRT: ClusterSRTConfig{
 				Latency:  120 * time.Millisecond,
@@ -393,6 +442,13 @@ func defaults() *Config {
 				SignalingPath: "/api/relay",
 				RTCPInterval:  5 * time.Second,
 				Timeout:       15 * time.Second,
+			},
+			Peers: ClusterPeersConfig{
+				SyncInterval:  5 * time.Second,
+				Timeout:       2 * time.Second,
+				StaleAfter:    15 * time.Second,
+				EventBuffer:   256,
+				MaxEventBytes: 8192,
 			},
 		},
 	}

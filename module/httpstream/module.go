@@ -270,6 +270,20 @@ func (m *Module) Hooks() []core.HookRegistration {
 			Consumer: "httpstream",
 			Handler:  m.onStreamDestroy,
 		},
+		{
+			Event:    core.EventTranscript,
+			Mode:     core.HookAsync,
+			Priority: 100,
+			Consumer: transcriptBridgeConsumer,
+			Handler:  m.onTranscriptBridge,
+		},
+		{
+			Event:    core.EventAnalysisResult,
+			Mode:     core.HookAsync,
+			Priority: 100,
+			Consumer: analysisBridgeConsumer,
+			Handler:  m.onAnalysisBridge,
+		},
 	}
 }
 
@@ -468,7 +482,7 @@ func (m *Module) getOrCreateHLS(streamKey string, stream *core.Stream) *HLSManag
 	defer m.generationMu.Unlock()
 	m.hlsMu.Lock()
 	defer m.hlsMu.Unlock()
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	identity := managerGenerationFromSnapshot(snapshot)
 	publisherID := snapshot.PublisherID
 	if stream.State() != core.StreamStatePublishing || m.generationWasRetired(streamKey, identity) {
@@ -491,6 +505,15 @@ func (m *Module) getOrCreateHLS(streamKey string, stream *core.Stream) *HLSManag
 	// basePath is the URL prefix for segment references in the m3u8
 	basePath := "/" + escapeStreamKeyPath(streamKey)
 	mgr := NewHLSManager(streamKey, basePath, targetDur, playlistSize)
+	mgr.SetAIGCStateSource(func() *core.AIGCState {
+		if current, ok := m.server.StreamHub().Find(streamKey); ok {
+			return current.AIGCState()
+		}
+		return nil
+	})
+	mgr.SetDateRangeSource(func(startMS, endMS int64) []hlsDateRange {
+		return m.hlsDateRanges(streamKey, startMS, endMS)
+	})
 	mgr.streamInstanceID = identity.streamInstanceID
 	mgr.publisherGeneration = snapshot.Generation
 	mgr.publisherID = publisherID
@@ -507,7 +530,7 @@ func (m *Module) getOrCreateDASH(streamKey string, stream *core.Stream) *DASHMan
 	defer m.generationMu.Unlock()
 	m.dashMu.Lock()
 	defer m.dashMu.Unlock()
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	identity := managerGenerationFromSnapshot(snapshot)
 	publisherID := snapshot.PublisherID
 	if stream.State() != core.StreamStatePublishing || m.generationWasRetired(streamKey, identity) {
@@ -546,7 +569,7 @@ func (m *Module) getOrCreateLLHLS(streamKey string, stream *core.Stream) *LLHLSM
 	defer m.generationMu.Unlock()
 	m.llhlsMu.Lock()
 	defer m.llhlsMu.Unlock()
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	identity := managerGenerationFromSnapshot(snapshot)
 	publisherID := snapshot.PublisherID
 	if stream.State() != core.StreamStatePublishing || m.generationWasRetired(streamKey, identity) {
@@ -567,6 +590,15 @@ func (m *Module) getOrCreateLLHLS(streamKey string, stream *core.Stream) *LLHLSM
 	mgr := NewLLHLSManager(streamKey, basePath, cfg.PartDuration, cfg.SegmentDuration, cfg.SegmentCount, cfg.Container)
 	mgr.SetTimedEventSource(func(startMS, endMS int64) []fmp4.Emsg {
 		return m.timedEventsBetween(streamKey, startMS, endMS)
+	})
+	mgr.SetAIGCStateSource(func() *core.AIGCState {
+		if current, ok := m.server.StreamHub().Find(streamKey); ok {
+			return current.AIGCState()
+		}
+		return nil
+	})
+	mgr.SetDateRangeSource(func(startMS, endMS int64) []hlsDateRange {
+		return m.hlsDateRanges(streamKey, startMS, endMS)
 	})
 	mgr.streamInstanceID = identity.streamInstanceID
 	mgr.publisherGeneration = snapshot.Generation

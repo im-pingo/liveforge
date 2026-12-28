@@ -69,7 +69,7 @@ func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core
 		return fmt.Errorf("publish response: %w", err)
 	}
 
-	slog.Info("rtmp relay push connected", "module", "cluster", "target", targetURL)
+	slog.Info("rtmp relay push connected", "module", "cluster", "target", statusEndpoint(targetURL))
 	markRelayConnected(relayCtx)
 
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
@@ -166,7 +166,7 @@ func (t *RTMPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 		return fmt.Errorf("play: %w", err)
 	}
 
-	slog.Info("rtmp relay pull connected", "module", "cluster", "source", sourceURL)
+	slog.Info("rtmp relay pull connected", "module", "cluster", "source", statusEndpoint(sourceURL))
 	markRelayConnected(ctx)
 
 	pub := newOriginPublisher("rtmp-pull", stream.Key(), &avframe.MediaInfo{})

@@ -21,6 +21,8 @@ type Module struct {
 	playback   *playbackClient
 	alarm      *alarmHandler
 	labs       *labManager
+	broadcast  *broadcastManager
+	cascade    *cascadeClient
 }
 
 // NewModule creates a new GB28181 module.
@@ -112,6 +114,22 @@ func (m *Module) Init(s *core.Server) error {
 	m.handler.alarm = m.alarm
 	m.labs = newLabManagerWithLimit(m, cfg.MaxLabSessions)
 
+	// Voice broadcast (platform-to-device G.711 audio).
+	m.broadcast = newBroadcastManager(cfg.VoiceBroadcast, m.sipService, m.registry, ports, prefix)
+	if cfg.VoiceBroadcast.Enabled {
+		m.handler.broadcast = m.broadcast
+	}
+
+	// Lower-level cascade toward an upper GB28181 platform.
+	cascade, err := newCascadeClient(cfg.Cascade, m.sipService, m.registry, m.handler, m)
+	if err != nil {
+		return err
+	}
+	m.cascade = cascade
+	if cascade != nil {
+		m.handler.cascade = cascade
+	}
+
 	// Register SIP handlers
 	m.sipService.OnRegister(m.handler.handleRegister)
 	m.sipService.OnInvite(m.handler.handleInvite)
@@ -122,8 +140,13 @@ func (m *Module) Init(s *core.Server) error {
 	// Register API handlers
 	registerAPI(s, m)
 
+	if m.cascade != nil {
+		m.cascade.Start()
+	}
+
 	slog.Info("initialized", "module", "gb28181",
-		"prefix", prefix, "rtp_ports", cfg.RTPPortRange)
+		"prefix", prefix, "rtp_ports", cfg.RTPPortRange,
+		"voice_broadcast", cfg.VoiceBroadcast.Enabled, "cascade", cfg.Cascade.Enabled)
 
 	return nil
 }
@@ -155,8 +178,32 @@ func (m *Module) StopLabSession(id string) error {
 	return m.labs.Stop(id)
 }
 
+// Broadcast implements core.VoiceBroadcastService by playing text or audio on
+// a GB28181 device speaker.
+func (m *Module) Broadcast(ctx context.Context, req core.VoiceBroadcastRequest) (core.VoiceBroadcastResult, error) {
+	if m.broadcast == nil {
+		return core.VoiceBroadcastResult{}, ErrVoiceBroadcastDisabled
+	}
+	return m.broadcast.Broadcast(ctx, req)
+}
+
+// CascadeStatus returns the lower-level cascade registration state for the
+// management API.
+func (m *Module) CascadeStatus() CascadeStatus {
+	if m.cascade == nil {
+		return CascadeStatus{Enabled: false, Sessions: []CascadeSessionSnapshot{}}
+	}
+	return m.cascade.Status()
+}
+
 // Close stops the GB28181 module.
 func (m *Module) Close() error {
+	if m.broadcast != nil {
+		m.broadcast.Close()
+	}
+	if m.cascade != nil {
+		m.cascade.Close()
+	}
 	if m.labs != nil {
 		m.labs.closeAll()
 	}

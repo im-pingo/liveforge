@@ -89,7 +89,8 @@ func outboundTestConfig(endpoint string) config.VoiceAIConfig {
 	cfg := voiceTestConfig(endpoint)
 	cfg.Reconnect = true
 	cfg.ReconnectMax = 100 * time.Millisecond
-	cfg.Outbound = config.VoiceAIOutboundConfig{Enabled: true, StreamPrefix: "sip/voiceai"}
+	cfg.Outbound = config.VoiceAIOutboundConfig{Enabled: true, StreamPrefix: "sip/voiceai", Allowlist: []string{"*"}}
+	cfg.Transfer = config.VoiceAITransferConfig{Allowlist: []string{"*"}}
 	return cfg
 }
 

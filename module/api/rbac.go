@@ -72,6 +72,7 @@ var rolePermissions = map[string]map[string]bool{
 		"moderation:review": true,
 		"voiceai:call":      true,
 		"privacy:manage":    true,
+		"aigc:write":        true,
 	},
 	"admin": {"*": true},
 }
@@ -154,7 +155,7 @@ func resolvePrincipal(r *http.Request, cfg config.APIConfig) (principal, bool) {
 			return principal{Name: "legacy-bearer", Role: "admin"}, true
 		}
 		for _, binding := range cfg.Auth.Tokens {
-			if binding.Token != "" && secureEqual(token, binding.Token) {
+			if binding.Token != "" && secureEqual(token, binding.Token) && tokenAllowedForRequest(binding.Resources, r, cfg) {
 				name := binding.Name
 				if name == "" {
 					name = "bearer"
@@ -196,7 +197,7 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-type managementPermissionResolver func(*http.Request) (permission string, registered bool)
+type managementPermissionResolver func(*http.Request) (permission string, registered bool, selfAuthenticated bool)
 
 func newManagementPermissionResolver(next http.Handler, server *core.Server) managementPermissionResolver {
 	registeredHandlers := server.APIHandlers()
@@ -209,12 +210,12 @@ func newManagementPermissionResolver(next http.Handler, server *core.Server) man
 	if mux, ok := next.(*http.ServeMux); ok {
 		registered = mux
 	}
-	return func(r *http.Request) (string, bool) {
+	return func(r *http.Request) (string, bool, bool) {
 		_, pattern := registered.Handler(r)
 		if handler, ok := registeredHandlers[pattern]; ok {
-			return registeredAPIPermission(handler, r), true
+			return registeredAPIPermission(handler, r), true, core.IsSelfAuthenticatedAPI(handler)
 		}
-		return permissionForRequest(r), false
+		return permissionForRequest(r), false, false
 	}
 }
 
@@ -226,7 +227,11 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := server.Config().API
-		permission, customAPI := permissionFor(r)
+		permission, customAPI, selfAuthenticated := permissionFor(r)
+		if customAPI && selfAuthenticated {
+			next.ServeHTTP(w, r)
+			return
+		}
 		if !customAPI && r.URL.Path == "/console/login" {
 			secure := server.HasTLS() && (cfg.TLS == nil || *cfg.TLS)
 			handleSecuredLogin(w, r, cfg.Console, secure, audit, counters)
@@ -254,7 +259,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 		if !customAPI && strings.HasPrefix(r.URL.Path, "/console") && !strings.HasPrefix(r.URL.Path, "/console/static/") {
 			if cfg.Console.Username != "" && !validateSession(r, cfg.Console) {
 				loginURL := "/console/login"
-				if r.URL.Path == "/console/publish" {
+				if consoleShellRoute(r.URL.Path) {
 					loginURL += "?redirect=" + url.QueryEscape(r.URL.Path)
 				}
 				http.Redirect(w, r, loginURL, http.StatusFound)
@@ -275,6 +280,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 				counters.authenticationFailures.Add(1)
 			}
 			audit.Record(AuditEntry{RequestID: requestID, Principal: "unknown", Action: permission, Resource: r.URL.Path, Result: "unauthorized", RemoteAddr: r.RemoteAddr})
+			setMCPAuthChallenge(w, r, cfg, false)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -283,6 +289,7 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 				counters.authorizationFailures.Add(1)
 			}
 			audit.Record(AuditEntry{RequestID: requestID, Principal: p.Name, Role: p.Role, Action: permission, Resource: r.URL.Path, Result: "denied", RemoteAddr: r.RemoteAddr})
+			setMCPAuthChallenge(w, r, cfg, true)
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}
@@ -337,7 +344,7 @@ func handleSecuredLogin(w http.ResponseWriter, r *http.Request, cfg config.Conso
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write":
 		return true
 	default:
 		return false

@@ -328,7 +328,7 @@ func writeFingerprint(w io.Writer, value string) {
 // burnInSource assembles one demuxable segment payload from the active HLS or
 // LL-HLS manager. It reports false when the segment is no longer retained.
 func (m *Module) burnInSource(streamKey string, stream *core.Stream, seq int) (burnInSegment, bool) {
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	info := snapshot.MediaInfo
 	source := burnInSegment{seq: seq}
 	llhls := m.server.Config().HTTP.LLHLS
@@ -410,6 +410,9 @@ func findSubtitleSegment(segments []subtitleSegment, seq int) (subtitleSegment, 
 // renderBurnedSegment returns the rendered bytes for one segment, using the
 // cache and coalescing concurrent renders of the same segment.
 func (m *Module) renderBurnedSegment(ctx context.Context, streamKey string, generation uint64, source burnInSegment, cues []SubtitleCue, cfg config.HLSBurnInConfig) ([]byte, error) {
+	if cue, ok := m.aigcBurnInCue(streamKey, source.startMS, source.endMS); ok {
+		cues = append(append([]SubtitleCue(nil), cues...), cue)
+	}
 	cues = cuesForWindow(cues, source.startMS, source.endMS)
 	if !source.mustEncode && len(cues) == 0 {
 		return source.data, nil
@@ -652,8 +655,8 @@ func (m *Module) serveBurnedSegment(w http.ResponseWriter, r *http.Request, stre
 		writeHTTPError(w, "burned segment is no longer available", http.StatusNotFound)
 		return
 	}
-	generation := stream.StartupSnapshot().Generation
-	cues := m.subtitles.snapshot(streamKey)
+	generation := stream.ViewerSnapshot().Generation
+	cues := m.subtitles.snapshotDefault(streamKey)
 	data, err := m.renderBurnedSegment(r.Context(), streamKey, generation, source, cues, cfg)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
@@ -675,7 +678,7 @@ func (m *Module) serveBurnedSegment(w http.ResponseWriter, r *http.Request, stre
 }
 
 func streamHasVideo(stream *core.Stream) bool {
-	info := stream.StartupSnapshot().MediaInfo
+	info := stream.ViewerSnapshot().MediaInfo
 	return info.HasVideo()
 }
 

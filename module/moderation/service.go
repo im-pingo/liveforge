@@ -1,6 +1,7 @@
 package moderation
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -19,6 +20,9 @@ var (
 
 // moderationHTTPStatus maps review errors to management HTTP status codes.
 func moderationHTTPStatus(err error) int {
+	if errors.Is(err, errHitPersist) {
+		return http.StatusServiceUnavailable
+	}
 	if errors.Is(err, errHitNotFound) {
 		return http.StatusNotFound
 	}
@@ -76,23 +80,47 @@ func (m *Module) ReviewModerationHit(hitID, status, note, reviewer string) (core
 		return core.ModerationHit{}, errHitNotFound
 	}
 	now := time.Now().UTC()
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	current, err := m.hits.get(hitID)
+	if err != nil {
+		return core.ModerationHit{}, err
+	}
+	next := applyReview(current, status, note, reviewer, now)
+	if m.docs != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+		err = m.persistHitLocked(ctx, next)
+		cancel()
+		if err != nil {
+			return core.ModerationHit{}, err
+		}
+	}
 	hit, err := m.hits.update(hitID, func(hit *core.ModerationHit) error {
-		hit.Status = status
-		if status == statusOpen {
-			hit.Reviewer = ""
-			hit.Note = ""
-			hit.ReviewedAt = nil
-			return nil
-		}
-		hit.Reviewer = reviewer
-		hit.ReviewedAt = &now
-		if note != "" {
-			hit.Note = note
-		}
+		*hit = next
 		return nil
 	})
 	if errors.Is(err, errHitNotFound) {
 		return core.ModerationHit{}, errHitNotFound
 	}
 	return hit, err
+}
+
+// applyReview returns a copy of hit with one review transition applied.
+// Reopening clears the review fields; resolving or acknowledging keeps a prior
+// note when the new note is empty.
+func applyReview(hit core.ModerationHit, status, note, reviewer string, now time.Time) core.ModerationHit {
+	hit.Status = status
+	if status == statusOpen {
+		hit.Reviewer = ""
+		hit.Note = ""
+		hit.ReviewedAt = nil
+		return hit
+	}
+	hit.Reviewer = reviewer
+	reviewedAt := now
+	hit.ReviewedAt = &reviewedAt
+	if note != "" {
+		hit.Note = note
+	}
+	return hit
 }

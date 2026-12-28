@@ -98,7 +98,7 @@ func (s *Subscriber) WriteLoop() {
 	if s.startup != nil && s.startup.Ready {
 		snapshot = *s.startup
 	} else {
-		pending := s.stream.StartupSnapshot()
+		pending := s.stream.ViewerSnapshot()
 		if s.startup != nil {
 			pending = *s.startup
 		}
@@ -112,7 +112,7 @@ func (s *Subscriber) WriteLoop() {
 			}()
 		}
 		var ok bool
-		snapshot, ok = s.stream.WaitForStartup(ctx)
+		snapshot, ok = s.stream.WaitForViewerStartup(ctx)
 		if !ok || (pending.Generation != 0 && snapshot.Generation != pending.Generation) {
 			return
 		}
@@ -176,11 +176,11 @@ func (s *Subscriber) WriteLoop() {
 			return
 		}
 		defer release()
-		s.writeTranscodedLoop(snapshot, s.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor), audioReader)
+		s.writeTranscodedLoop(snapshot, s.stream.ViewerReaderAt(snapshot.LiveCursor), audioReader)
 		return
 	}
 
-	reader := s.stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
+	reader := s.stream.ViewerReaderAt(snapshot.LiveCursor)
 	filter := core.NewSlowConsumerFilter(reader, s.stream.Config().SlowConsumer, s.skipCfg)
 
 	// Watch for subscriber close and unblock any in-progress Read().

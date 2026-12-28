@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -52,6 +53,17 @@ func (m *Module) Init(s *core.Server) error {
 			}
 			if err := registry.Register(collector); err != nil {
 				return fmt.Errorf("metrics: register collector from %s: %w", name, err)
+			}
+		}
+	}
+	genai.SetEnabled(cfg.OtelGenAI)
+	if cfg.OtelGenAI {
+		for _, collector := range genai.Collectors() {
+			if collector == nil {
+				continue
+			}
+			if err := registry.Register(collector); err != nil {
+				return fmt.Errorf("metrics: register genai collector: %w", err)
 			}
 		}
 	}

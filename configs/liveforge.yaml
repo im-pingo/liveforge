@@ -80,13 +80,20 @@ http_stream:
     subtitles:
         # WebVTT subtitle rendition (EXT-X-MEDIA) and optional burned-in
         # rendition. An external backend posts cues to
-        # POST /api/v1/subtitles/{stream_key}. The master playlist is
+        # POST /api/v1/subtitles/{stream_key} with an optional language tag;
+        # each language gets its own rendition. The master playlist is
         # /{app}/{key}/master.m3u8; the burned variant is
         # /{app}/{key}/burned.m3u8.
         enabled: false
         max_cues: 512
         max_text_bytes: 2048
         max_cues_per_request: 32
+        max_languages: 8
+        bridge:
+            # Opt-in: copy finalized transcript segments into per-language
+            # subtitle tracks. Requires subtitles.enabled.
+            enabled: false
+            stream_pattern: ""
         burn_in:
             # Re-encodes HLS segments on demand with an external ffmpeg and
             # draws the posted cues into the video. Requires subtitles.enabled
@@ -110,6 +117,20 @@ http_stream:
         max_events: 256
         max_event_bytes: 4096
         max_events_per_request: 32
+        bridge:
+            # Opt-in: turn analysis result events into timed metadata with
+            # scheme urn:liveforge:analysis. Empty event_types accepts all.
+            enabled: false
+            stream_pattern: ""
+            event_types: []
+    dubs:
+        # Optional dub audio renditions: publishing companion streams named
+        # <key><suffix><language> (for example live/cam1@dub-ja) are
+        # advertised as EXT-X-MEDIA TYPE=AUDIO entries in master.m3u8 and
+        # served under /{app}/{key}/dub/{language}.m3u8.
+        enabled: false
+        suffix: "@dub-"
+        max_renditions: 8
 websocket:
     # WebSocket playback is served by http_stream on its listener.
     enabled: true
@@ -179,6 +200,32 @@ gb28181:
     auto_invite: false
     catalog_interval: 3600s
     dump_file: ""
+    # Platform-to-device voice broadcast (Broadcast Notify + device audio
+    # INVITE, G.711 RTP). Text uses an OpenAI-compatible /v1/audio/speech
+    # endpoint; inject tts_token from the environment, e.g.
+    # tts_token: "${LIVEFORGE_TTS_TOKEN}".
+    voice_broadcast:
+        enabled: false
+        tts_url: ""
+        tts_model: ""
+        tts_voice: ""
+        tts_timeout: 15s
+        invite_timeout: 10s
+        max_text_length: 500
+        max_audio_duration: 60s
+        codec: pcma
+    # Register to an upper GB28181 platform as a lower-level platform.
+    # Inject password from the environment, e.g.
+    # password: "${LIVEFORGE_GB_CASCADE_PASSWORD}".
+    cascade:
+        enabled: false
+        upper_sip_id: ""
+        upper_sip_domain: ""
+        upper_sip_addr: ""
+        local_sip_id: ""
+        register_expires: 3600s
+        keepalive_interval: 60s
+        channel_prefix: ""
 audio_codec:
     enabled: true
 stream:
@@ -188,6 +235,10 @@ stream:
     gop_cache_max_duration: 10s
     gop_cache_max_bytes: 33554432
     ring_buffer_size: 1024
+    # Viewer output delay in milliseconds (0-60000). Viewer-facing outputs read
+    # the ring buffer at a delayed cursor while analysis, moderation, recording,
+    # and DVR stay live. Pair with moderation mute/cut for pre-air moderation.
+    delay_ms: 0
     idle_timeout: 30s
     no_publisher_timeout: 15s
     slow_consumer:
@@ -277,6 +328,19 @@ cluster:
         signaling_path: "/api/relay"
         rtcp_interval: 5s
         timeout: 15s
+    # Peer exchange: nodes share per-tenant quota usage (quota.scope: cluster)
+    # and recent AI events (GET /api/v1/cluster/ai-events). Requires forward or
+    # origin and relay_token; peers authenticate with the relay token only.
+    # Members are peer API addresses (host:port or http(s)://host:port).
+    peers:
+        enabled: false
+        node_id: ""
+        members: []
+        sync_interval: 5s
+        timeout: 2s
+        stale_after: 15s
+        event_buffer: 256
+        max_event_bytes: 8192
 record:
     enabled: true
     stream_pattern: "*"
@@ -337,15 +401,60 @@ analyze:
     max_frames: 600
     video: true
     audio: true
+    # Video sampling: all, keyframes, or fps:N (0.1-30). Raw jobs keep only
+    # keyframes for keyframes/fps; fps also throttles keyframes by DTS gap.
+    sampling: "all"
+    # Video payload format: raw (encoded frames) or jpeg (ffmpeg-decoded
+    # keyframe images; requires sampling keyframes or fps:N and video: true).
+    format: "raw"
+    # Audio payload format: raw (encoded frames) or pcm16k (16 kHz mono
+    # PCM16LE; G.711 in pure Go, compressed codecs need the audiocodec build).
+    audio_format: "raw"
+    # Voice activity gating for audio-only pcm16k sessions: silent windows
+    # are skipped instead of sent to the backend.
+    vad: false
+    vad_threshold_db: -45
+    # ffmpeg executable used for format: jpeg. Use an absolute path in
+    # production.
+    ffmpeg_path: "ffmpeg"
+    # Maximum concurrent analysis sessions per stream (0 uses the default 4).
+    max_sessions_per_stream: 4
     headers: {}
+    # Named backends inherit every top-level setting unless overridden. The
+    # implicit "default" backend always exists and cannot be redefined.
+    backends: []
+    # backends:
+    #   - name: "vlm"
+    #     endpoint: "http://127.0.0.1:9001/analyze"
+    #     sampling: "fps:1"
+    #     format: "jpeg"
+    #     video: true
+    #     audio: false
+    #   - name: "asr"
+    #     audio_format: "pcm16k"
+    #     video: false
+    #     audio: true
+    # Event-triggered sessions: an alarm or moderation hit starts a bounded
+    # session on the matching publishing stream.
+    triggers:
+      enabled: false
+      events: ["alarm", "moderation"]
+      backend: "default"
+      stream_pattern: ""
+      duration: 30s
+      cooldown: 30s
 moderation:
     # Analysis-driven moderation. Rules match the bounded events returned by
-    # the analyze backend; no media is decoded here. Set a rule action to
-    # "kick" to disconnect the publisher that produced a matching window.
+    # the analyze backend; no media is decoded here. Rule actions are "event",
+    # "kick" (disconnect the publisher), "mute" (viewer silence frames),
+    # "cut" (viewer drop to the next keyframe), and "slate" (switch to
+    # slate_stream for slate_duration).
     enabled: false
     stream_pattern: "*"
     cooldown: 30s
     history_size: 256
+    slate_stream: ""
+    slate_duration: 30s
     rules: []
     # rules:
     #   - type: moderation
@@ -362,6 +471,14 @@ moderation:
     #         label: spam
     #         min_score: 0.7
     #         action: event
+    # Optional durable hit storage. One JSON document per hit, restored on
+    # start; storage is file (or local) or s3 (shared storage.s3). retention
+    # 0 keeps hits until deleted. Restart setting.
+    persist:
+        enabled: false
+        storage: file
+        path: data/moderation
+        retention: 0s
 transcript:
     # Rolling per-stream transcript built from analysis events of type
     # "transcript" and from POST /api/v1/transcripts/{stream_key}. Text only;
@@ -376,6 +493,14 @@ transcript:
     max_segments_per_request: 32
     retention: 1h
     max_streams: 512
+    # Optional durable transcript storage. One JSON document per stream,
+    # restored on start; storage is file (or local) or s3. retention 0 keeps
+    # transcripts until deleted. Restart setting.
+    persist:
+        enabled: false
+        storage: file
+        path: data/transcript
+        retention: 0s
 alarm_enrich:
     # Correlates GB28181 alarms with a live device stream, captures a JPEG
     # snapshot (and optionally a clip) through the capture module, attaches
@@ -390,14 +515,27 @@ alarm_enrich:
     workers: 2
     queue_size: 8
     max_recent_events: 5
+    # Speak each enriched alarm on the camera speaker; requires
+    # gb28181.voice_broadcast.enabled.
+    broadcast:
+        enabled: false
+        text: "Alarm {type} on camera {device_id}."
+        cooldown: 30s
 voiceai:
     # Duplex voice bridge for inbound and outbound SIP calls. Call audio is
     # decoded from the negotiated codec to PCM16 and streamed to an external
     # WebSocket backend; returned PCM is encoded back into the call. G.711 is
     # built in; G.722 and Opus need the audiocodec build tag (CGO + FFmpeg)
-    # and are resampled to and from 8 kHz. No ASR, LLM, or TTS runs in-process.
+    # and are resampled to the bridge sample rate. No ASR, LLM, or TTS runs
+    # in-process.
     enabled: false
     endpoint: "ws://127.0.0.1:9100/voice"
+    # Backend wire protocol: liveforge (native binary PCM16) or twilio
+    # (Twilio Media Streams compatible JSON base64 mu-law at 8 kHz).
+    protocol: liveforge
+    # PCM16 rate exchanged with the backend: 8000, 16000, or 24000. Twilio
+    # mode always uses 8000.
+    sample_rate: 8000
     stream_pattern: "*"
     queue_size: 32
     max_message_bytes: 65536
@@ -408,10 +546,26 @@ voiceai:
     headers: {}
     # Operator-initiated calls: POST /api/v1/voiceai/calls dials the target and
     # bridges the call to the same backend. Stream keys are generated under
-    # stream_prefix when the request omits one.
+    # stream_prefix when the request omits one. Targets must match allowlist
+    # (case-insensitive globs; empty denies all) and accepted dials are
+    # bounded by rate_limit per rate_window (zero is unlimited).
     outbound:
         enabled: false
         stream_prefix: "sip/voiceai"
+        allowlist: []
+        rate_limit: 0
+        rate_window: 1m
+    # Backend-initiated REFER transfers: target allowlist and rate limit.
+    transfer:
+        allowlist: []
+        rate_limit: 0
+        rate_window: 1m
+    # Twilio Media Streams compatibility credentials. auth_token enables the
+    # Basic-authenticated hang-up endpoint used by Pipecat's Twilio serializer
+    # at POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}.
+    twilio:
+        account_sid: ""
+        auth_token: ""
     # Energy-based speech detection. speech_start/speech_end are sent to the
     # backend; barge_in clears queued playback when the caller talks over the
     # bot. threshold_db is dBFS (-90..0).
@@ -421,8 +575,9 @@ voiceai:
         min_speech_ms: 200
         hangover_ms: 300
         barge_in: true
-    # Caller-side call recording. The WAV is written under dir; with
-    # storage: s3 it is archived to storage.s3 and the local copy removed.
+    # Call recording. The WAV is written under dir at the bridge sample rate;
+    # with storage: s3 it is archived to storage.s3 and the local copy
+    # removed. duplex records stereo with caller left and agent right.
     # Retention prunes expired local files when a new recording starts.
     recording:
         enabled: false
@@ -430,6 +585,7 @@ voiceai:
         storage: local
         retention: 24h
         max_duration: 1h
+        duplex: false
     # Optional transcription of completed recordings. The endpoint receives
     # the WAV body and returns {"segments":[...]} or {"text":"..."}; results
     # are written into the transcript module under the call's stream key.
@@ -439,6 +595,14 @@ voiceai:
         timeout: 60s
         language: ""
         headers: {}
+    # Opening AI notice for calls. When enabled, the notice text is sent to the
+    # voice backend in the start message, and an optional 16-bit mono PCM WAV
+    # at 8, 16, or 24 kHz (up to 30s) is resampled and played to the caller
+    # before the backend is dialed.
+    aigc_notice:
+        enabled: false
+        text: "This call is handled by an AI assistant."
+        audio: ""
 # Per-tenant limits for media and AI work. Tenants match stream keys by
 # ordered glob; the first match wins and unmatched streams are unmanaged.
 # Zero limits are unlimited. Concurrent limits reject new publishers,
@@ -449,6 +613,8 @@ voiceai:
 quota:
     enabled: false
     window: 1h
+    # local counts this node only; cluster adds usage reported by cluster.peers.
+    scope: local
     tenants: []
     # - name: tenant-a
     #   stream_pattern: "live/*"
@@ -467,6 +633,27 @@ privacy:
         #   pattern: '\b\d{3}-\d{2}-\d{4}\b'
     consent:
         default: allow
+        # Optional durable consent registry. One JSON document per explicit
+        # record, written before memory changes and restored on start; storage
+        # is file (or local) or s3. retention 0 keeps records until deleted.
+        # Restart setting.
+        persist:
+            enabled: false
+            storage: file
+            path: data/privacy
+            retention: 0s
+# AIGC labeling for AI-generated streams. Declarations come from publish
+# parameters or PUT /api/v1/aigc/streams/{stream_key}; declared labels are
+# injected as keyframe H.264/H.265 user_data_unregistered SEI, carried in HLS
+# (EXT-X-PROGRAM-DATE-TIME, EXT-X-DATERANGE, EXT-X-SESSION-DATA) and fMP4 emsg,
+# and copied into capture and recording metadata. enabled requires a restart;
+# the remaining fields are hot.
+aigc:
+    enabled: false
+    stream_pattern: "*"
+    implicit_sei: true
+    sei_interval: 2s
+    publish_params: true
 dvr:
     enabled: false
     listen: ":8070"
@@ -485,6 +672,10 @@ metrics:
     stream_detail: false
     stream_detail_limit: 100
     stream_detail_allowlist: []
+    # Opt in to OpenTelemetry GenAI semantic-convention histograms for AI
+    # backend calls (gen_ai_client_operation_duration_seconds and
+    # gen_ai_client_token_usage). Requires a restart.
+    otel_genai: false
 api:
     enabled: true
     listen: ":8090"
@@ -496,9 +687,21 @@ api:
         # - name: monitoring
         #   token: "${MONITORING_API_TOKEN}"
         #   role: viewer
+        # - name: mcp-agent
+        #   token: "${MCP_AGENT_TOKEN}"
+        #   role: operator
+        #   resources: ["https://mcp.example.com/mcp"]
     console:
         username: "admin"
         password: admin
         role: admin
     audit:
         max_entries: 1000
+    # OAuth 2.1 protected-resource metadata (RFC 9728) for MCP clients. LiveForge
+    # stays a resource server: api.auth tokens remain the credentials, and token
+    # entries may bind an audience with resources. Hot reloadable.
+    oauth:
+        enabled: false
+        resource: ""
+        authorization_servers: []
+        scopes_supported: []

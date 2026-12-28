@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"sync"
 	"testing"
 
@@ -125,8 +126,8 @@ func TestSimulcastReplacementClosesPrivateStreamsAndRejectsLateFrames(t *testing
 	if family.WriteAudio(avframe.NewAVFrame(avframe.MediaTypeAudio, avframe.CodecOpus, avframe.FrameTypeInterframe, 0, 0, []byte{1})) {
 		t.Fatal("late audio accepted")
 	}
-	if _, _, _, err := family.Acquire("auto", "webrtc"); err == nil {
-		t.Fatal("old family admitted subscriber")
+	if _, _, _, err := family.Acquire("auto", "webrtc"); !errors.Is(err, ErrPublisherGenerationInactive) && !errors.Is(err, ErrSimulcastGenerationEnded) {
+		t.Fatalf("old family admission error = %v, want an ended-generation error", err)
 	}
 }
 

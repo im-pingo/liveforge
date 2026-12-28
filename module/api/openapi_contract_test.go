@@ -29,6 +29,7 @@ type openAPIPath struct {
 	Servers    []openAPIServer    `yaml:"servers"`
 	Parameters []openAPIParameter `yaml:"parameters"`
 	Get        *openAPIOperation  `yaml:"get"`
+	Head       *openAPIOperation  `yaml:"head"`
 	Post       *openAPIOperation  `yaml:"post"`
 	Delete     *openAPIOperation  `yaml:"delete"`
 	Patch      *openAPIOperation  `yaml:"patch"`
@@ -94,12 +95,20 @@ func TestOpenAPIIncludesMiddlewareResponseStatuses(t *testing.T) {
 		{method: "POST", path: "/api/relay/pull", want: []string{"200", "400", "401", "403", "404", "406", "413", "429", "503"}},
 		{method: "POST", path: "/api/relay/gb/push", want: []string{"200", "400", "401", "403", "409", "413", "429", "503"}},
 		{method: "POST", path: "/api/relay/gb/pull", want: []string{"200", "400", "401", "403", "404", "413", "429", "503"}},
-		{method: "POST", path: "/webrtc/whip/{streamKey}", want: []string{"201", "400", "401", "408", "413", "415", "429", "500", "503"}},
-		{method: "POST", path: "/webrtc/whep/{streamKey}", want: []string{"201", "400", "401", "404", "408", "413", "415", "429", "500", "503"}},
-		{method: "OPTIONS", path: "/webrtc/whip/{streamKey}", want: []string{"204", "429"}},
-		{method: "OPTIONS", path: "/webrtc/whep/{streamKey}", want: []string{"204", "429"}},
-		{method: "GET", path: "/webrtc/session/{sessionId}/status", want: []string{"200", "404", "409", "429"}},
-		{method: "OPTIONS", path: "/webrtc/session/{sessionId}", want: []string{"204", "429"}},
+		{method: "POST", path: "/webrtc/whip/{streamKey}", want: []string{"201", "400", "401", "408", "413", "415", "422", "429", "500", "503"}},
+		{method: "GET", path: "/webrtc/whip/{streamKey}", want: []string{"204", "429"}},
+		{method: "HEAD", path: "/webrtc/whip/{streamKey}", want: []string{"204", "429"}},
+		{method: "POST", path: "/webrtc/whep/{streamKey}", want: []string{"201", "400", "401", "408", "409", "413", "415", "429", "500", "503"}},
+		{method: "GET", path: "/webrtc/whep/{streamKey}", want: []string{"200", "429"}},
+		{method: "HEAD", path: "/webrtc/whep/{streamKey}", want: []string{"200", "429"}},
+		{method: "OPTIONS", path: "/webrtc/whip/{streamKey}", want: []string{"200", "429"}},
+		{method: "OPTIONS", path: "/webrtc/whep/{streamKey}", want: []string{"200", "429"}},
+		{method: "GET", path: "/webrtc/session/{resource}", want: []string{"204", "404", "429"}},
+		{method: "HEAD", path: "/webrtc/session/{resource}", want: []string{"204", "404", "429"}},
+		{method: "DELETE", path: "/webrtc/session/{resource}", want: []string{"200", "404", "429"}},
+		{method: "PATCH", path: "/webrtc/session/{resource}", want: []string{"204", "400", "404", "412", "413", "415", "422", "429"}},
+		{method: "GET", path: "/webrtc/session/{resource}/status", want: []string{"200", "404", "409", "429"}},
+		{method: "OPTIONS", path: "/webrtc/session/{resource}", want: []string{"200", "429"}},
 	}
 
 	for _, tt := range tests {
@@ -353,7 +362,7 @@ func loadOpenAPIContract(t *testing.T) openAPIContract {
 
 func (p openAPIPath) operations() map[string]*openAPIOperation {
 	return map[string]*openAPIOperation{
-		"GET": p.Get, "POST": p.Post, "DELETE": p.Delete,
+		"GET": p.Get, "HEAD": p.Head, "POST": p.Post, "DELETE": p.Delete,
 		"PATCH": p.Patch, "OPTIONS": p.Options,
 	}
 }

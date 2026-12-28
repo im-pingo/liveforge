@@ -32,7 +32,12 @@ applyManagementPermissions();
 bootstrapManagementRole();
 switchTab("streams");
 
-if (location.pathname === "/console/publish") {
+if (location.pathname === "/console/ai") {
+  stopActiveViewPolling();
+  document.body.classList.add("ai-route");
+  refreshServerInfo();
+  initializeConsoleAI();
+} else if (location.pathname === "/console/publish") {
   stopActiveViewPolling();
   document.body.classList.add("publish-route");
   refreshServerInfo();

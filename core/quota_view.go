@@ -5,17 +5,25 @@ package core
 type QuotaSnapshot struct {
 	Enabled bool                `json:"enabled"`
 	Window  string              `json:"window"`
+	Scope   string              `json:"scope"`
 	Tenants []QuotaTenantStatus `json:"tenants"`
 	Totals  QuotaTotals         `json:"totals"`
+	// Peers reports the freshness of each cluster peer's usage report. It is
+	// present when cluster.peers is enabled.
+	Peers []ClusterPeerStatus `json:"peers,omitempty"`
 }
 
 // QuotaTenantStatus is one tenant's limits, live usage, and counters.
 type QuotaTenantStatus struct {
-	Name          string         `json:"name"`
-	StreamPattern string         `json:"stream_pattern"`
-	Limits        QuotaLimits    `json:"limits"`
-	Usage         QuotaUsage     `json:"usage"`
-	Counters      QuotaCounters  `json:"counters"`
+	Name          string        `json:"name"`
+	StreamPattern string        `json:"stream_pattern"`
+	Limits        QuotaLimits   `json:"limits"`
+	Usage         QuotaUsage    `json:"usage"`
+	Counters      QuotaCounters `json:"counters"`
+	// ClusterUsage is local usage plus the last fresh usage reported by every
+	// cluster peer. It is present when cluster.peers is enabled; enforcement
+	// uses it only when quota.scope is cluster.
+	ClusterUsage *QuotaUsage `json:"cluster_usage,omitempty"`
 }
 
 // QuotaLimits mirrors the configured tenant limits. Zero is unlimited.

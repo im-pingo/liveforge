@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emiago/sipgo"
@@ -350,6 +351,36 @@ func (s *service) LocalAddr() string { return s.localAddr }
 func (s *service) ServerID() string  { return s.serverID }
 func (s *service) Domain() string    { return s.domain }
 
+// claimableServerTransaction wraps a server transaction so a handler can claim
+// the request and stop dispatch to later handlers. Handlers opt in by
+// type-asserting the transaction to interface{ Claim() }.
+type claimableServerTransaction struct {
+	sip.ServerTransaction
+	claimed atomic.Bool
+}
+
+// Claim marks the request as handled by the claiming handler.
+func (t *claimableServerTransaction) Claim() { t.claimed.Store(true) }
+
+func (t *claimableServerTransaction) isClaimed() bool { return t.claimed.Load() }
+
+// runClaimable invokes handlers in registration order until one claims the
+// transaction. Handlers that do not call Claim keep the original fan-out
+// behavior.
+func runClaimable[T any](handlers []T, tx sip.ServerTransaction, invoke func(T, sip.ServerTransaction)) {
+	if len(handlers) == 1 {
+		invoke(handlers[0], tx)
+		return
+	}
+	claimTx := &claimableServerTransaction{ServerTransaction: tx}
+	for _, h := range handlers {
+		invoke(h, claimTx)
+		if claimTx.isClaimed() {
+			return
+		}
+	}
+}
+
 // --- dispatch methods ---
 
 func (s *service) dispatchRegister(req *sip.Request, tx sip.ServerTransaction) {
@@ -363,9 +394,7 @@ func (s *service) dispatchRegister(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h RegisterHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchInvite(req *sip.Request, tx sip.ServerTransaction) {
@@ -379,9 +408,7 @@ func (s *service) dispatchInvite(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h InviteHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchBye(req *sip.Request, tx sip.ServerTransaction) {
@@ -395,9 +422,7 @@ func (s *service) dispatchBye(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h ByeHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchInfo(req *sip.Request, tx sip.ServerTransaction) {
@@ -411,9 +436,7 @@ func (s *service) dispatchInfo(req *sip.Request, tx sip.ServerTransaction) {
 		_ = tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h InfoHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchMessage(req *sip.Request, tx sip.ServerTransaction) {
@@ -427,9 +450,7 @@ func (s *service) dispatchMessage(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h MessageHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchSubscribe(req *sip.Request, tx sip.ServerTransaction) {
@@ -443,9 +464,7 @@ func (s *service) dispatchSubscribe(req *sip.Request, tx sip.ServerTransaction) 
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h SubscribeHandler, tx sip.ServerTransaction) { h(req, tx) })
 }
 
 func (s *service) dispatchNotify(req *sip.Request, tx sip.ServerTransaction) {
@@ -459,7 +478,5 @@ func (s *service) dispatchNotify(req *sip.Request, tx sip.ServerTransaction) {
 		tx.Respond(resp)
 		return
 	}
-	for _, h := range handlers {
-		h(req, tx)
-	}
+	runClaimable(handlers, tx, func(h NotifyHandler, tx sip.ServerTransaction) { h(req, tx) })
 }

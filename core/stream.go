@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"sync"
 	"sync/atomic"
@@ -133,7 +134,19 @@ type Stream struct {
 	transcodeManager         *TranscodeManager
 	destroyCallback          func()
 	destroyOnce              sync.Once
+	usage                    *atomic.Pointer[streamUsageHolder]
 	simulcast                *SimulcastFamily
+	aigcMu                   sync.Mutex
+	aigc                     *AIGCState
+
+	// Output delay and viewer-only output directives. Guarded by writeMu
+	// except for the atomics read lock-free by viewer readers.
+	delayRelease atomic.Int64
+	delayPending []delayFrame
+	delayHead    int
+	delayMaxDTS  int64
+	lastDTS      atomic.Int64
+	directives   atomic.Pointer[[]*outputDirective]
 }
 
 var streamInstanceSequence atomic.Uint64
@@ -163,13 +176,14 @@ func normalizeGOPConfig(cfg config.StreamConfig) config.StreamConfig {
 // NewStream creates a new Stream in idle state.
 func NewStream(key string, cfg config.StreamConfig, limits config.LimitsConfig, bus *EventBus) *Stream {
 	cfg = normalizeGOPConfig(cfg)
+	ringSize := delayRingSize(cfg.RingBufferSize, cfg.DelayMS)
 	s := &Stream{
 		key:                   key,
 		instanceID:            streamInstanceSequence.Add(1),
 		config:                cfg,
 		limits:                limits,
 		state:                 StreamStateIdle,
-		ringBuffer:            util.NewRingBuffer[*avframe.AVFrame](cfg.RingBufferSize),
+		ringBuffer:            util.NewRingBuffer[*avframe.AVFrame](ringSize),
 		eventBus:              bus,
 		subscribers:           make(map[string]int),
 		usedPublisherIDs:      make(map[string]struct{}),
@@ -177,6 +191,8 @@ func NewStream(key string, cfg config.StreamConfig, limits config.LimitsConfig, 
 		seqHeaderReady:        make(chan struct{}),
 		startupStateChanged:   make(chan struct{}),
 	}
+	s.delayMaxDTS = math.MinInt64
+	s.lastDTS.Store(math.MinInt64)
 	s.muxerManager = NewMuxerManager(s, cfg.RingBufferSize)
 	s.feedbackRouter = NewFeedbackRouter(cfg.Feedback)
 	return s
@@ -222,8 +238,12 @@ func (s *Stream) UpdatePolicy(cfg config.StreamConfig, limits config.LimitsConfi
 	cfg = normalizeGOPConfig(cfg)
 	s.writeMu.Lock()
 	s.mu.Lock()
+	delayChanged := cfg.DelayMS != s.config.DelayMS
 	s.config = cfg
 	s.limits = limits
+	if delayChanged {
+		s.resetDelayStateLocked(s.ringBuffer.WriteCursor())
+	}
 	if !cfg.GOPCache || cfg.GOPCacheNum <= 0 {
 		s.gopCache = nil
 		s.gopStarts = nil
@@ -273,6 +293,9 @@ func (s *Stream) UpdatePolicy(cfg config.StreamConfig, limits config.LimitsConfi
 	}
 	s.mu.Unlock()
 	s.writeMu.Unlock()
+	if delayChanged {
+		s.ringBuffer.Notify()
+	}
 	if feedback != nil {
 		feedback.UpdateConfig(cfg.Feedback)
 	}
@@ -326,6 +349,8 @@ func (s *Stream) SetPublisher(pub Publisher) error {
 	s.closeGenerationLocked()
 	s.publisherGeneration++
 	s.generationStartCursor = s.ringBuffer.WriteCursor()
+	s.resetDelayStateLocked(s.generationStartCursor)
+	s.directives.Store(nil)
 	s.gopCache = nil
 	s.gopStarts = nil
 	s.gopBytes = nil
@@ -362,6 +387,9 @@ func (s *Stream) SetPublisher(pub Publisher) error {
 	if publisherID != "" {
 		s.usedPublisherIDs[publisherID] = struct{}{}
 	}
+	if observer := s.usageObserver(); observer != nil {
+		observer.PublisherAttached(s.key, pub)
+	}
 
 	return nil
 }
@@ -394,6 +422,9 @@ func (s *Stream) removePublisherLocked() {
 		return
 	}
 	s.closeGenerationLocked()
+	if observer := s.usageObserver(); observer != nil && !isNilPublisher(s.publisher) {
+		observer.PublisherDetached(s.key, s.publisher)
+	}
 	s.publisher = nil
 	s.state = StreamStateNoPublisher
 	s.startupReady = false
@@ -471,6 +502,7 @@ func (s *Stream) closeGenerationLocked() {
 	// the exact exclusive upper bound for this generation in the shared ring.
 	s.generationBoundary.endCursor.Store(s.ringBuffer.WriteCursor())
 	s.generationBoundary.ended.Store(true)
+	s.releaseDelayLocked()
 	close(s.generationDone)
 }
 
@@ -587,6 +619,9 @@ func (s *Stream) Close() {
 
 	publisher := s.publisher
 	s.publisher = nil
+	if observer := s.usageObserver(); observer != nil && !isNilPublisher(publisher) {
+		observer.PublisherDetached(s.key, publisher)
+	}
 
 	s.closeGenerationLocked()
 	s.startupReady = false
@@ -668,6 +703,8 @@ func (s *Stream) WithActivePublisher(pub Publisher, activity func()) bool {
 }
 
 func (s *Stream) writeFrameLocked(frame *avframe.AVFrame) bool {
+	frame = s.applyAIGCLocked(frame)
+
 	// Enforce max_bitrate_per_stream: reject non-header frames when over limit
 	if maxKbps := s.limits.MaxBitratePerStream; maxKbps > 0 {
 		if frame.FrameType != avframe.FrameTypeSequenceHeader {
@@ -745,6 +782,7 @@ func (s *Stream) writeFrameLocked(frame *avframe.AVFrame) bool {
 	}
 
 	s.stats.recordFrame(len(frame.Payload), frame.MediaType.IsVideo())
+	s.delayRelease.Store(s.advanceDelayLocked(s.ringBuffer.WriteCursor(), frame))
 	s.ringBuffer.Write(frame)
 	return true
 }
@@ -960,8 +998,13 @@ type StreamStartupSnapshot struct {
 	SourceCursor          int64
 	GenerationDone        <-chan struct{}
 	Ready                 bool
-	audioCodecEpoch       uint64
-	generationBoundary    *streamGenerationBoundary
+	// Viewer marks snapshots created for viewer-facing protocols. Viewer
+	// snapshots apply output delay and moderation output directives.
+	Viewer bool
+	// Delayed reports that LiveCursor is the delayed release cursor.
+	Delayed            bool
+	audioCodecEpoch    uint64
+	generationBoundary *streamGenerationBoundary
 }
 
 // GenerationEndCursor returns the exclusive source-ring boundary captured
@@ -1261,6 +1304,9 @@ func (s *Stream) addSubscriberLocked(protocol string) error {
 
 	s.subscribers[protocol]++
 	s.subscriberTotal.Add(1)
+	if observer := s.usageObserver(); observer != nil {
+		observer.SubscribersChanged(s.key, protocol, 1)
+	}
 
 	// Update feedback router with new subscriber count
 	s.feedbackRouter.SetSubscriberCount(s.totalSubscribers())
@@ -1274,13 +1320,28 @@ func (s *Stream) addSubscriberLocked(protocol string) error {
 	return nil
 }
 
+// ErrPublisherGenerationInactive reports that the publisher generation a
+// caller captured has ended or been replaced; callers may retry against the
+// next generation.
+var ErrPublisherGenerationInactive = errors.New("publisher generation is no longer active")
+
+type inactiveGenerationError struct{ generation uint64 }
+
+func (e inactiveGenerationError) Error() string {
+	return fmt.Sprintf("publisher generation %d is no longer active", e.generation)
+}
+
+func (e inactiveGenerationError) Is(target error) bool {
+	return target == ErrPublisherGenerationInactive
+}
+
 // AddSubscriberForGeneration admits a subscriber and returns a release function
 // that can only remove the lease created for this publisher generation.
 func (s *Stream) AddSubscriberForGeneration(protocol string, generation uint64) (func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.state != StreamStatePublishing || s.publisherGeneration != generation {
-		return nil, fmt.Errorf("publisher generation %d is no longer active", generation)
+		return nil, inactiveGenerationError{generation: generation}
 	}
 	if err := s.addSubscriberLocked(protocol); err != nil {
 		return nil, err
@@ -1315,6 +1376,9 @@ func (s *Stream) removeSubscriberForGeneration(protocol string, generation uint6
 	if s.subscribers[protocol] > 0 {
 		s.subscribers[protocol]--
 		s.subscriberTotal.Add(-1)
+		if observer := s.usageObserver(); observer != nil {
+			observer.SubscribersChanged(s.key, protocol, -1)
+		}
 		if s.subscribers[protocol] == 0 {
 			delete(s.subscribers, protocol)
 		}
@@ -1330,6 +1394,9 @@ func (s *Stream) RemoveSubscriber(protocol string) {
 	if s.subscribers[protocol] > 0 {
 		s.subscribers[protocol]--
 		s.subscriberTotal.Add(-1)
+		if observer := s.usageObserver(); observer != nil {
+			observer.SubscribersChanged(s.key, protocol, -1)
+		}
 	}
 	if s.subscribers[protocol] == 0 {
 		delete(s.subscribers, protocol)

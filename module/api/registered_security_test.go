@@ -244,3 +244,82 @@ func TestConsoleLogoutClearsSessionCookie(t *testing.T) {
 		t.Fatalf("GET logout status=%d want=405", w.Code)
 	}
 }
+
+func TestSelfAuthenticatedRegisteredHandlerBypassesManagementAuth(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.API.Auth.Tokens = []config.APIAuthToken{
+		{Name: "operator", Role: "operator", Token: "operator-token"},
+	}
+	server := core.NewServer(cfg)
+
+	selfCalls := 0
+	selfHandler := core.WithSelfAuthentication(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		selfCalls++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if !core.IsSelfAuthenticatedAPI(selfHandler) {
+		t.Fatal("WithSelfAuthentication handler is not reported as self-authenticated")
+	}
+	server.RegisterAPIHandler("POST /2010-04-01/Accounts/A/Calls/C", selfHandler)
+
+	plainCalls := 0
+	plainHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		plainCalls++
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if core.IsSelfAuthenticatedAPI(plainHandler) {
+		t.Fatal("plain handler reported as self-authenticated")
+	}
+	server.RegisterAPIHandler("POST /api/v1/voiceai/plain", core.WithAPIPermission("voiceai:call", plainHandler))
+
+	mux := http.NewServeMux()
+	registerRoutes(mux, server, NewAuditStore(8))
+	audit := NewAuditStore(16)
+	handler := buildSecurityHandler(mux, server, audit)
+
+	for _, tc := range []struct {
+		name   string
+		token  string
+		status int
+	}{
+		{"no credentials", "", http.StatusNoContent},
+		{"unknown bearer", "not-a-token", http.StatusNoContent},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/2010-04-01/Accounts/A/Calls/C", nil)
+		if tc.token != "" {
+			r.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != tc.status {
+			t.Errorf("%s: status=%d want=%d", tc.name, w.Code, tc.status)
+		}
+	}
+	if selfCalls != 2 {
+		t.Fatalf("self-authenticated handler called %d times, want 2", selfCalls)
+	}
+	if entries := audit.Entries(); len(entries) != 0 {
+		t.Fatalf("self-authenticated requests were audited by the management layer: %+v", entries)
+	}
+
+	// Neighboring registered handlers still go through management auth.
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/voiceai/plain", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("plain registered handler without token status=%d want=401", w.Code)
+	}
+	if plainCalls != 0 {
+		t.Fatalf("plain handler called %d times without auth", plainCalls)
+	}
+	r = httptest.NewRequest(http.MethodPost, "/api/v1/voiceai/plain", nil)
+	r.Header.Set("Authorization", "Bearer operator-token")
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("plain registered handler with operator token status=%d want=204", w.Code)
+	}
+	if plainCalls != 1 {
+		t.Fatalf("plain handler called %d times with auth, want 1", plainCalls)
+	}
+}

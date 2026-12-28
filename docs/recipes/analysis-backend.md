@@ -1,6 +1,6 @@
 # Out-Of-Process Media Analysis
 
-The optional `analyze` module taps encoded frames from matching streams and posts bounded jobs to an external HTTP backend. LiveForge does not decode media, load a model, or add a native dependency; the backend owns all inference.
+The optional `analyze` module taps encoded frames from matching streams and posts bounded jobs to an external HTTP backend. LiveForge runs no model; the backend owns all inference. By default LiveForge passes encoded frames through untouched; a session can optionally ask for JPEG image frames (decoded by an external `ffmpeg` process) or 16 kHz PCM audio (converted in-process for G.711, or for other compressed codecs in an `audiocodec` build), as described in [sampling, image frames, PCM audio and event triggers](analyze-sampling.md).
 
 Analysis is disabled by default. It is a management-plane integration: jobs carry encoded media, and results return as bounded events.
 
@@ -22,8 +22,22 @@ analyze:
   max_frames: 600
   video: true
   audio: true
+  sampling: "all"
+  format: "raw"
+  audio_format: "raw"
+  vad: false
+  vad_threshold_db: -45
+  ffmpeg_path: "ffmpeg"
+  max_sessions_per_stream: 4
   headers:
     Authorization: "Bearer ${ANALYZE_TOKEN}"
+  backends: []
+  triggers:
+    enabled: false
+    events: ["alarm", "moderation"]
+    backend: "default"
+    duration: 30s
+    cooldown: 30s
 ```
 
 | Field | Default | Reload | Meaning |
@@ -41,17 +55,26 @@ analyze:
 | `max_job_bytes` | `4194304` | hot | Raw encoded payload bound per job (1 KiB to 64 MiB). |
 | `max_frames` | `600` | hot | Frame bound per job (1 to 100000). |
 | `video` / `audio` | `true` | hot | Enabled tracks. At least one must be enabled. |
+| `sampling` | `all` | hot | `all`, `keyframes`, or `fps:N` (0.1 to 30). See [sampling and image frames](analyze-sampling.md). |
+| `format` | `raw` | hot | `raw` sends encoded frames; `jpeg` converts sampled video frames to JPEG images through `ffmpeg_path`. |
+| `audio_format` | `raw` | hot | `raw` sends encoded audio; `pcm16k` sends 16 kHz mono signed 16-bit PCM. |
+| `vad` | `false` | hot | Drop silent audio-only `pcm16k` windows. Requires `audio_format: pcm16k`, `audio: true`, and `video: false`. |
+| `vad_threshold_db` | `-45` | hot | VAD speech threshold in dBFS (-90 to 0). |
+| `ffmpeg_path` | `ffmpeg` | hot | ffmpeg binary for JPEG conversion; must not be blank when `format: jpeg`. |
+| `max_sessions_per_stream` | `4` | hot | Concurrent sessions per stream (0 to 64, where 0 selects 4). Automatic, triggered, and manual sessions share the limit. |
 | `headers` | empty | hot | Additional request headers. Newlines are rejected. |
+| `backends` | empty | hot | Named backends that inherit top-level settings; see [named backends](analyze-sampling.md#named-backends). |
+| `triggers` | disabled | hot | Start bounded sessions on alarm or moderation events; see [event triggers](analyze-sampling.md#event-triggers). |
 
-Active sessions retain their creation policy; `stream_pattern`, `interval`, and track toggles apply to new sessions and jobs.
+Active sessions retain their creation policy; `stream_pattern`, `interval`, sampling, format, VAD, and track toggles apply to new sessions and jobs. Named backends and triggers are explained in [sampling, image frames, PCM audio and event triggers](analyze-sampling.md).
 
 ## Cluster dedup
 
-In a cluster, the origin and every edge that receives a relay publish the same stream key, so an edge would otherwise run a second analysis of the same media. With a shared `cluster.relay_token`, the forwarding node appends an HMAC-SHA256 marker over the stream key to the RTMP stream name (`?cluster_relay=<hex>`). The receiving node's `cluster` module verifies the marker in a synchronous publish hook and sets `cluster_relay=true`; `analyze.cluster_dedup` skips those publish events and increments `cluster_skips` in `GET /api/v1/analyze/status`.
+In a cluster, the origin and every edge that receives a relay publish the same stream key, so an edge would otherwise run a second analysis of the same media. With a shared `cluster.relay_token`, the relaying node appends an HMAC-SHA256 marker over the relay role (`publish` for forward pushes, `play` for origin pulls) and the stream key to the RTMP stream name or the SRT stream ID (`?cluster_relay=<hex>`). The receiving node's `cluster` module verifies the marker against the matching role in a synchronous publish or subscribe hook and sets `cluster_relay=true`; RTP and GB28181 pushes are marked by their authenticated signaling. `analyze.cluster_dedup` skips those publish events and increments `cluster_skips` in `GET /api/v1/analyze/status`. See [relay markers](cluster-relay-operations.md#relay-markers).
 
 - The relay token itself never appears in the stream name, request logs, or status output; only the HMAC digest does.
 - A missing or mismatched relay token disables marking and verification, so analysis behavior is unchanged.
-- Only RTMP relay pushes are tagged today. RTSP, SRT, RTP, and GB28181 relays do not propagate query parameters to publish events, so analysis still runs on those receivers.
+- RTSP relays are not tagged: ANNOUNCE carries no query parameters to the publish event, so analysis still runs on RTSP relay receivers.
 - A forged marker cannot suppress analysis without the shared relay token.
 
 ## Job Contract
@@ -121,6 +144,38 @@ Limits enforced by LiveForge:
 - `data` is dropped when its JSON exceeds 8192 bytes.
 - Non-2xx responses, invalid JSON, and timeouts are counted as `jobs_failed`; the media path is unaffected.
 
+The response may include an optional `gen_ai` object reporting model usage;
+it is parsed leniently and never fails the job:
+
+```json
+{
+  "events": [{"type": "transcript", "text": "hello world"}],
+  "gen_ai": {
+    "operation": "chat",
+    "provider": "openai",
+    "request_model": "gpt-4o",
+    "response_model": "gpt-4o-2024-08-06",
+    "input_tokens": 120,
+    "output_tokens": 30
+  }
+}
+```
+
+Stream-mode `events` messages accept the same `gen_ai` object next to `job_id`
+and `events`. See [ai-metrics.md](ai-metrics.md) for the OTel GenAI histograms
+and label rules.
+
+## Metrics
+
+When the metrics module is enabled, each job or stream window round-trip is
+recorded in `liveforge_analyze_roundtrip_seconds` with `mode` (`jobs` or
+`stream`), `backend`, and `result` (`ok` or `error`) labels. Stream-mode
+round-trips measure from the window write until the matching `events` message
+arrives; unmatched or duplicate events are ignored. With
+`metrics.otel_genai: true`, the same calls also record
+`gen_ai_client_operation_duration_seconds` and `gen_ai_client_token_usage`
+when the backend returns a `gen_ai` block. See [ai-metrics.md](ai-metrics.md).
+
 ## Event Delivery
 
 Each non-empty result emits `core.EventAnalysisResult`. The notification module maps it to `on_analysis`:
@@ -147,14 +202,28 @@ Configure `notify.http.endpoints` to deliver these events. The module does not e
 `GET /api/v1/analyze/sessions` lists active sessions, and
 `DELETE /api/v1/analyze/sessions/{session_id}` stops one. Mutations require
 `analyze:write` (operator/admin, audited); listing requires `server:read`.
-One session exists per stream, so a duplicate start returns `409`.
+Multiple sessions may run per stream across backends and sampling policies up
+to `analyze.max_sessions_per_stream` (default 4); starting beyond the limit, on
+a non-publishing stream, or without a publisher returns `409`. An unknown
+backend or invalid sampling, format, audio format, VAD, interval, or duration
+returns `400`; an audio codec that cannot be converted to `pcm16k` returns
+`422`; denied privacy consent returns `403`; exhausted tenant quota returns
+`429`.
 
-Each session view reports its id, mode, manual flag, state, publisher identity,
-started time, `windows_sent`, `windows_dropped`, `events_received`,
-`media_bytes`, and a bounded `last_error`. A session that starts mid-GOP
-backfills the cached GOP before the live cursor, so its first window begins on
-a keyframe with decoder context. See [streaming analysis sessions](analyze-streaming.md)
-for the WebSocket transport.
+The request accepts optional `backend`, `interval_ms` (100 to 600000),
+`video`/`audio`, `sampling` (`all`, `keyframes`, or `fps:N`), `format` (`raw`
+or `jpeg`), `audio_format` (`raw` or `pcm16k`), `vad`, and `duration_ms`
+(1000 to 3600000). See [sampling, image frames, PCM audio and event
+triggers](analyze-sampling.md).
+
+Each session view reports its id, `backend`, `trigger` (`publish`, `manual`,
+`alarm`, or `moderation`), mode, manual flag, state, `sampling`, `format`,
+`audio_format`, `vad`, publisher identity, started time, optional `expires_at`,
+`windows_sent`, `windows_dropped`, `windows_skipped`, `events_received`,
+`media_bytes`, `decode_errors`, and a bounded `last_error`. A session that
+starts mid-GOP backfills the cached GOP before the live cursor, so its first
+window begins on a keyframe with decoder context. See [streaming analysis
+sessions](analyze-streaming.md) for the WebSocket transport.
 
 ## Status
 
@@ -163,8 +232,11 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8090/api/v1/analyze/stat
 ```
 
 The response exposes `enabled`, `mode`, a credential-redacted `endpoint`,
-`active_streams`, `stream_sessions`, `jobs_sent`, `jobs_failed`,
-`jobs_dropped`, `events_emitted`, `reader_overwrites`,
+`stream_pattern`, `backends`, `triggers_enabled`, `active_streams`,
+`active_sessions`, `stream_sessions`, `jobs_sent`, `jobs_failed`,
+`jobs_dropped`, `cluster_skips`, `quota_rejects`, `consent_skips`,
+`session_limit_rejects`, `trigger_started`, `trigger_skipped`,
+`events_emitted`, `reader_overwrites`, `decode_errors`, `vad_skips`,
 `stream_windows_sent`, `stream_windows_dropped`, `stream_reconnects`,
 `stream_events`, and a bounded `last_error`. The endpoint requires an
 authenticated viewer, operator, or admin principal (`server:read`).
@@ -193,9 +265,12 @@ CGO_ENABLED=0 go test ./... -count=1
 
 ## Limitations
 
-- No in-process decode, frame extraction, snapshot, or model runtime.
+- No in-process model runtime. JPEG conversion uses an external `ffmpeg`
+  process; `pcm16k` converts G.711 in-process and other compressed audio only
+  with the `audiocodec` build tag.
 - No backend-side job acknowledgement in jobs mode.
-- No Prometheus counters yet; use the status endpoint.
+- Latency and failures are exposed as Prometheus histograms when the metrics
+  module is enabled; per-job detail remains in the status endpoint and logs.
 - Streaming sessions are live-only; a disconnected backend misses windows
   instead of receiving a replay. Tune `queue_size` if short gaps are expected.
 - Jobs carry encoded media over HTTP; use TLS and a private network for production backends.

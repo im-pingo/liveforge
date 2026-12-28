@@ -41,16 +41,16 @@ func TestParseSubtitlePath(t *testing.T) {
 		{"/", "", "", "", 0, false},
 	}
 	for _, tc := range tests {
-		app, key, action, seq, ok := parseSubtitlePath(tc.path)
-		if ok != tc.ok || app != tc.app || key != tc.key || action != tc.action || seq != tc.seq {
-			t.Errorf("parseSubtitlePath(%q) = (%q, %q, %q, %d, %v), want (%q, %q, %q, %d, %v)",
-				tc.path, app, key, action, seq, ok, tc.app, tc.key, tc.action, tc.seq, tc.ok)
+		route, ok := parseSubtitlePath(tc.path)
+		if ok != tc.ok || route.App != tc.app || route.Key != tc.key || route.Action != tc.action || route.Seq != tc.seq {
+			t.Errorf("parseSubtitlePath(%q) = (%+v, %v), want (%q, %q, %q, %d, %v)",
+				tc.path, route, ok, tc.app, tc.key, tc.action, tc.seq, tc.ok)
 		}
 	}
 }
 
 func TestBuildHLSMasterPlaylist(t *testing.T) {
-	withSubs := buildHLSMasterPlaylist("live/stream", 2500, true, false)
+	withSubs := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, Subtitles: true})
 	for _, want := range []string{
 		"#EXTM3U",
 		`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs"`,
@@ -62,7 +62,7 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 			t.Fatalf("master playlist missing %q:\n%s", want, withSubs)
 		}
 	}
-	withoutSubs := buildHLSMasterPlaylist("live/a/b", 0, false, false)
+	withoutSubs := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/a/b"})
 	if strings.Contains(withoutSubs, "EXT-X-MEDIA") || strings.Contains(withoutSubs, "SUBTITLES") {
 		t.Fatalf("master without subtitles still advertises a rendition:\n%s", withoutSubs)
 	}
@@ -75,7 +75,7 @@ func TestBuildHLSMasterPlaylist(t *testing.T) {
 	if strings.Contains(withoutSubs, "burned.m3u8") {
 		t.Fatalf("master without burn-in advertises the burned variant:\n%s", withoutSubs)
 	}
-	withBurn := buildHLSMasterPlaylist("live/stream", 2500, true, true)
+	withBurn := buildHLSMasterPlaylist(hlsMasterOptions{StreamKey: "live/stream", BandwidthKbps: 2500, Subtitles: true, Burned: true})
 	for _, want := range []string{
 		"#EXT-X-STREAM-INF:BANDWIDTH=2500000\nburned.m3u8",
 		"#EXT-X-STREAM-INF:BANDWIDTH=2500000,SUBTITLES=\"subs\"",
@@ -91,7 +91,7 @@ func TestBuildSubtitleMediaPlaylist(t *testing.T) {
 		{SeqNum: 5, Duration: 2.0, StartMS: 10000, EndMS: 12000},
 		{SeqNum: 6, Duration: 1.5, StartMS: 12000, EndMS: 13500, Discontinuity: true},
 	}
-	playlist := buildSubtitleMediaPlaylist(segments)
+	playlist := buildSubtitleMediaPlaylist(segments, "und")
 	for _, want := range []string{
 		"#EXTM3U",
 		"#EXT-X-TARGETDURATION:2",
@@ -182,12 +182,12 @@ func TestSubtitleRegistryBounds(t *testing.T) {
 	if total != 2 {
 		t.Fatalf("total = %d, want 2", total)
 	}
-	cues := registry.snapshot("live/test")
+	cues := registry.snapshotLanguage("live/test", subtitleLanguageUnd)
 	if len(cues) != 2 || cues[0].Text != "second" || cues[1].Text != "third" {
 		t.Fatalf("retained cues = %+v", cues)
 	}
 	registry.clear("live/test")
-	if got := registry.snapshot("live/test"); got != nil {
+	if got := registry.snapshotLanguage("live/test", subtitleLanguageUnd); got != nil {
 		t.Fatalf("cues after clear = %+v", got)
 	}
 }
@@ -266,7 +266,7 @@ func TestSubtitleIngestListAndClear(t *testing.T) {
 	if clearRecorder.Code != http.StatusOK {
 		t.Fatalf("clear status = %d", clearRecorder.Code)
 	}
-	if cues := module.subtitles.snapshot("live/test"); cues != nil {
+	if cues := module.subtitles.snapshotLanguage("live/test", subtitleLanguageUnd); cues != nil {
 		t.Fatalf("cues after clear = %+v", cues)
 	}
 }

@@ -835,3 +835,27 @@ func TestDispatchHandlerReceivesCorrectTransaction(t *testing.T) {
 		t.Error("handler received a different transaction object than what was dispatched")
 	}
 }
+
+func TestDispatchInviteStopsAfterHandlerClaimsTransaction(t *testing.T) {
+	s := newService()
+	var first, second atomic.Int32
+	s.OnInvite(func(req *sip.Request, tx sip.ServerTransaction) {
+		first.Add(1)
+		claimer, ok := tx.(interface{ Claim() })
+		if !ok {
+			t.Error("multi-handler dispatch did not expose Claim")
+			return
+		}
+		claimer.Claim()
+	})
+	s.OnInvite(func(req *sip.Request, tx sip.ServerTransaction) { second.Add(1) })
+
+	s.dispatchInvite(makeTestRequest(sip.INVITE), newMockServerTx())
+
+	if first.Load() != 1 {
+		t.Fatalf("first handler calls = %d, want 1", first.Load())
+	}
+	if second.Load() != 0 {
+		t.Fatalf("second handler calls = %d, want 0 after claim", second.Load())
+	}
+}

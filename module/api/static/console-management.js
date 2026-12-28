@@ -571,7 +571,7 @@ function stopActiveViewPolling() {
 
 function startActiveViewPolling() {
   stopActiveViewPolling();
-  if (document.hidden || consoleSessionExpired) return;
+  if (document.hidden || consoleSessionExpired || document.body.classList.contains("ai-route")) return;
   refreshActiveView();
   activeViewInterval = setInterval(refreshActiveView, 3000);
   if (activeTab === "streams" && selectedStreamKey) startStreamTrendPolling();

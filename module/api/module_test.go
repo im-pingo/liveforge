@@ -105,7 +105,7 @@ func TestRoutes(t *testing.T) {
 		})
 	}
 
-	for _, path := range []string{"/console", "/console/publish"} {
+	for _, path := range []string{"/console", "/console/publish", "/console/ai"} {
 		t.Run("GET "+path, func(t *testing.T) {
 			resp, err := client.Get(addr + path)
 			if err != nil {
@@ -304,6 +304,44 @@ func TestConsoleSessionAuth(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/console/publish" {
 		t.Errorf("publish login redirect = %d %q, want /console/publish", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp.Body.Close()
+
+	// The AI operations workspace preserves its destination the same way.
+	resp, err = client.Get(addr + "/console/ai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/console/login?redirect=%2Fconsole%2Fai" {
+		t.Errorf("AI workspace redirect = %d %q, want login with return path", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp.Body.Close()
+	resp, err = client.PostForm(addr+"/console/login", url.Values{"username": {"admin"}, "password": {"pass123"}, "redirect": {"/console/ai"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/console/ai" {
+		t.Errorf("AI login redirect = %d %q, want /console/ai", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp.Body.Close()
+	req, _ = http.NewRequest("GET", addr+"/console/ai", nil)
+	req.AddCookie(sessionCookie)
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("AI workspace with session: expected 200, got %d", resp.StatusCode)
+	}
+
+	// Unsupported return targets never leave the console origin.
+	resp, err = client.PostForm(addr+"/console/login", url.Values{"username": {"admin"}, "password": {"pass123"}, "redirect": {"https://example.com/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/console" {
+		t.Errorf("untrusted login redirect = %d %q, want /console", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	resp.Body.Close()
 

@@ -14,8 +14,8 @@ import (
 // fixed frame size. It matches the 20 ms ptime used in SIP offers.
 const callFrameMS = 20
 
-// ffmpegCallDecoder decodes G.722/Opus and resamples the result to the 8 kHz
-// mono PCM the voice backend exchanges. The resampler is created from the
+// ffmpegCallDecoder decodes G.722/Opus and resamples the result to the mono
+// PCM rate the voice backend exchanges. The resampler is created from the
 // first decoded frame so codec-advertised rate and channel count win over
 // defaults (Opus packets decide their own channel count).
 type ffmpegCallDecoder struct {
@@ -23,10 +23,12 @@ type ffmpegCallDecoder struct {
 	resampler  audiocodec.Resampler
 	inRate     int
 	inChannels int
+	rate       int
 }
 
-func newCallDecoder(codec avframe.CodecType) (callDecoder, error) {
-	if decoder, ok := newG711Decoder(codec); ok {
+func newCallDecoder(codec avframe.CodecType, sampleRate int) (callDecoder, error) {
+	rate := normalizeSampleRate(sampleRate)
+	if decoder, ok := newG711Decoder(codec, rate); ok {
 		return decoder, nil
 	}
 	switch codec {
@@ -43,7 +45,7 @@ func newCallDecoder(codec avframe.CodecType) (callDecoder, error) {
 		decoder.Close()
 		return nil, fmt.Errorf("%w: %s decoder is unavailable", ErrCodecUnsupported, codec)
 	}
-	return &ffmpegCallDecoder{decoder: decoder}, nil
+	return &ffmpegCallDecoder{decoder: decoder, rate: rate}, nil
 }
 
 func (d *ffmpegCallDecoder) Decode(payload []byte) ([]byte, error) {
@@ -58,12 +60,12 @@ func (d *ffmpegCallDecoder) Decode(payload []byte) ([]byte, error) {
 		return nil, nil
 	}
 	out := frame
-	if frame.SampleRate != voiceSampleRate || frame.Channels != 1 {
+	if frame.SampleRate != d.rate || frame.Channels != 1 {
 		if d.resampler == nil || d.inRate != frame.SampleRate || d.inChannels != frame.Channels {
 			if d.resampler != nil {
 				d.resampler.Close()
 			}
-			d.resampler = audiocodec.Global().NewResampler(frame.SampleRate, frame.Channels, voiceSampleRate, 1)
+			d.resampler = audiocodec.Global().NewResampler(frame.SampleRate, frame.Channels, d.rate, 1)
 			d.inRate, d.inChannels = frame.SampleRate, frame.Channels
 		}
 		if d.resampler == nil {
@@ -84,38 +86,41 @@ func (d *ffmpegCallDecoder) Close() {
 	d.decoder.Close()
 }
 
-// ffmpegCallEncoder encodes 8 kHz mono PCM into framed G.722/Opus payloads.
-// Input is resampled to the codec rate and buffered until whole frames are
-// available so the encoder always receives its native frame size.
+// ffmpegCallEncoder encodes mono PCM into framed G.722/Opus payloads. Input is
+// resampled to the codec rate and buffered until whole frames are available so
+// the encoder always receives its native frame size.
 type ffmpegCallEncoder struct {
 	encoder   audiocodec.Encoder
 	resampler audiocodec.Resampler
 	frameSize int
 	pending   []int16
+	rate      int
 }
 
-func newCallEncoder(codec avframe.CodecType) (callEncoder, error) {
-	if encoder, ok := newG711Encoder(codec); ok {
+func newCallEncoder(codec avframe.CodecType, sampleRate int) (callEncoder, error) {
+	rate := normalizeSampleRate(sampleRate)
+	if encoder, ok := newG711Encoder(codec, rate); ok {
 		return encoder, nil
 	}
 	var (
-		name     string
-		rate     int
-		channels int
+		name      string
+		codecRate int
+		channels  int
 	)
 	switch codec {
 	case avframe.CodecG722:
-		name, rate, channels = "g722", 16000, 1
+		name, codecRate, channels = "g722", 16000, 1
 	case avframe.CodecOpus:
-		name, rate, channels = "libopus", 48000, 1
+		name, codecRate, channels = "libopus", 48000, 1
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrCodecUnsupported, codec)
 	}
-	encoder := audiocodec.NewFFmpegEncoder(name, rate, channels)
+	encoder := audiocodec.NewFFmpegEncoder(name, codecRate, channels)
 	if !encoder.Active() {
+		encoder.Close()
 		return nil, fmt.Errorf("%w: FFmpeg encoder %q is unavailable", ErrCodecUnsupported, name)
 	}
-	resampler := audiocodec.Global().NewResampler(voiceSampleRate, 1, encoder.SampleRate(), encoder.Channels())
+	resampler := audiocodec.Global().NewResampler(rate, 1, encoder.SampleRate(), encoder.Channels())
 	if resampler == nil {
 		encoder.Close()
 		return nil, fmt.Errorf("%w: audio resampler is unavailable", ErrCodecUnsupported)
@@ -124,7 +129,7 @@ func newCallEncoder(codec avframe.CodecType) (callEncoder, error) {
 	if frameSize <= 0 {
 		frameSize = encoder.SampleRate() * callFrameMS / 1000
 	}
-	return &ffmpegCallEncoder{encoder: encoder, resampler: resampler, frameSize: frameSize}, nil
+	return &ffmpegCallEncoder{encoder: encoder, resampler: resampler, frameSize: frameSize, rate: rate}, nil
 }
 
 func (e *ffmpegCallEncoder) Encode(pcm []byte) ([][]byte, error) {
@@ -137,7 +142,7 @@ func (e *ffmpegCallEncoder) Encode(pcm []byte) ([][]byte, error) {
 	}
 	resampled := e.resampler.Resample(&audiocodec.PCMFrame{
 		Samples:    samples,
-		SampleRate: voiceSampleRate,
+		SampleRate: e.rate,
 		Channels:   1,
 	})
 	if resampled == nil || len(resampled.Samples) == 0 {

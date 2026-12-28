@@ -115,6 +115,7 @@ func TestWHEPMetadataDataChannel(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("metadata data channel did not open")
 	}
+	waitServerMetadataChannelOpen(t, m, "live/test")
 
 	if err := s.GetEventBus().EmitSync(core.EventMetadata, &core.EventContext{
 		StreamKey: "live/test",
@@ -144,6 +145,32 @@ func TestWHEPMetadataDataChannel(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no metadata message received")
+	}
+}
+
+// waitServerMetadataChannelOpen waits until the server side of the stream's
+// metadata DataChannel is registered and open. The client's OnOpen fires once
+// it has sent DATA_CHANNEL_OPEN, before the server has accepted the channel,
+// and events reach only channels that are open on the server.
+func waitServerMetadataChannelOpen(t *testing.T, m *Module, streamKey string) {
+	t.Helper()
+	open := func() bool {
+		m.metadataMu.Lock()
+		channels := make([]*metadataChannel, 0, len(m.metadataChannels[streamKey]))
+		for ch := range m.metadataChannels[streamKey] {
+			channels = append(channels, ch)
+		}
+		m.metadataMu.Unlock()
+		for _, ch := range channels {
+			if ch.dc.ReadyState() == webrtc.DataChannelStateOpen {
+				return true
+			}
+		}
+		return false
+	}
+	waitForCondition(t, 10*time.Second, open, "server did not open the metadata data channel")
+	if t.Failed() {
+		t.FailNow()
 	}
 }
 

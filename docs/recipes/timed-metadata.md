@@ -26,6 +26,10 @@ http_stream:
     max_events: 256
     max_event_bytes: 4096
     max_events_per_request: 32
+    bridge:
+      enabled: false
+      stream_pattern: ""
+      event_types: []
 ```
 
 - `enabled` gates the management endpoints. Retained events still flow to
@@ -35,6 +39,8 @@ http_stream:
   first. Events also expire five minutes after they were posted.
 - `max_event_bytes` bounds one event's `data`; `max_events_per_request` bounds
   one request.
+- `bridge.enabled` requires `enabled`; when set, analysis result events are
+  turned into metadata events automatically (see below).
 - Up to 1024 stream tracks are retained in memory. Events reset when a new
   publisher generation starts and are removed when the stream is destroyed.
 
@@ -71,6 +77,46 @@ posted back without translation. `data` is arbitrary JSON and is written to the
 box byte-for-byte; players receive it as `message_data`. `scheme_id_uri`
 defaults to `urn:liveforge:metadata`; `id` is assigned monotonically when zero.
 
+## Analysis bridge
+
+Instead of (or in addition to) posting events, the opt-in
+`http_stream.metadata.bridge` converts `core.EventAnalysisResult` events — the
+results produced by `analyze` backends — into timed metadata:
+
+```yaml
+http_stream:
+  metadata:
+    enabled: true
+    bridge:
+      enabled: true
+      stream_pattern: "live/*"
+      event_types: ["scene", "highlight"]
+```
+
+- `stream_pattern` is a glob matched against the stream key; empty or `*`
+  matches every stream. Patterns over 256 bytes or syntactically invalid are
+  rejected at validation.
+- `event_types` filters by analysis event `type` (case-insensitive, trimmed;
+  at most 64 entries). An empty list accepts every type.
+- Each accepted event becomes one metadata event with scheme
+  `urn:liveforge:analysis`, `value` = lowercased type (bounded to 256 bytes),
+  `time_ms` = `start_ms`, and `duration_ms` = `end_ms - start_ms` clamped to
+  ten minutes (zero when non-positive). Events with a blank type or a negative
+  `start_ms` are skipped.
+- `data` is a compact JSON object: `type` always; `text` when non-empty;
+  `confidence` when non-zero; `labels` when non-empty; and `data` when the
+  analysis event carries one. Text, labels, and strings nested in `data` are
+  redacted by the `privacy` module when loaded.
+- Payloads are fitted within `max_event_bytes` by dropping `data` first, then
+  `labels`, then shrinking `text` on a UTF-8 boundary. An event that still does
+  not fit is skipped.
+- Accepted events are stored in the same bounded registry as posted events and
+  emitted on `core.EventMetadata` synchronously, so `emsg` boxes, playlist
+  `EXT-X-DATERANGE` tags, the metadata API, and the WebRTC DataChannel all see
+  them.
+
+The bridge is disabled by default.
+
 ## Delivery
 
 - **LL-HLS with `http_stream.llhls.container: fmp4`** — each part carries the
@@ -81,7 +127,16 @@ defaults to `urn:liveforge:metadata`; `id` is assigned monotonically when zero.
   media, so events line up with the player's timeline.
 - **Plain HLS (`/{app}/{key}.m3u8`) is MPEG-TS** and has no `emsg` support.
   Text results should use `http_stream.subtitles`; see
-  [HLS WebVTT subtitles](hls-subtitles.md).
+  [HLS WebVTT subtitles](hls-subtitles.md). Both live TS HLS and LL-HLS
+  playlists carry a `CLASS="com.liveforge.metadata"` `EXT-X-DATERANGE` for
+  every retained event overlapping the playlist window, aligned with
+  `EXT-X-PROGRAM-DATE-TIME`: `ID="liveforge-metadata-<id>"`, `START-DATE`,
+  optional `END-DATE`/`DURATION`, and `X-LIVEFORGE-SCHEME`,
+  `X-LIVEFORGE-VALUE`, `X-LIVEFORGE-TIME-MS`, optional
+  `X-LIVEFORGE-DURATION-MS`, and `X-LIVEFORGE-DATA` (hex-encoded `data` when
+  it is at most 256 bytes). LL-HLS playlists emit
+  `EXT-X-PROGRAM-DATE-TIME` for each completed segment and for the
+  in-progress segment's parts.
 - **SEI** — H.264 SEI NAL units are retained in fMP4 samples. H.265 prefix and
   suffix SEI are retained because only VPS/SPS/PPS are stripped. SEI is in-band
   and visible to native players and recording tools, but browsers do not expose
@@ -99,10 +154,12 @@ should treat `emsg` as live-only metadata.
 - Native Safari HLS does not expose `emsg` to applications.
 - Event payloads are not validated as JSON beyond syntax; consumers should
   parse defensively and bound their own rendering work.
+- Bridge payloads use scheme `urn:liveforge:analysis`; filter on `value`
+  (= analysis event type) to distinguish them from posted events.
 
 ## Verification
 
 ```bash
-CGO_ENABLED=0 go test ./module/httpstream -run 'Metadata|Emsg' -count=1
+CGO_ENABLED=0 go test ./module/httpstream -run 'Metadata|Emsg|DateRange' -count=1
 CGO_ENABLED=0 go test ./pkg/muxer/fmp4 -run 'Emsg' -count=1
 ```

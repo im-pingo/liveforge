@@ -66,6 +66,7 @@ type StreamInfo struct {
 	Subscribers    map[string]int      `json:"subscribers"`
 	TranscodeTasks []TranscodeTaskInfo `json:"transcode_tasks,omitempty"`
 	Stats          *StreamStatsDetail  `json:"stats,omitempty"`
+	AIGC           *core.AIGCState     `json:"aigc,omitempty"`
 }
 
 // TranscodeTaskInfo describes an on-demand audio conversion currently owned
@@ -130,6 +131,7 @@ func buildStreamInfo(stream *core.Stream, includeStats bool) StreamInfo {
 		GOPDurationMs:  gopDetail.DurationMs,
 		GOPGeneration:  gopDetail.Generation,
 		Subscribers:    subs,
+		AIGC:           stream.AIGCState(),
 	}
 	if tm := stream.TranscodeManager(); tm != nil {
 		for _, task := range tm.TranscodeTasks() {

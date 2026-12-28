@@ -30,6 +30,10 @@ func TestRegisteredGBAPIPermissionsPreserveReadControlAndDeleteRoles(t *testing.
 		{http.MethodGet, "/sessions", "gb28181:read"},
 		{http.MethodDelete, "/sessions/session-1", "gb28181:delete"},
 		{http.MethodGet, "/test", "gb28181:read"},
+		{http.MethodPost, "/channels/channel-1/broadcast", "gb28181:control"},
+		{http.MethodDelete, "/channels/channel-1/broadcast", "gb28181:control"},
+		{http.MethodGet, "/broadcasts", "gb28181:read"},
+		{http.MethodGet, "/cascade", "gb28181:read"},
 	} {
 		handler, _ := mux.Handler(httptest.NewRequest(tc.method, apiPrefix+tc.path, nil))
 		declared, ok := handler.(core.APIPermissionHandler)

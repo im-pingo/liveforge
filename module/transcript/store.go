@@ -18,6 +18,7 @@ type store struct {
 	streams map[string]*streamTrack
 	order   []string
 	seq     uint64
+	now     func() time.Time
 }
 
 type streamTrack struct {
@@ -28,20 +29,21 @@ type streamTrack struct {
 }
 
 func newStore() *store {
-	return &store{streams: make(map[string]*streamTrack)}
+	return &store{streams: make(map[string]*streamTrack), now: time.Now}
 }
 
-// add merges a validated batch into one stream and reports how many segments
-// were accepted. The caller has already bounded each segment.
-func (s *store) add(streamKey string, incoming []core.TranscriptSegment, cfg config.TranscriptConfig) {
-	now := time.Now().UTC()
+// add merges a validated batch into one stream and reports which stream key,
+// if any, was evicted to stay within MaxStreams. The caller has already
+// bounded each segment.
+func (s *store) add(streamKey string, incoming []core.TranscriptSegment, cfg config.TranscriptConfig) (evicted string) {
+	now := s.now().UTC()
 
 	s.mu.Lock()
 	track, ok := s.streams[streamKey]
 	if !ok {
 		if cfg.MaxStreams > 0 && len(s.order) >= cfg.MaxStreams && len(s.order) > 0 {
-			oldest := s.order[0]
-			delete(s.streams, oldest)
+			evicted = s.order[0]
+			delete(s.streams, evicted)
 			s.order = s.order[1:]
 		}
 		track = &streamTrack{}
@@ -69,6 +71,148 @@ func (s *store) add(streamKey string, incoming []core.TranscriptSegment, cfg con
 	}
 	track.sortLocked()
 	track.trimLocked(cfg)
+	return evicted
+}
+
+// snapshot returns a copy of one stream's segments, or nil when the stream is
+// not tracked.
+func (s *store) snapshot(streamKey string) []core.TranscriptSegment {
+	s.mu.Lock()
+	track, ok := s.streams[streamKey]
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	track.mu.RLock()
+	defer track.mu.RUnlock()
+	if len(track.segments) == 0 {
+		return nil
+	}
+	return append([]core.TranscriptSegment(nil), track.segments...)
+}
+
+// keys returns the tracked stream keys in access order.
+func (s *store) keys() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.order...)
+}
+
+// export returns a copy of one stream's segments after applying the retention
+// window, or nil when nothing remains.
+func (s *store) export(streamKey string, retention time.Duration) []core.TranscriptSegment {
+	s.mu.Lock()
+	track, ok := s.streams[streamKey]
+	s.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	track.mu.Lock()
+	track.pruneLocked(s.now().UTC(), retention)
+	segments := append([]core.TranscriptSegment(nil), track.segments...)
+	track.mu.Unlock()
+	if len(segments) == 0 {
+		return nil
+	}
+	return segments
+}
+
+// restore loads persisted segments into memory, applying the same retention
+// and budget rules as live updates, and advances the generated ID sequence so
+// new segments never reuse a restored identifier. It returns the number of
+// retained segments.
+func (s *store) restore(streamKey string, segments []core.TranscriptSegment, cfg config.TranscriptConfig) int {
+	now := s.now().UTC()
+
+	track := &streamTrack{lastSeen: now}
+	for _, segment := range segments {
+		segment.StreamKey = streamKey
+		track.segments = append(track.segments, segment)
+		track.bytes += len(segment.Text)
+	}
+	track.sortLocked()
+	track.pruneLocked(now, cfg.Retention)
+	track.trimLocked(cfg)
+	if len(track.segments) == 0 {
+		return 0
+	}
+
+	s.mu.Lock()
+	for _, segment := range track.segments {
+		if seq, ok := generatedSegmentSeq(segment.ID); ok && seq > s.seq {
+			s.seq = seq
+		}
+	}
+	if _, ok := s.streams[streamKey]; !ok {
+		if cfg.MaxStreams > 0 && len(s.order) >= cfg.MaxStreams && len(s.order) > 0 {
+			oldest := s.order[0]
+			delete(s.streams, oldest)
+			s.order = s.order[1:]
+		}
+		s.order = append(s.order, streamKey)
+	}
+	s.streams[streamKey] = track
+	s.mu.Unlock()
+	return len(track.segments)
+}
+
+// generatedSegmentSeq parses the sequence number embedded in a generated
+// segment ID such as tr_1a.
+func generatedSegmentSeq(id string) (uint64, bool) {
+	if !strings.HasPrefix(id, "tr_") {
+		return 0, false
+	}
+	value, err := strconv.ParseUint(strings.TrimPrefix(id, "tr_"), 36, 64)
+	if err != nil || value == 0 {
+		return 0, false
+	}
+	return value, true
+}
+
+// pruneAll drops segments older than cfg.Retention from every stream and
+// removes streams whose newest segment is older than expireBefore. It returns
+// the stream keys that still have segments but changed, and the keys that
+// became empty and were removed.
+func (s *store) pruneAll(cfg config.TranscriptConfig, expireBefore time.Time) (changed, dropped []string) {
+	now := s.now().UTC()
+	s.mu.Lock()
+	keys := append([]string(nil), s.order...)
+	s.mu.Unlock()
+	for _, key := range keys {
+		s.mu.Lock()
+		track, ok := s.streams[key]
+		s.mu.Unlock()
+		if !ok {
+			continue
+		}
+		track.mu.Lock()
+		before := len(track.segments)
+		track.pruneLocked(now, cfg.Retention)
+		if !expireBefore.IsZero() && len(track.segments) > 0 {
+			newest := track.segments[0].ReceivedAt
+			for _, segment := range track.segments[1:] {
+				if segment.ReceivedAt.After(newest) {
+					newest = segment.ReceivedAt
+				}
+			}
+			if newest.Before(expireBefore) {
+				track.segments = nil
+				track.bytes = 0
+			}
+		}
+		remaining := len(track.segments)
+		track.mu.Unlock()
+		switch {
+		case remaining == 0:
+			s.clear(key)
+			dropped = append(dropped, key)
+		case remaining != before:
+			changed = append(changed, key)
+		}
+	}
+	sort.Strings(changed)
+	sort.Strings(dropped)
+	return changed, dropped
 }
 
 func (s *store) query(streamKey string, sinceMS, untilMS int64, text string, limit int, retention time.Duration) core.TranscriptResult {
@@ -86,7 +230,7 @@ func (s *store) query(streamKey string, sinceMS, untilMS int64, text string, lim
 
 	text = strings.ToLower(strings.TrimSpace(text))
 	track.mu.Lock()
-	track.pruneLocked(time.Now().UTC(), retention)
+	track.pruneLocked(s.now().UTC(), retention)
 	matches := make([]core.TranscriptSegment, 0, len(track.segments))
 	for _, segment := range track.segments {
 		if sinceMS > 0 && segment.EndMS <= sinceMS {

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/muxer/flv"
 	"github.com/im-pingo/liveforge/pkg/muxer/fmp4"
@@ -332,6 +333,7 @@ type FileWriter struct {
 	videoSeq      *avframe.AVFrame
 	audioSeq      *avframe.AVFrame
 	metrics       *RecordingMetrics
+	aigcSource    func() *core.AIGCState
 	ownsStorage   bool
 	storageOnce   sync.Once
 	storageErr    error
@@ -355,6 +357,10 @@ func NewFileWriter(streamKey string, cfg config.RecordConfig) (*FileWriter, erro
 }
 
 func newFileWriterWithStorage(streamKey string, cfg config.RecordConfig, storage Storage, pathTemplate string, metrics *RecordingMetrics) (*FileWriter, error) {
+	return newFileWriterWithAIGCSource(streamKey, cfg, storage, pathTemplate, metrics, nil)
+}
+
+func newFileWriterWithAIGCSource(streamKey string, cfg config.RecordConfig, storage Storage, pathTemplate string, metrics *RecordingMetrics, aigcSource func() *core.AIGCState) (*FileWriter, error) {
 	if !util.ValidStreamKey(streamKey) {
 		return nil, fmt.Errorf("invalid recording stream key %q", streamKey)
 	}
@@ -368,6 +374,7 @@ func newFileWriterWithStorage(streamKey string, cfg config.RecordConfig, storage
 		pathToken:    fmt.Sprintf("%x-%x", now.UnixNano(), fileWriterPathSequence.Add(1)),
 		startTime:    now,
 		metrics:      metrics,
+		aigcSource:   aigcSource,
 	}
 
 	if err := w.openFile(); err != nil {
@@ -527,11 +534,15 @@ func (w *FileWriter) LastError() string {
 func (w *FileWriter) openFile() error {
 	w.startTime = time.Now().UTC()
 	id := w.expandPath()
-	object, err := w.storage.Create(context.Background(), id, RecordingInfo{
+	info := RecordingInfo{
 		StreamKey: w.streamKey,
 		Format:    w.Format(),
 		StartedAt: w.startTime,
-	})
+	}
+	if w.aigcSource != nil {
+		info.AIGC = w.aigcSource()
+	}
+	object, err := w.storage.Create(context.Background(), id, info)
 	if err != nil {
 		return err
 	}

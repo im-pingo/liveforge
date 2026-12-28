@@ -505,7 +505,7 @@ func (m *Module) runSubscriberLoop(conn net.Conn, session *RTSPSession) {
 	}
 
 	// Start reading right after the snapshot position to avoid duplicating GOP frames.
-	ringReader := sessionSnapshot.Stream.RingBuffer().NewReaderAt(startup.LiveCursor)
+	ringReader := sessionSnapshot.Stream.ViewerReaderAt(startup.LiveCursor)
 	filter := core.NewSlowConsumerFilter(ringReader, sessionSnapshot.Stream.Config().SlowConsumer, m.server.Config().RTSP.SkipTracker)
 	go func() {
 		select {

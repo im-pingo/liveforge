@@ -1,6 +1,7 @@
 package webrtc
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -50,8 +51,7 @@ func (m *Module) handleWHIP(w http.ResponseWriter, r *http.Request) {
 		releaseConnOnce.Do(m.server.ReleaseConn)
 	}
 
-	contentType := r.Header.Get("Content-Type")
-	if !strings.Contains(contentType, "application/sdp") {
+	if !isSDPContentType(r.Header.Get("Content-Type")) {
 		releaseConn()
 		http.Error(w, "Content-Type must be application/sdp", http.StatusUnsupportedMediaType)
 		return
@@ -75,7 +75,11 @@ func (m *Module) handleWHIP(w http.ResponseWriter, r *http.Request) {
 	simulcastPlan, err := parseWHIPSimulcastOffer(offer.SDP, m.server.Config().Stream.Simulcast)
 	if err != nil {
 		releaseConn()
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		status := http.StatusBadRequest
+		if errors.Is(err, errUnsupportedWHIPTracks) {
+			status = http.StatusUnprocessableEntity
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
 
@@ -218,9 +222,18 @@ func (m *Module) handleWHIP(w http.ResponseWriter, r *http.Request) {
 		readTrackLoop(track, dp, stream, pub, pub.done, avCodec, mediaClock)
 	})
 
-	// Cleanup on ICE disconnect.
+	// Release the session when ICE fails or closes.
 	pc.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
 		if state == webrtc.ICEConnectionStateFailed || state == webrtc.ICEConnectionStateClosed {
+			sess.Close()
+		}
+	})
+	// pion closes the PeerConnection itself when DTLS closes or fails its
+	// handshake (DisableCloseByDTLS is not set), which reaches the ICE closed
+	// branch above. Closing on a failed or closed PeerConnection here keeps
+	// release independent of that pion behavior, as WHEP does.
+	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+		if closesSession(state) {
 			sess.Close()
 		}
 	})
@@ -238,33 +251,17 @@ func (m *Module) handleWHIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	gatherComplete := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(answer); err != nil {
 		sess.Close()
 		http.Error(w, fmt.Sprintf("set local description: %v", err), http.StatusInternalServerError)
 		return
 	}
+	waitForICEGathering(gatherComplete)
 
-	// Wait for at least one ICE candidate or gathering complete,
-	// whichever comes first. Avoids blocking on slow STUN/TURN timeouts.
-	gatherDone := make(chan struct{})
-	var gatherOnce sync.Once
-	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c == nil {
-			gatherOnce.Do(func() { close(gatherDone) })
-		}
-	})
-	pc.OnICEGatheringStateChange(func(state webrtc.ICEGatheringState) {
-		if state == webrtc.ICEGatheringStateComplete {
-			gatherOnce.Do(func() { close(gatherDone) })
-		}
-	})
-	select {
-	case <-gatherDone:
-	case <-time.After(500 * time.Millisecond):
-	}
-
-	w.Header().Set("Content-Type", "application/sdp")
-	w.Header().Set("Location", "/webrtc/session/"+sessionID)
+	w.Header().Set("Content-Type", sdpContentType)
+	w.Header().Set("Location", "/webrtc/session/"+sess.resource)
+	w.Header().Set("ETag", sess.etag)
 	w.WriteHeader(http.StatusCreated)
 	w.Write([]byte(pc.LocalDescription().SDP))
 

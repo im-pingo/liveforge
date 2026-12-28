@@ -72,7 +72,7 @@ func (h *Handler) HandleDescribe(req *Request, session *RTSPSession) *Response {
 	if !ok {
 		return newResponse(404, "Stream Not Found", req)
 	}
-	startup := stream.StartupSnapshot()
+	startup := stream.ViewerSnapshot()
 	if !startup.Ready || !stream.IsPublisherGeneration(startup.Generation) {
 		return newResponse(404, "Stream Not Found", req)
 	}

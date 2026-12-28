@@ -116,9 +116,25 @@ func (rb *RingBuffer[T]) broadcast() {
 	rb.mu.Unlock()
 }
 
+// Size returns the ring capacity in slots.
+func (rb *RingBuffer[T]) Size() int64 {
+	return rb.size
+}
+
 // WriteCursor returns the current write position (number of items written).
 func (rb *RingBuffer[T]) WriteCursor() int64 {
 	return rb.writeCursor.Load()
+}
+
+// Notify wakes blocked readers without writing a value. It is used when an
+// external release cursor advances and limited readers can now consume data
+// that was already written.
+func (rb *RingBuffer[T]) Notify() {
+	rb.broadcast()
+	select {
+	case rb.signal <- struct{}{}:
+	default:
+	}
 }
 
 // NewReader creates a new reader starting at the oldest available position.
@@ -136,6 +152,16 @@ func (rb *RingBuffer[T]) NewReaderAt(pos int64) *RingReader[T] {
 	return newRingReader(rb, pos)
 }
 
+// NewReaderAtWithLimit creates a reader that only observes positions below the
+// value stored in limit (clamped to the write cursor). A nil limit behaves like
+// NewReaderAt. The caller must call RingBuffer.Notify after advancing limit so
+// blocked readers re-check availability.
+func (rb *RingBuffer[T]) NewReaderAtWithLimit(pos int64, limit *atomic.Int64) *RingReader[T] {
+	r := newRingReader(rb, pos)
+	r.limit = limit
+	return r
+}
+
 func newRingReader[T any](rb *RingBuffer[T], pos int64) *RingReader[T] {
 	r := &RingReader[T]{rb: rb}
 	r.readCursor.Store(pos)
@@ -148,9 +174,34 @@ type RingReader[T any] struct {
 	readCursor  atomic.Int64
 	lastSkipped atomic.Int64
 	closed      atomic.Bool // per-reader close flag
+	limit       *atomic.Int64
+	transform   atomic.Pointer[func(T) (T, bool)]
 	contextMu   sync.Mutex
 	contextDone <-chan struct{}
 	stopContext func() bool
+}
+
+// SetTransform installs an optional per-reader transform applied after a slot
+// is read. Returning keep=false drops the value and continues reading. The
+// transform runs without any ring lock held.
+func (r *RingReader[T]) SetTransform(transform func(T) (T, bool)) {
+	if transform == nil {
+		r.transform.Store(nil)
+		return
+	}
+	r.transform.Store(&transform)
+}
+
+// availableCursor returns the highest exclusive position this reader may
+// consume: the write cursor, capped by the optional release limit.
+func (r *RingReader[T]) availableCursor() int64 {
+	wc := r.rb.writeCursor.Load()
+	if r.limit != nil {
+		if limit := r.limit.Load(); limit < wc {
+			return limit
+		}
+	}
+	return wc
 }
 
 // Read returns the next value, blocking until data is available.
@@ -198,7 +249,7 @@ func (r *RingReader[T]) readResultContext(ctx context.Context) RingReadResult[T]
 			return RingReadResult[T]{}
 		}
 		r.rb.mu.Lock()
-		for r.readCursor.Load() >= r.rb.writeCursor.Load() &&
+		for r.readCursor.Load() >= r.availableCursor() &&
 			!r.rb.closed.Load() && !r.closed.Load() && !contextCanceled(ctx) {
 			r.rb.cond.Wait()
 		}
@@ -252,7 +303,7 @@ func (r *RingReader[T]) WaitContext(ctx context.Context) bool {
 	if r.closed.Load() || ctx.Err() != nil {
 		return false
 	}
-	if r.readCursor.Load() < r.rb.writeCursor.Load() {
+	if r.readCursor.Load() < r.availableCursor() {
 		return true
 	}
 	if r.rb.closed.Load() {
@@ -262,11 +313,11 @@ func (r *RingReader[T]) WaitContext(ctx context.Context) bool {
 	r.ensureContextWake(ctx)
 
 	r.rb.mu.Lock()
-	for r.readCursor.Load() >= r.rb.writeCursor.Load() &&
+	for r.readCursor.Load() >= r.availableCursor() &&
 		!r.rb.closed.Load() && !r.closed.Load() && ctx.Err() == nil {
 		r.rb.cond.Wait()
 	}
-	ready := r.readCursor.Load() < r.rb.writeCursor.Load() &&
+	ready := r.readCursor.Load() < r.availableCursor() &&
 		!r.closed.Load() && ctx.Err() == nil
 	r.rb.mu.Unlock()
 	return ready
@@ -309,18 +360,27 @@ func (r *RingReader[T]) TryReadResult() RingReadResult[T] {
 	var result RingReadResult[T]
 
 	for {
-		wc := r.rb.writeCursor.Load()
+		physicalWC := r.rb.writeCursor.Load()
+		wc := physicalWC
+		if r.limit != nil {
+			if limit := r.limit.Load(); limit < wc {
+				wc = limit
+			}
+		}
 		readCursor := r.readCursor.Load()
 		if readCursor >= wc {
 			return result
 		}
 
 		// Check if our position was overwritten (reader too slow)
-		oldest := wc - r.rb.size
+		oldest := physicalWC - r.rb.size
 		if readCursor < oldest {
 			result.Overwritten += oldest - readCursor
 			readCursor = oldest
 			r.readCursor.Store(readCursor)
+		}
+		if readCursor >= wc {
+			return result
 		}
 
 		if hooks := r.rb.testHooks; hooks != nil && hooks.beforeReadSlotLock != nil {
@@ -336,6 +396,15 @@ func (r *RingReader[T]) TryReadResult() RingReadResult[T] {
 		r.rb.dataMu.RUnlock()
 		if lapped {
 			continue
+		}
+
+		if transform := r.transform.Load(); transform != nil {
+			var keep bool
+			val, keep = (*transform)(val)
+			if !keep {
+				r.readCursor.Store(readCursor + 1)
+				continue
+			}
 		}
 
 		r.readCursor.Store(readCursor + 1)
@@ -358,7 +427,7 @@ func (r *RingReader[T]) AdvanceToLive() int64 {
 	r.rb.dataMu.RLock()
 	defer r.rb.dataMu.RUnlock()
 
-	writeCursor := r.rb.writeCursor.Load()
+	writeCursor := r.availableCursor()
 	if hooks := r.rb.testHooks; hooks != nil && hooks.afterAdvanceCapture != nil {
 		hooks.afterAdvanceCapture()
 	}
@@ -373,7 +442,7 @@ func (r *RingReader[T]) AdvanceToLive() int64 {
 // Lag returns the fraction of the ring buffer capacity that the reader trails behind the writer.
 // Returns a value in [0.0, 1.0] where 1.0 means the reader is about to be overwritten.
 func (r *RingReader[T]) Lag() float64 {
-	wc := r.rb.writeCursor.Load()
+	wc := r.availableCursor()
 	behind := wc - r.readCursor.Load()
 	if behind < 0 {
 		behind = 0

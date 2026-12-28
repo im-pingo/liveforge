@@ -21,11 +21,15 @@ const (
 
 const mcpInstructions = `LiveForge is a single-binary multi-protocol live streaming server (RTMP, RTSP, SRT, WebRTC WHIP/WHEP, HLS, LL-HLS, DASH, HTTP-FLV, GB28181).
 
-These tools expose the management control plane. Read tools are available to every authenticated role. Stream publisher control requires the operator or admin role and is audited.
+These tools expose the management control plane. Read tools are available to every authenticated role. Stream publisher control, voice calls, analysis sessions, and moderation review require an operator or admin role and are audited.
 
-Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. When transcript storage is enabled, liveforge_get_transcript returns the rolling per-stream transcript with optional text and time filters.
+Use liveforge_list_streams to discover stream keys, liveforge_get_stream for one stream's detailed state, liveforge_server_info for version, endpoints, and capabilities, and liveforge_kick_publisher to disconnect a publisher. When transcript storage is enabled, liveforge_get_transcript returns the rolling per-stream transcript with optional text and time filters. When capture is enabled, liveforge_snapshot captures the current frame of a publishing stream and returns it as image content; it is the only tool that returns media, and it obeys privacy consent, tenant quota, and size limits.
 
-Optional modules add bounded views: liveforge_list_analyze_sessions, liveforge_list_moderation_reviews, liveforge_list_captures, liveforge_list_voice_calls, and liveforge_quota_status. Mutating tools require the matching write permission and are audited: liveforge_start_analysis_session and liveforge_stop_analysis_session (analyze:write), liveforge_review_moderation_hit (moderation:review), liveforge_dial_voice_call and liveforge_hangup_voice_call (voiceai:call). Tool calls never carry media; they return management metadata only.`
+The same state is also exposed as resources: liveforge://streams, liveforge://streams/{key}, liveforge://transcripts/{stream_key}, liveforge://captures, and liveforge://captures/{id}. Clients that support subscriptions/listen receive notifications/resources/updated when streams, transcripts, or captures change; the stream list and stream detail resources are always subscribable when present.
+
+Prompts liveforge_diagnose_stream and liveforge_moderation_review provide reusable operator instructions.
+
+Optional modules add bounded views: liveforge_list_analyze_sessions, liveforge_list_moderation_reviews, liveforge_list_captures, liveforge_list_voice_calls, and liveforge_quota_status. Mutating tools require the matching write permission and are audited: liveforge_start_analysis_session and liveforge_stop_analysis_session (analyze:write), liveforge_review_moderation_hit (moderation:review), liveforge_dial_voice_call and liveforge_hangup_voice_call (voiceai:call). Destructive or open-world tools (kick, dial, hangup) ask the user to confirm through the multi-round-trip input-required flow before they run; tool annotations are hints only and are never treated as authorization.`
 
 // isMCPPath reports whether path belongs to the MCP control-plane endpoint.
 func isMCPPath(path string) bool {
@@ -37,6 +41,8 @@ func isMCPPath(path string) bool {
 // the principal in its context; the tool set for each request is built from
 // that principal so role-restricted tools are not advertised.
 func registerMCPRoute(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
+	hub := newMCPSubscriptionHub()
+	registerMCPSubscriptionHooks(s, hub)
 	handler := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
@@ -45,25 +51,53 @@ func registerMCPRoute(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 			// future registration path cannot expose tools without a principal.
 			return mcp.NewServer(&mcp.Implementation{Name: "liveforge", Version: core.Version}, nil)
 		}
-		return buildMCPServer(s, p, r.RemoteAddr, audit)
+		return buildMCPServer(s, p, r.RemoteAddr, audit, hub)
 	}, &mcp.StreamableHTTPOptions{Stateless: true})
 	mux.Handle(mcpPath, handler)
 }
 
-func buildMCPServer(s *core.Server, p principal, remoteAddr string, audit *AuditStore) *mcp.Server {
-	srv := mcp.NewServer(
+func buildMCPServer(s *core.Server, p principal, remoteAddr string, audit *AuditStore, hub *mcpSubscriptionHub) *mcp.Server {
+	// The subscribe handlers close over srv so the hub can deliver
+	// notifications/resources/updated to the exact per-request server that owns
+	// the open subscriptions/listen stream.
+	var srv *mcp.Server
+	srv = mcp.NewServer(
 		&mcp.Implementation{Name: "liveforge", Version: core.Version},
-		&mcp.ServerOptions{Instructions: mcpInstructions},
+		&mcp.ServerOptions{
+			Instructions: mcpInstructions,
+			SubscribeHandler: func(_ context.Context, req *mcp.SubscribeRequest) error {
+				if req == nil || req.Params == nil || !supportedMCPSubscriptionURI(req.Params.URI) {
+					uri := ""
+					if req != nil && req.Params != nil {
+						uri = req.Params.URI
+					}
+					return fmt.Errorf("resource %q is not subscribable", uri)
+				}
+				hub.attach(srv, []string{req.Params.URI})
+				return nil
+			},
+			UnsubscribeHandler: func(_ context.Context, req *mcp.UnsubscribeRequest) error {
+				if req != nil && req.Params != nil {
+					hub.detach(srv, req.Params.URI)
+				}
+				return nil
+			},
+		},
 	)
 	addMCPListStreamsTool(srv, s)
 	addMCPGetStreamTool(srv, s)
 	addMCPServerInfoTool(srv, s)
 	addMCPGetTranscriptTool(srv, s)
 	addMCPReadViews(srv, s)
+	if roleAllows(p.Role, mcpPermissionStreamsRead) {
+		addMCPSnapshotTool(srv, s, p, remoteAddr, audit)
+	}
 	if roleAllows(p.Role, mcpPermissionStreamsKick) {
 		addMCPKickPublisherTool(srv, s, p, remoteAddr, audit)
 	}
 	addMCPActionTools(srv, s, p, remoteAddr, audit)
+	addMCPResources(srv, s)
+	addMCPPrompts(srv)
 	return srv
 }
 
@@ -174,17 +208,26 @@ type mcpKickPublisherOutput struct {
 func addMCPKickPublisherTool(srv *mcp.Server, s *core.Server, p principal, remoteAddr string, audit *AuditStore) {
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "liveforge_kick_publisher",
-		Description: "Disconnect the current publisher of a stream. The stream key remains available for a replacement publisher. Requires the streams:kick permission and is recorded in the audit log.",
+		Description: "Disconnect the current publisher of a stream. The stream key remains available for a replacement publisher. Asks the user to confirm before disconnecting. Requires the streams:kick permission and is recorded in the audit log.",
 		Annotations: &mcp.ToolAnnotations{
 			ReadOnlyHint:    false,
 			DestructiveHint: mcpBoolPtr(true),
 			IdempotentHint:  false,
 			OpenWorldHint:   mcpBoolPtr(false),
 		},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpKickPublisherInput) (*mcp.CallToolResult, mcpKickPublisherOutput, error) {
+	}, func(_ context.Context, req *mcp.CallToolRequest, in mcpKickPublisherInput) (*mcp.CallToolResult, mcpKickPublisherOutput, error) {
 		out := mcpKickPublisherOutput{Key: in.Key}
 		record := func(result string) {
 			recordMCPAudit(audit, p, remoteAddr, mcpPermissionStreamsKick, "/mcp streams/"+in.Key+"/kick", result)
+		}
+
+		proceed, pending, err := mcpAwaitConfirmation(req, "liveforge_kick_publisher", in.Key,
+			fmt.Sprintf("Confirm disconnecting the publisher of stream %q (liveforge_kick_publisher). The stream key stays available for a replacement publisher.", in.Key))
+		if err != nil {
+			return nil, out, err
+		}
+		if !proceed {
+			return pending, out, nil
 		}
 
 		stream, ok := s.StreamHub().Find(in.Key)

@@ -86,7 +86,7 @@ func TestHandleStatusReturnsWHEPFeedDiagnostics(t *testing.T) {
 	}
 	defer sess.Close()
 
-	req := httptest.NewRequest(http.MethodGet, "/webrtc/session/status-session/status", nil)
+	req := httptest.NewRequest(http.MethodGet, "/webrtc/session/"+sess.resource+"/status", nil)
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
@@ -202,7 +202,7 @@ func TestClosedWHEPStatusTombstonesAreBounded(t *testing.T) {
 	m := &Module{}
 	for index := 0; index < maxSessionStatusTombstones+5; index++ {
 		id := fmt.Sprintf("closed-%d", index)
-		m.storeStatusTombstone(sessionStatusResponse{
+		m.storeStatusTombstone(id, sessionStatusResponse{
 			SessionID: id,
 			StreamKey: "live/tombstone",
 			Role:      "whep",
@@ -238,7 +238,7 @@ func TestHandlePatchBadContentType(t *testing.T) {
 	defer sess.Close()
 
 	// PATCH with wrong content type
-	req := httptest.NewRequest(http.MethodPatch, "/webrtc/session/test-patch-id", strings.NewReader("candidate"))
+	req := httptest.NewRequest(http.MethodPatch, "/webrtc/session/"+sess.resource, strings.NewReader("candidate"))
 	req.Header.Set("Content-Type", "text/plain")
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
@@ -262,7 +262,7 @@ func TestHandlePatchSuccess(t *testing.T) {
 	m.storeSession(sess)
 	defer sess.Close()
 
-	req := httptest.NewRequest(http.MethodPatch, "/webrtc/session/test-patch-ok", strings.NewReader("candidate"))
+	req := httptest.NewRequest(http.MethodPatch, "/webrtc/session/"+sess.resource, strings.NewReader("a=ice-ufrag:abcd\r\n"))
 	req.Header.Set("Content-Type", "application/trickle-ice-sdpfrag")
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
@@ -283,7 +283,7 @@ func TestHandleDeleteSuccess(t *testing.T) {
 	sess := newSession("test-del-id", pc, "live/test", "whep", m)
 	m.storeSession(sess)
 
-	req := httptest.NewRequest(http.MethodDelete, "/webrtc/session/test-del-id", nil)
+	req := httptest.NewRequest(http.MethodDelete, "/webrtc/session/"+sess.resource, nil)
 	rr := httptest.NewRecorder()
 	m.httpSrv.Handler.ServeHTTP(rr, req)
 
@@ -292,7 +292,7 @@ func TestHandleDeleteSuccess(t *testing.T) {
 	}
 
 	// Session should be removed
-	_, ok := m.findSession("test-del-id")
+	_, ok := m.findSession(sess.resource)
 	if ok {
 		t.Error("session should be removed after DELETE")
 	}
@@ -811,7 +811,7 @@ func TestWHIPAndWHEPSDPOfferBodyLimit(t *testing.T) {
 	}{
 		{name: "whip-exact-limit", path: "/webrtc/whip/live/exact", size: limit, wantStatus: http.StatusBadRequest, streamKey: "live/exact"},
 		{name: "whip-over-limit", path: "/webrtc/whip/live/oversized", size: limit + 1, wantStatus: http.StatusRequestEntityTooLarge, streamKey: "live/oversized"},
-		{name: "whep-exact-limit", path: "/webrtc/whep/live/missing-exact", size: limit, wantStatus: http.StatusNotFound},
+		{name: "whep-exact-limit", path: "/webrtc/whep/live/missing-exact", size: limit, wantStatus: http.StatusConflict},
 		{name: "whep-over-limit", path: "/webrtc/whep/live/missing-oversized", size: limit + 1, wantStatus: http.StatusRequestEntityTooLarge},
 	}
 	for _, tt := range tests {

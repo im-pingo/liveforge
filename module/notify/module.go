@@ -26,6 +26,7 @@ var eventMapping = map[core.EventType]string{
 	core.EventAlarmEnriched:  "on_alarm_enriched",
 	core.EventCallDTMF:       "on_dtmf",
 	core.EventModeration:     "on_moderation",
+	core.EventAIGC:           "on_aigc",
 }
 
 // Module implements HTTP and WebSocket notifications for stream lifecycle events.

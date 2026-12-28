@@ -636,7 +636,7 @@ type muxerWorkerInputHooks struct {
 }
 
 func muxerWorkerLiveInputSnapshot(stream *core.Stream, snapshot core.StreamStartupSnapshot, plan muxerAudioPlan) (*muxerWorkerLiveInput, muxerAudioPlan) {
-	source := stream.RingBuffer().NewReaderAt(snapshot.LiveCursor)
+	source := stream.ViewerReaderAt(snapshot.LiveCursor)
 	var audio *util.RingReader[*avframe.AVFrame]
 	release := func() {}
 	followAudioEpochs := plan.mode == muxerAudioTranscode ||
@@ -910,25 +910,25 @@ func muxerLiveReaderSnapshot(stream *core.Stream, snapshot core.StreamStartupSna
 		}
 		plan = muxerAudioPlan{}
 	}
-	return stream.RingBuffer().NewReaderAt(snapshot.LiveCursor), func() {}, plan
+	return stream.ViewerReaderAt(snapshot.LiveCursor), func() {}, plan
 }
 
 func selectFMP4Audio(stream *core.Stream) muxerAudioPlan {
-	return selectFMP4AudioSnapshot(stream, stream.StartupSnapshot())
+	return selectFMP4AudioSnapshot(stream, stream.ViewerSnapshot())
 }
 
 func selectMuxerAudio(stream *core.Stream, compatible func(avframe.CodecType) bool) muxerAudioPlan {
-	return selectMuxerAudioSnapshot(stream, stream.StartupSnapshot(), compatible)
+	return selectMuxerAudioSnapshot(stream, stream.ViewerSnapshot(), compatible)
 }
 
 func muxerLiveReader(stream *core.Stream, startPos int64, plan muxerAudioPlan) (*util.RingReader[*avframe.AVFrame], func(), muxerAudioPlan) {
-	snapshot := stream.StartupSnapshot()
+	snapshot := stream.ViewerSnapshot()
 	snapshot.LiveCursor = startPos
 	return muxerLiveReaderSnapshot(stream, snapshot, plan)
 }
 
 func waitMuxerStartup(inst *core.MuxerInstance, stream *core.Stream) (core.StreamStartupSnapshot, bool) {
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	if pending.Generation != inst.Generation || pending.GenerationDone == nil {
 		return core.StreamStartupSnapshot{}, false
 	}
@@ -945,7 +945,7 @@ func waitMuxerStartup(inst *core.MuxerInstance, stream *core.Stream) (core.Strea
 		case <-ctx.Done():
 		}
 	}()
-	snapshot, ok := stream.WaitForStartup(ctx)
+	snapshot, ok := stream.WaitForViewerStartup(ctx)
 	cancel()
 	<-watcherDone
 	return snapshot, ok && snapshot.Generation == pending.Generation &&
@@ -965,7 +965,7 @@ func waitStreamStartupForPublisher(done <-chan struct{}, stream *core.Stream, ex
 }
 
 func waitStreamStartupForGeneration(done <-chan struct{}, stream *core.Stream, expectedInstanceID, expectedGeneration uint64, expectedPublisherID string) (core.StreamStartupSnapshot, bool) {
-	pending := stream.StartupSnapshot()
+	pending := stream.ViewerSnapshot()
 	if pending.Generation == 0 || pending.GenerationDone == nil {
 		return core.StreamStartupSnapshot{}, false
 	}
@@ -1000,7 +1000,7 @@ func waitStreamStartupForGeneration(done <-chan struct{}, stream *core.Stream, e
 		case <-ctx.Done():
 		}
 	}()
-	snapshot, ok := stream.WaitForStartup(ctx)
+	snapshot, ok := stream.WaitForViewerStartup(ctx)
 	cancel()
 	<-watcherDone
 	return snapshot, ok && snapshot.Generation == pending.Generation &&
@@ -1129,7 +1129,7 @@ func openSegmentInput(
 }
 
 func currentSegmentSnapshot(stream *core.Stream, original core.StreamStartupSnapshot) (core.StreamStartupSnapshot, bool) {
-	current := stream.StartupSnapshot()
+	current := stream.ViewerSnapshot()
 	if !current.Ready || current.StreamInstanceID != original.StreamInstanceID ||
 		current.Generation != original.Generation || !stream.IsPublisherGeneration(original.Generation) {
 		return core.StreamStartupSnapshot{}, false

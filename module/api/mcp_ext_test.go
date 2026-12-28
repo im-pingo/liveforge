@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -67,12 +69,93 @@ func (f *mcpFakeModeration) ReviewModerationHit(hitID, status, note, reviewer st
 
 type mcpFakeCapture struct {
 	mcpFakeModule
-	limit int
+	limit       int
+	content     []byte
+	contentMax  int64
+	snapshotErr error
+	contentErr  error
+	snapshots   []string
+	artifacts   map[string]core.CaptureArtifact
+	last        core.CaptureArtifact
 }
 
 func (f *mcpFakeCapture) CaptureArtifacts(limit int) []core.CaptureArtifact {
 	f.limit = limit
 	return []core.CaptureArtifact{{ID: "cap_1", Kind: "snapshot", StreamKey: "live/test", State: "ready"}}
+}
+
+func (f *mcpFakeCapture) Snapshot(_ context.Context, streamKey string) (core.CaptureArtifact, error) {
+	f.snapshots = append(f.snapshots, streamKey)
+	if f.snapshotErr != nil {
+		return core.CaptureArtifact{}, f.snapshotErr
+	}
+	f.last = core.CaptureArtifact{
+		ID: "cap_snap", Kind: "snapshot", StreamKey: streamKey, State: "ready",
+		ContentType: "image/jpeg", SizeBytes: int64(len(f.content)),
+		ContentPath: "/api/v1/captures/cap_snap/content",
+	}
+	return f.last, nil
+}
+
+func (f *mcpFakeCapture) Clip(_ context.Context, _ string, _ time.Duration) (core.CaptureArtifact, error) {
+	return core.CaptureArtifact{}, errors.New("clip not supported in fake")
+}
+
+func (f *mcpFakeCapture) CaptureContent(_ context.Context, id string, maxBytes int64) ([]byte, core.CaptureArtifact, error) {
+	f.contentMax = maxBytes
+	if f.contentErr != nil {
+		return nil, core.CaptureArtifact{}, f.contentErr
+	}
+	if int64(len(f.content)) > maxBytes {
+		return nil, core.CaptureArtifact{}, errors.New("capture content exceeds limit")
+	}
+	artifact := f.last
+	if artifact.ID == "" {
+		artifact = core.CaptureArtifact{
+			ID: id, Kind: "snapshot", State: "ready", ContentType: "image/jpeg",
+			SizeBytes: int64(len(f.content)),
+		}
+	}
+	return f.content, artifact, nil
+}
+
+func (f *mcpFakeCapture) CaptureArtifact(id string) (core.CaptureArtifact, bool) {
+	artifact, ok := f.artifacts[id]
+	return artifact, ok
+}
+
+type mcpFakePrivacy struct {
+	mcpFakeModule
+	allowed   bool
+	lastCheck string
+}
+
+func (f *mcpFakePrivacy) ConsentAllowed(streamKey string, purpose core.ConsentPurpose) bool {
+	f.lastCheck = streamKey + "|" + string(purpose)
+	return f.allowed
+}
+
+func (f *mcpFakePrivacy) ConsentRecord(streamKey string) core.ConsentRecord {
+	status := core.ConsentStatusDenied
+	if f.allowed {
+		status = core.ConsentStatusGranted
+	}
+	return core.ConsentRecord{StreamKey: streamKey, Status: status}
+}
+
+type mcpFakeTranscript struct {
+	mcpFakeModule
+	result core.TranscriptResult
+	err    error
+}
+
+func (f *mcpFakeTranscript) Transcript(streamKey string, _, _ int64, _ string, _ int) (core.TranscriptResult, error) {
+	if f.err != nil {
+		return core.TranscriptResult{}, f.err
+	}
+	out := f.result
+	out.StreamKey = streamKey
+	return out, nil
 }
 
 type mcpFakeVoice struct {
@@ -264,14 +347,23 @@ func TestMCPOperatorActionsAreAudited(t *testing.T) {
 	}
 
 	started := decodeToolOutput[mcpStartAnalyzeSessionOutput](t, callTool(t, session, "liveforge_start_analysis_session", map[string]any{
-		"stream_key":  "live/demo",
-		"interval_ms": 2000,
+		"stream_key":   "live/demo",
+		"backend":      "vlm",
+		"interval_ms":  2000,
+		"sampling":     "fps:1",
+		"format":       "jpeg",
+		"audio_format": "pcm16k",
+		"vad":          true,
+		"duration_ms":  30000,
 	}))
 	if started.Session.ID != "sess-1" || len(analyze.started) != 1 {
 		t.Fatalf("unexpected start result: %+v started=%+v", started, analyze.started)
 	}
-	if analyze.started[0].IntervalMS != 2000 || analyze.started[0].StreamKey != "live/demo" {
-		t.Fatalf("unexpected start request: %+v", analyze.started[0])
+	req := analyze.started[0]
+	if req.IntervalMS != 2000 || req.StreamKey != "live/demo" || req.Backend != "vlm" ||
+		req.Sampling != "fps:1" || req.Format != "jpeg" || req.AudioFormat != "pcm16k" ||
+		req.VAD == nil || !*req.VAD || req.DurationMS != 30000 {
+		t.Fatalf("unexpected start request: %+v", req)
 	}
 	if !mcpAuditHas(audit, mcpPermissionAnalyzeWrite, "success") {
 		t.Fatalf("missing analyze:write audit entry")
@@ -345,4 +437,46 @@ func TestMCPActionErrorsReturnToolErrorAndAudit(t *testing.T) {
 			t.Errorf("missing failed %s audit entry", permission)
 		}
 	}
+}
+
+func TestMCPVoiceCallToolsDeclineConfirmation(t *testing.T) {
+	ts, s, audit := newMCPTestServer(t, mcpTestAuthConfig())
+	_, _, voice := registerMCPViewModules(s)
+	session := connectMCPWithOptions(t, ts.URL, "operator-token", &mcp.ClientOptions{
+		ElicitationHandler: func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			return &mcp.ElicitResult{Action: "decline"}, nil
+		},
+	})
+
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"liveforge_dial_voice_call", map[string]any{"target": "sip:1001@example.com"}},
+		{"liveforge_hangup_voice_call", map[string]any{"call_id": "call-2"}},
+	} {
+		res := callTool(t, session, tc.name, tc.args)
+		if !res.IsError {
+			t.Errorf("%s: declined confirmation: expected a tool error", tc.name)
+		}
+		if !strings.Contains(toolResultText(res), errMCPConfirmationDeclined.Error()) {
+			t.Errorf("%s: error = %q, want confirmation declined", tc.name, toolResultText(res))
+		}
+	}
+	if len(voice.dialed) != 0 || len(voice.hungUp) != 0 {
+		t.Fatalf("declined tools reached the voice controller: dialed=%v hungUp=%v", voice.dialed, voice.hungUp)
+	}
+	if mcpAuditHas(audit, mcpPermissionVoiceAICall, "success") || mcpAuditHas(audit, mcpPermissionVoiceAICall, "error") {
+		t.Fatal("declined tools must not be audited as executed actions")
+	}
+}
+
+func toolResultText(res *mcp.CallToolResult) string {
+	var parts []string
+	for _, content := range res.Content {
+		if text, ok := content.(*mcp.TextContent); ok {
+			parts = append(parts, text.Text)
+		}
+	}
+	return strings.Join(parts, " ")
 }

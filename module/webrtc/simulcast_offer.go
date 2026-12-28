@@ -104,25 +104,30 @@ func parseWHIPSimulcastOffer(offer string, cfg config.SimulcastConfig) (*whipSim
 	}
 	if plan != nil {
 		if videoLines != 1 || audioLines > 1 {
-			return nil, fmt.Errorf("simulcast supports one sending video and at most one shared audio m-line")
+			return nil, fmt.Errorf("%w: simulcast supports one sending video and at most one shared audio m-line", errUnsupportedWHIPTracks)
 		}
 		plan.expectsAudio = audioLines == 1
+		return plan, nil
 	}
-	return plan, nil
+	// A stream carries one video and one audio track (RFC 9725 §4.4.2).
+	if videoLines > 1 || audioLines > 1 {
+		return nil, fmt.Errorf("%w: at most one sending video and one sending audio m-line", errUnsupportedWHIPTracks)
+	}
+	if videoLines+audioLines == 0 {
+		return nil, fmt.Errorf("%w: no sending audio or video m-line", errUnsupportedWHIPTracks)
+	}
+	return nil, nil
 }
 
+// mediaSendsToWHIP reports whether pion would accept the section as a sending
+// track, so the track-count checks count exactly what pion negotiates.
 func mediaSendsToWHIP(session *sdp.SessionDescription, media *sdp.MediaDescription) bool {
-	if media.MediaName.Port.Value == 0 {
+	if !mediaSectionActive(media) {
 		return false
 	}
-	direction := "sendrecv"
-	for _, attributes := range [][]sdp.Attribute{session.Attributes, media.Attributes} {
-		for _, attr := range attributes {
-			switch attr.Key {
-			case "sendrecv", "sendonly", "recvonly", "inactive":
-				direction = attr.Key
-			}
-		}
+	switch sectionDirection(session, media) {
+	case "sendrecv", "sendonly":
+		return true
 	}
-	return direction == "sendrecv" || direction == "sendonly"
+	return false
 }

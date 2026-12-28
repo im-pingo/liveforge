@@ -155,7 +155,17 @@ func readSignalingRequest(w http.ResponseWriter, r *http.Request) ([]byte, bool)
 func admitSignaledPublisher(session *relaySession, server *core.Server, hub *core.StreamHub, r *http.Request, kind, protocol string, info *avframe.MediaInfo) (*core.Stream, *originPublisher, int, error) {
 	key := r.URL.Query().Get("stream")
 	pub := newOriginPublisher(kind, key, info)
-	event := &core.EventContext{StreamKey: key, PublisherID: pub.ID(), Protocol: protocol, RemoteAddr: r.RemoteAddr, Params: make(map[string]string)}
+	// Relay signaling is authenticated with a management credential that
+	// holds server:mutate, so the push is a verified cluster relay: analyze
+	// dedup and tenant quota skip it like a marked RTMP relay.
+	event := &core.EventContext{
+		StreamKey:   key,
+		PublisherID: pub.ID(),
+		Protocol:    protocol,
+		RemoteAddr:  r.RemoteAddr,
+		Params:      make(map[string]string),
+		Extra:       map[string]any{core.ExtraClusterRelay: true},
+	}
 	for key, values := range r.URL.Query() {
 		if len(values) > 0 {
 			event.Params[key] = values[0]
@@ -212,8 +222,11 @@ func admitRelayPublisher(session *relaySession, server *core.Server, stream *cor
 	return 0, nil
 }
 
+// subscribe attaches a relay leg that feeds another cluster node. The leg is
+// labeled as a relay so per-protocol subscriber counts and tenant quota keep
+// it apart from viewers.
 func (s *relaySession) subscribe(stream *core.Stream, snapshot core.StreamStartupSnapshot, protocol string) error {
-	release, err := stream.AddSubscriberForGeneration(protocol, snapshot.Generation)
+	release, err := stream.AddSubscriberForGeneration(core.RelaySubscriberProtocol(protocol), snapshot.Generation)
 	if err != nil {
 		return err
 	}

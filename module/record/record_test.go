@@ -3,6 +3,7 @@ package record
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -1939,5 +1940,55 @@ func TestModuleHooks(t *testing.T) {
 		if h.Priority != 50 {
 			t.Errorf("expected priority 50, got %d", h.Priority)
 		}
+	}
+}
+
+func TestRecordSessionStoresAIGCMetadata(t *testing.T) {
+	dir := t.TempDir()
+	cfg := newTestConfig(dir)
+	s := core.NewServer(cfg)
+	stream, err := s.StreamHub().GetOrCreate("live/rec-aigc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.SetPublisher(&testPublisher{
+		id:   "pub-rec-aigc",
+		info: &avframe.MediaInfo{VideoCodec: avframe.CodecH264},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stream.SetAIGC(&core.AIGCMetadata{Label: "AI generated", Generator: "test-model", Provider: "liveforge"}, core.AIGCDeclaredByAPI, 0)
+
+	session, err := NewRecordSession("live/rec-aigc", stream, cfg.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		session.Run()
+		close(done)
+	}()
+	stream.WriteFrame(avframe.NewAVFrame(
+		avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe,
+		0, 0, []byte{0x00, 0x01, 0x02, 0x03},
+	))
+	time.Sleep(100 * time.Millisecond)
+	session.Stop()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session did not stop in time")
+	}
+
+	raw, err := os.ReadFile(session.writer.FilePath() + metadataSuffix)
+	if err != nil {
+		t.Fatalf("read recording metadata: %v", err)
+	}
+	var info RecordingInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		t.Fatalf("decode recording metadata: %v", err)
+	}
+	if info.AIGC == nil || info.AIGC.Declared == nil || info.AIGC.Declared.Label != "AI generated" {
+		t.Fatalf("recording metadata aigc = %+v, want declared label", info.AIGC)
 	}
 }

@@ -16,16 +16,20 @@ import (
 
 const clipKeyframeGrace = 2 * time.Second
 
-// clipRequest is one queued clip job.
+// clipRequest is one queued clip job. Live requests carry the publishing
+// stream and a duration; rewind requests carry a range resolved against the
+// DVR segment index.
 type clipRequest struct {
-	artifact *Artifact
-	stream   *core.Stream
-	duration time.Duration
+	artifact  *Artifact
+	stream    *core.Stream
+	streamKey string
+	duration  time.Duration
+	rewind    *clipRange
 }
 
-// runClip remuxes a bounded section of a live stream into a fragmented MP4.
-// No media is decoded: video frames keep their encoded bitstream and audio
-// frames are copied into the fMP4 track.
+// runClip remuxes a bounded section of a live stream or retained DVR segments
+// into a fragmented MP4. No media is decoded: video frames keep their encoded
+// bitstream and audio frames are copied into the fMP4 track.
 func (m *Module) runClip(ctx context.Context, req *clipRequest) {
 	cfg := m.cfg.Load()
 	if cfg == nil || !cfg.Enabled {
@@ -35,7 +39,13 @@ func (m *Module) runClip(ctx context.Context, req *clipRequest) {
 	ctx, cancel := context.WithTimeout(ctx, cfg.ClipTimeout)
 	defer cancel()
 
-	if err := m.writeClip(ctx, req, *cfg); err != nil {
+	var err error
+	if req.rewind != nil {
+		err = m.writeRewindClip(ctx, req, *cfg)
+	} else {
+		err = m.writeClip(ctx, req, *cfg)
+	}
+	if err != nil {
 		m.failArtifact(req.artifact.ID, err)
 	}
 }
@@ -102,7 +112,9 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 
 	var (
 		started     bool
+		preRoll     bool
 		startDTS    int64
+		anchorDTS   int64
 		lastDTS     int64
 		videoBase   int64
 		audioBase   int64
@@ -111,6 +123,7 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 		gop         []*avframe.AVFrame
 		frames      int
 		truncated   bool
+		stopped     bool
 	)
 	durationMS := req.duration.Milliseconds()
 	graceMS := clipKeyframeGrace.Milliseconds()
@@ -137,83 +150,70 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 		return nil
 	}
 
-	for {
-		if ctx.Err() != nil {
-			truncated = true
-			break
-		}
-		if !req.stream.IsPublisherGeneration(snapshot.Generation) {
-			break
-		}
-		frame, ok, err := core.ReadFrameContext(ctx, reader)
-		if err != nil {
-			if errors.Is(err, core.ErrReaderOverwritten) {
-				if !started {
-					continue
-				}
-				truncated = true
-				continue
-			}
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				truncated = true
-				break
-			}
-			return err
-		}
-		if !ok {
-			break
-		}
-		if frame.FrameType == avframe.FrameTypeSequenceHeader {
-			continue
+	// addFrame appends one encoded frame. Pre-roll frames extend the clip
+	// before the live edge without consuming the duration budget; after the
+	// pre-roll the clip runs for duration from anchorDTS. It reports stop=true
+	// when the frame closed the clip or hit the artifact size limit.
+	addFrame := func(frame *avframe.AVFrame) (bool, error) {
+		if frame == nil || frame.FrameType == avframe.FrameTypeSequenceHeader {
+			return false, nil
 		}
 		if frame.MediaType.IsVideo() {
 			if videoCodec == 0 || frame.Codec != videoCodec {
-				continue
+				return false, nil
 			}
 			if !started {
 				if !frame.FrameType.IsKeyframe() {
-					continue
+					return false, nil
 				}
 				started = true
 				startDTS = frame.DTS
-			} else if frame.FrameType.IsKeyframe() && frame.DTS-startDTS >= durationMS {
-				// End on the next GOP boundary so the clip stays decodable
-				// without rewriting the trailing GOP.
-				break
-			} else if frame.DTS-startDTS >= durationMS+graceMS {
-				truncated = true
-				break
+				anchorDTS = frame.DTS
+			} else if !preRoll {
+				if frame.FrameType.IsKeyframe() && frame.DTS-anchorDTS >= durationMS {
+					// End on the next GOP boundary so the clip stays decodable
+					// without rewriting the trailing GOP.
+					return true, nil
+				}
+				if frame.DTS-anchorDTS >= durationMS+graceMS {
+					truncated = true
+					return true, nil
+				}
 			}
 			if !videoBaseOK {
 				videoBase = frame.DTS
 				videoBaseOK = true
 			}
 			lastDTS = frame.DTS
+			if preRoll && frame.DTS > anchorDTS {
+				anchorDTS = frame.DTS
+			}
 			gop = append(gop, frame)
 			frames++
 			if frame.FrameType.IsKeyframe() && len(gop) > 1 {
 				if err := flush(gop[:len(gop)-1]); err != nil {
 					if errors.Is(err, errArtifactTooLarge) {
-						break
+						return true, nil
 					}
-					return err
+					return false, err
 				}
 				gop = []*avframe.AVFrame{frame}
 			}
-			continue
+			return false, nil
 		}
 		if audioCodec == 0 || frame.Codec != audioCodec {
-			continue
+			return false, nil
 		}
 		if !started {
 			if videoCodec != 0 {
-				continue
+				return false, nil
 			}
 			started = true
 			startDTS = frame.DTS
+			anchorDTS = frame.DTS
 		}
-		if videoCodec == 0 && frame.DTS-startDTS >= durationMS {
-			break
+		if !preRoll && videoCodec == 0 && frame.DTS-anchorDTS >= durationMS {
+			return true, nil
 		}
 		if !audioBaseOK {
 			audioBase = frame.DTS
@@ -222,8 +222,66 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 		if frame.DTS > lastDTS {
 			lastDTS = frame.DTS
 		}
+		if preRoll && frame.DTS > anchorDTS {
+			anchorDTS = frame.DTS
+		}
 		gop = append(gop, frame)
 		frames++
+		return false, nil
+	}
+
+	// Seed the clip with the newest cached GOP so the clip begins on a
+	// keyframe before the live edge instead of waiting for the next one.
+	preRoll = true
+	for _, frame := range cachedPreRoll(snapshot.ReplayFrames, videoCodec) {
+		stop, err := addFrame(frame)
+		if err != nil {
+			return err
+		}
+		if stop {
+			stopped = true
+			break
+		}
+	}
+	preRoll = false
+	// anchorDTS now holds the newest pre-roll DTS, so the live duration budget
+	// runs from the live edge of the pre-roll.
+
+	if !stopped {
+		for {
+			if ctx.Err() != nil {
+				truncated = true
+				break
+			}
+			if !req.stream.IsPublisherGeneration(snapshot.Generation) {
+				break
+			}
+			frame, ok, err := core.ReadFrameContext(ctx, reader)
+			if err != nil {
+				if errors.Is(err, core.ErrReaderOverwritten) {
+					if !started {
+						continue
+					}
+					truncated = true
+					continue
+				}
+				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					truncated = true
+					break
+				}
+				return err
+			}
+			if !ok {
+				break
+			}
+			stop, err := addFrame(frame)
+			if err != nil {
+				return err
+			}
+			if stop {
+				break
+			}
+		}
 	}
 
 	if frames == 0 {

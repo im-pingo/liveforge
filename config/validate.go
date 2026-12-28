@@ -32,6 +32,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAuditConfig(cfg.API.Audit); err != nil {
 		return err
 	}
+	if err := ValidateAPIOAuthConfig(cfg.API.OAuth); err != nil {
+		return err
+	}
 	if err := ValidateSimulcastConfig(cfg.Stream.Simulcast); err != nil {
 		return err
 	}
@@ -44,8 +47,14 @@ func Validate(cfg *Config) error {
 	if err := ValidateHLSMetadataConfig(cfg.HTTP.Metadata); err != nil {
 		return err
 	}
+	if err := ValidateHLSDubsConfig(cfg.HTTP.Dubs); err != nil {
+		return err
+	}
 	if cfg.Stream.RingBufferSize <= 0 {
 		return fmt.Errorf("stream.ring_buffer_size must be greater than zero")
+	}
+	if cfg.Stream.DelayMS < 0 || cfg.Stream.DelayMS > 60000 {
+		return fmt.Errorf("stream.delay_ms must be between 0 and 60000")
 	}
 	if cfg.Stream.GOPCacheNum < 0 {
 		return fmt.Errorf("stream.gop_cache_num must not be negative")
@@ -78,11 +87,23 @@ func Validate(cfg *Config) error {
 	if err := ValidateModerationConfig(cfg.Moderation); err != nil {
 		return err
 	}
+	if err := ValidatePersistStorage("moderation.persist", cfg.Moderation.Persist, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if err := ValidateTranscriptConfig(cfg.Transcript); err != nil {
+		return err
+	}
+	if err := ValidatePersistStorage("transcript.persist", cfg.Transcript.Persist, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if err := ValidateGB28181Config(cfg.GB28181); err != nil {
 		return err
 	}
 	if err := ValidateAlarmEnrichConfig(cfg.AlarmEnrich); err != nil {
 		return err
+	}
+	if cfg.AlarmEnrich.Enabled && cfg.AlarmEnrich.Broadcast.Enabled && !cfg.GB28181.VoiceBroadcast.Enabled {
+		return fmt.Errorf("alarm_enrich.broadcast requires gb28181.voice_broadcast to be enabled")
 	}
 	if err := ValidateVoiceAIConfig(cfg.VoiceAI); err != nil {
 		return err
@@ -93,7 +114,19 @@ func Validate(cfg *Config) error {
 	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
+	if err := ValidateClusterPeersConfig(cfg.Cluster); err != nil {
+		return err
+	}
+	if err := validateQuotaScope(cfg.Quota, cfg.Cluster); err != nil {
+		return err
+	}
 	if err := ValidatePrivacyConfig(cfg.Privacy); err != nil {
+		return err
+	}
+	if err := ValidatePersistStorage("privacy.consent.persist", cfg.Privacy.Consent.Persist, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if err := ValidateAIGCConfig(cfg.AIGC); err != nil {
 		return err
 	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
@@ -129,8 +162,88 @@ func Validate(cfg *Config) error {
 			return fmt.Errorf("api.auth.tokens contains a duplicate token")
 		}
 		seenTokens[binding.Token] = struct{}{}
+		seenResources := make(map[string]struct{}, len(binding.Resources))
+		for j, resource := range binding.Resources {
+			if err := validateResourceIdentifier(resource); err != nil {
+				return fmt.Errorf("api.auth.tokens[%d].resources[%d]: %w", i, j, err)
+			}
+			if _, exists := seenResources[resource]; exists {
+				return fmt.Errorf("api.auth.tokens[%d].resources contains a duplicate resource", i)
+			}
+			seenResources[resource] = struct{}{}
+		}
 	}
 	return nil
+}
+
+// ValidateAPIOAuthConfig checks the OAuth protected-resource metadata settings
+// published for MCP clients. Disabled OAuth still validates configured values so
+// a staged configuration stays loadable only when it can be enabled safely.
+func ValidateAPIOAuthConfig(cfg APIOAuthConfig) error {
+	if strings.TrimSpace(cfg.Resource) != "" {
+		if err := validateResourceIdentifier(cfg.Resource); err != nil {
+			return fmt.Errorf("api.oauth.resource: %w", err)
+		}
+	}
+	if cfg.Enabled && len(cfg.AuthorizationServers) == 0 {
+		return fmt.Errorf("api.oauth.authorization_servers must list at least one authorization server when api.oauth.enabled is true")
+	}
+	seenServers := make(map[string]struct{}, len(cfg.AuthorizationServers))
+	for i, raw := range cfg.AuthorizationServers {
+		server := strings.TrimSpace(raw)
+		if server == "" {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must not be empty", i)
+		}
+		u, err := url.Parse(server)
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must be an absolute issuer URL without query, fragment, or user info", i)
+		}
+		https := strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if !https && !loopbackHTTP {
+			return fmt.Errorf("api.oauth.authorization_servers[%d] must use https (http is allowed only for loopback development hosts)", i)
+		}
+		if _, exists := seenServers[server]; exists {
+			return fmt.Errorf("api.oauth.authorization_servers contains a duplicate issuer")
+		}
+		seenServers[server] = struct{}{}
+	}
+	for i, raw := range cfg.ScopesSupported {
+		scope := strings.TrimSpace(raw)
+		if scope == "" || scope != raw || !validScopeToken(scope) {
+			return fmt.Errorf("api.oauth.scopes_supported[%d] must be a non-empty OAuth scope token", i)
+		}
+	}
+	return nil
+}
+
+func validateResourceIdentifier(resource string) error {
+	u, err := url.Parse(resource)
+	if err != nil || (!strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")) || u.Host == "" {
+		return fmt.Errorf("must be an absolute http or https URL")
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return fmt.Errorf("must not include query, fragment, or user info")
+	}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	default:
+		return false
+	}
+}
+
+func validScopeToken(scope string) bool {
+	for _, r := range scope {
+		if r == ' ' || r == '"' || r == '\\' || r < 0x21 || r > 0x7e {
+			return false
+		}
+	}
+	return scope != ""
 }
 
 func ValidateAuditConfig(cfg AuditConfig) error {
@@ -141,80 +254,6 @@ func ValidateAuditConfig(cfg AuditConfig) error {
 		resolved, err := ResolveUserPath(cfg.Path)
 		if err != nil || strings.TrimSpace(resolved) == "" || filepath.Base(resolved) == "." || filepath.Base(resolved) == ".." || strings.HasSuffix(resolved, string(filepath.Separator)) {
 			return fmt.Errorf("api.audit.path must resolve to a file path")
-		}
-	}
-	return nil
-}
-
-// ValidateAnalyzeConfig checks the optional out-of-process analysis pipeline.
-// Disabled analysis accepts any values so a staged configuration remains
-// loadable; enabling it requires a usable HTTP backend and bounded jobs.
-func ValidateAnalyzeConfig(cfg AnalyzeConfig) error {
-	if !cfg.Enabled {
-		return nil
-	}
-	mode := strings.ToLower(strings.TrimSpace(cfg.Mode))
-	if mode == "" {
-		mode = "jobs"
-	}
-	switch mode {
-	case "jobs":
-		rawEndpoint := strings.TrimSpace(cfg.Endpoint)
-		if rawEndpoint == "" {
-			return fmt.Errorf("analyze.endpoint must be configured when analyze is enabled")
-		}
-		parsed, err := url.Parse(rawEndpoint)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("analyze.endpoint must be an absolute http or https URL")
-		}
-	case "stream":
-		rawEndpoint := strings.TrimSpace(cfg.StreamEndpoint)
-		field := "analyze.stream_endpoint"
-		if rawEndpoint == "" {
-			rawEndpoint = strings.TrimSpace(cfg.Endpoint)
-			field = "analyze.endpoint"
-		}
-		if rawEndpoint == "" {
-			return fmt.Errorf("analyze.stream_endpoint must be configured when analyze.mode is stream")
-		}
-		parsed, err := url.Parse(rawEndpoint)
-		if err != nil || parsed.Host == "" ||
-			(parsed.Scheme != "ws" && parsed.Scheme != "wss" && parsed.Scheme != "http" && parsed.Scheme != "https") {
-			return fmt.Errorf("%s must be an absolute ws, wss, http, or https URL", field)
-		}
-	default:
-		return fmt.Errorf("analyze.mode must be jobs or stream")
-	}
-	if strings.TrimSpace(cfg.StreamPattern) == "" {
-		return fmt.Errorf("analyze.stream_pattern must not be blank")
-	}
-	if cfg.Interval <= 0 {
-		return fmt.Errorf("analyze.interval must be greater than zero")
-	}
-	if cfg.Timeout <= 0 {
-		return fmt.Errorf("analyze.timeout must be greater than zero")
-	}
-	if cfg.QueueSize <= 0 {
-		return fmt.Errorf("analyze.queue_size must be greater than zero")
-	}
-	if cfg.Workers <= 0 {
-		return fmt.Errorf("analyze.workers must be greater than zero")
-	}
-	if cfg.MaxJobBytes < 1024 || cfg.MaxJobBytes > 64<<20 {
-		return fmt.Errorf("analyze.max_job_bytes must be between 1024 and 67108864")
-	}
-	if cfg.MaxFrames <= 0 || cfg.MaxFrames > 100000 {
-		return fmt.Errorf("analyze.max_frames must be between 1 and 100000")
-	}
-	if !cfg.Video && !cfg.Audio {
-		return fmt.Errorf("analyze.video or analyze.audio must be enabled")
-	}
-	for name, value := range cfg.Headers {
-		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
-			return fmt.Errorf("analyze.headers contains an invalid header name")
-		}
-		if strings.ContainsAny(value, "\r\n") {
-			return fmt.Errorf("analyze.headers[%s] contains a newline", name)
 		}
 	}
 	return nil
@@ -239,8 +278,11 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 	if len(cfg.Rules) == 0 && len(cfg.Policies) == 0 {
 		return fmt.Errorf("moderation.rules or moderation.policies must contain at least one rule when moderation is enabled")
 	}
-	if err := validateModerationRules("moderation.rules", cfg.Rules); err != nil {
+	if err := validateModerationRules("moderation.rules", cfg.Rules, strings.TrimSpace(cfg.SlateStream) != ""); err != nil {
 		return err
+	}
+	if cfg.SlateDuration < 0 || cfg.SlateDuration > 10*time.Minute {
+		return fmt.Errorf("moderation.slate_duration must be between 0 and 10m")
 	}
 	for i, policy := range cfg.Policies {
 		if strings.TrimSpace(policy.StreamPattern) == "" {
@@ -252,14 +294,21 @@ func ValidateModerationConfig(cfg ModerationConfig) error {
 		if len(policy.Rules) == 0 {
 			return fmt.Errorf("moderation.policies[%d].rules must contain at least one rule", i)
 		}
-		if err := validateModerationRules(fmt.Sprintf("moderation.policies[%d].rules", i), policy.Rules); err != nil {
+		if policy.SlateDuration < 0 || policy.SlateDuration > 10*time.Minute {
+			return fmt.Errorf("moderation.policies[%d].slate_duration must be between 0 and 10m", i)
+		}
+		hasSlate := strings.TrimSpace(policy.SlateStream) != "" || strings.TrimSpace(cfg.SlateStream) != ""
+		if err := validateModerationRules(fmt.Sprintf("moderation.policies[%d].rules", i), policy.Rules, hasSlate); err != nil {
 			return err
 		}
+	}
+	if err := ValidatePersistConfig("moderation.persist", cfg.Persist); err != nil {
+		return err
 	}
 	return nil
 }
 
-func validateModerationRules(prefix string, rules []ModerationRule) error {
+func validateModerationRules(prefix string, rules []ModerationRule, hasSlateStream bool) error {
 	for i, rule := range rules {
 		if strings.TrimSpace(rule.Type) == "" {
 			return fmt.Errorf("%s[%d].type must not be blank", prefix, i)
@@ -267,10 +316,17 @@ func validateModerationRules(prefix string, rules []ModerationRule) error {
 		if rule.MinScore < 0 || rule.MinScore > 1 {
 			return fmt.Errorf("%s[%d].min_score must be between 0 and 1", prefix, i)
 		}
+		if rule.Duration < 0 || rule.Duration > 10*time.Minute {
+			return fmt.Errorf("%s[%d].duration must be between 0 and 10m", prefix, i)
+		}
 		switch rule.Action {
-		case "", "event", "kick":
+		case "", "event", "kick", "mute", "cut":
+		case "slate":
+			if !hasSlateStream {
+				return fmt.Errorf("%s[%d].action slate requires moderation.slate_stream", prefix, i)
+			}
 		default:
-			return fmt.Errorf("%s[%d].action must be event or kick", prefix, i)
+			return fmt.Errorf("%s[%d].action must be event, kick, mute, cut or slate", prefix, i)
 		}
 	}
 	return nil
@@ -306,6 +362,78 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	if cfg.MaxStreams < 1 || cfg.MaxStreams > 65536 {
 		return fmt.Errorf("transcript.max_streams must be between 1 and 65536")
 	}
+	if err := ValidatePersistConfig("transcript.persist", cfg.Persist); err != nil {
+		return err
+	}
+	return nil
+}
+
+// ValidateAIGCConfig checks the optional stream-level AIGC labeling module.
+// Disabled AIGC accepts any staged values; enabling it requires a stream
+// pattern and a bounded implicit SEI injection interval.
+func ValidateAIGCConfig(cfg AIGCConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("aigc.stream_pattern must not be blank")
+	}
+	if cfg.ImplicitSEI && (cfg.SEIInterval < 100*time.Millisecond || cfg.SEIInterval > time.Minute) {
+		return fmt.Errorf("aigc.sei_interval must be between 100ms and 1m")
+	}
+	return nil
+}
+
+// ValidateGB28181Config checks the optional GB28181 voice broadcast and
+// cascade settings. Disabled features accept any staged values.
+func ValidateGB28181Config(cfg GB28181Config) error {
+	if cfg.VoiceBroadcast.Enabled {
+		if !cfg.Enabled {
+			return fmt.Errorf("gb28181.voice_broadcast requires gb28181.enabled")
+		}
+		vb := cfg.VoiceBroadcast
+		if raw := strings.TrimSpace(vb.TTSURL); raw != "" {
+			parsed, err := url.Parse(raw)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+				return fmt.Errorf("gb28181.voice_broadcast.tts_url must be an absolute http or https URL")
+			}
+		}
+		switch strings.ToLower(strings.TrimSpace(vb.Codec)) {
+		case "", "pcma", "pcmu":
+		default:
+			return fmt.Errorf("gb28181.voice_broadcast.codec must be pcma or pcmu")
+		}
+		if vb.TTSTimeout < time.Second || vb.TTSTimeout > time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.tts_timeout must be between 1s and 1m")
+		}
+		if vb.InviteTimeout < time.Second || vb.InviteTimeout > time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.invite_timeout must be between 1s and 1m")
+		}
+		if vb.MaxTextLength < 1 || vb.MaxTextLength > 2000 {
+			return fmt.Errorf("gb28181.voice_broadcast.max_text_length must be between 1 and 2000")
+		}
+		if vb.MaxAudioDuration < time.Second || vb.MaxAudioDuration > 5*time.Minute {
+			return fmt.Errorf("gb28181.voice_broadcast.max_audio_duration must be between 1s and 5m")
+		}
+	}
+	if cfg.Cascade.Enabled {
+		if !cfg.Enabled {
+			return fmt.Errorf("gb28181.cascade requires gb28181.enabled")
+		}
+		c := cfg.Cascade
+		if strings.TrimSpace(c.UpperSIPID) == "" {
+			return fmt.Errorf("gb28181.cascade.upper_sip_id must not be blank")
+		}
+		if _, _, err := net.SplitHostPort(strings.TrimSpace(c.UpperSIPAddr)); err != nil {
+			return fmt.Errorf("gb28181.cascade.upper_sip_addr must be host:port")
+		}
+		if c.RegisterExpires < 60*time.Second || c.RegisterExpires > 24*time.Hour {
+			return fmt.Errorf("gb28181.cascade.register_expires must be between 60s and 24h")
+		}
+		if c.KeepaliveInterval < 5*time.Second || c.KeepaliveInterval > 10*time.Minute {
+			return fmt.Errorf("gb28181.cascade.keepalive_interval must be between 5s and 10m")
+		}
+	}
 	return nil
 }
 
@@ -337,6 +465,14 @@ func ValidateAlarmEnrichConfig(cfg AlarmEnrichConfig) error {
 	if cfg.MaxRecentEvents < 0 || cfg.MaxRecentEvents > 32 {
 		return fmt.Errorf("alarm_enrich.max_recent_events must be between 0 and 32")
 	}
+	if cfg.Broadcast.Enabled {
+		if strings.TrimSpace(cfg.Broadcast.Text) == "" {
+			return fmt.Errorf("alarm_enrich.broadcast.text must not be blank")
+		}
+		if cfg.Broadcast.Cooldown < 0 || cfg.Broadcast.Cooldown > time.Hour {
+			return fmt.Errorf("alarm_enrich.broadcast.cooldown must be between 0s and 1h")
+		}
+	}
 	return nil
 }
 
@@ -357,6 +493,19 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	}
 	if strings.TrimSpace(cfg.StreamPattern) == "" {
 		return fmt.Errorf("voiceai.stream_pattern must not be blank")
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Protocol)) {
+	case "", "liveforge", "twilio":
+	default:
+		return fmt.Errorf("voiceai.protocol must be liveforge or twilio")
+	}
+	switch cfg.SampleRate {
+	case 0, 8000, 16000, 24000:
+	default:
+		return fmt.Errorf("voiceai.sample_rate must be 8000, 16000, or 24000")
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Protocol), "twilio") && cfg.SampleRate != 0 && cfg.SampleRate != 8000 {
+		return fmt.Errorf("voiceai.sample_rate must be 8000 when voiceai.protocol is twilio")
 	}
 	if cfg.QueueSize < 1 || cfg.QueueSize > 1024 {
 		return fmt.Errorf("voiceai.queue_size must be between 1 and 1024")
@@ -381,6 +530,33 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 	}
 	if len(cfg.Outbound.StreamPrefix) > 128 {
 		return fmt.Errorf("voiceai.outbound.stream_prefix must not exceed 128 characters")
+	}
+	if cfg.Outbound.Enabled && len(cfg.Outbound.Allowlist) == 0 {
+		return fmt.Errorf("voiceai.outbound.allowlist must not be empty when outbound calls are enabled")
+	}
+	if err := validateVoiceAITargetPolicy("voiceai.outbound", cfg.Outbound.Allowlist, cfg.Outbound.RateLimit, cfg.Outbound.RateWindow); err != nil {
+		return err
+	}
+	if err := validateVoiceAITargetPolicy("voiceai.transfer", cfg.Transfer.Allowlist, cfg.Transfer.RateLimit, cfg.Transfer.RateWindow); err != nil {
+		return err
+	}
+	if cfg.Twilio.AccountSID != "" {
+		if len(cfg.Twilio.AccountSID) < 2 || len(cfg.Twilio.AccountSID) > 64 {
+			return fmt.Errorf("voiceai.twilio.account_sid must be between 2 and 64 characters")
+		}
+		for _, char := range cfg.Twilio.AccountSID {
+			if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') && char != '_' {
+				return fmt.Errorf("voiceai.twilio.account_sid must contain only letters, digits, and underscores")
+			}
+		}
+	}
+	if cfg.Twilio.AuthToken != "" {
+		if len(cfg.Twilio.AuthToken) < 8 || len(cfg.Twilio.AuthToken) > 256 {
+			return fmt.Errorf("voiceai.twilio.auth_token must be between 8 and 256 characters")
+		}
+		if strings.ContainsAny(cfg.Twilio.AuthToken, " \t\r\n") {
+			return fmt.Errorf("voiceai.twilio.auth_token must not contain whitespace")
+		}
 	}
 	if cfg.VAD.Enabled {
 		if cfg.VAD.ThresholdDB > 0 || cfg.VAD.ThresholdDB < -90 {
@@ -430,6 +606,24 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 			}
 		}
 	}
+	if cfg.AIGCNotice.Enabled {
+		text := strings.TrimSpace(cfg.AIGCNotice.Text)
+		if len(cfg.AIGCNotice.Text) > maxVoiceAIGCNoticeTextBytes {
+			return fmt.Errorf("voiceai.aigc_notice.text must not exceed %d bytes", maxVoiceAIGCNoticeTextBytes)
+		}
+		if strings.ContainsAny(cfg.AIGCNotice.Text, "\r\n") {
+			return fmt.Errorf("voiceai.aigc_notice.text must be a single line")
+		}
+		if text == "" && strings.TrimSpace(cfg.AIGCNotice.Audio) == "" {
+			return fmt.Errorf("voiceai.aigc_notice requires text or audio")
+		}
+		if len(cfg.AIGCNotice.Audio) > 1024 {
+			return fmt.Errorf("voiceai.aigc_notice.audio path must not exceed 1024 bytes")
+		}
+		if strings.ContainsAny(cfg.AIGCNotice.Audio, "\x00") {
+			return fmt.Errorf("voiceai.aigc_notice.audio contains an invalid character")
+		}
+	}
 	for name, value := range cfg.Headers {
 		if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\r\n") {
 			return fmt.Errorf("voiceai.headers contains an invalid header name")
@@ -437,6 +631,34 @@ func ValidateVoiceAIConfig(cfg VoiceAIConfig) error {
 		if strings.ContainsAny(value, "\r\n") {
 			return fmt.Errorf("voiceai.headers[%s] contains a newline", name)
 		}
+	}
+	return nil
+}
+
+// maxVoiceAIGCNoticeTextBytes bounds the opening AI notice forwarded to the
+// voice backend in the start message.
+const maxVoiceAIGCNoticeTextBytes = 512
+
+// validateVoiceAITargetPolicy checks a dial or transfer allowlist and its
+// optional rolling-window rate limit.
+func validateVoiceAITargetPolicy(prefix string, allowlist []string, rateLimit int, rateWindow time.Duration) error {
+	for i, pattern := range allowlist {
+		trimmed := strings.TrimSpace(pattern)
+		if trimmed == "" {
+			return fmt.Errorf("%s.allowlist[%d] must not be blank", prefix, i)
+		}
+		if len(trimmed) > 256 || strings.ContainsAny(trimmed, "\r\n\x00") {
+			return fmt.Errorf("%s.allowlist[%d] is not a valid target pattern", prefix, i)
+		}
+		if _, err := path.Match(strings.ToLower(trimmed), ""); err != nil {
+			return fmt.Errorf("%s.allowlist[%d] is not a valid glob pattern", prefix, i)
+		}
+	}
+	if rateLimit < 0 || rateLimit > 10000 {
+		return fmt.Errorf("%s.rate_limit must be between 0 and 10000", prefix)
+	}
+	if rateWindow != 0 && (rateWindow < time.Second || rateWindow > 24*time.Hour) {
+		return fmt.Errorf("%s.rate_window must be between 1s and 24h", prefix)
 	}
 	return nil
 }
@@ -464,6 +686,9 @@ func ValidateVoiceAIRecordingStorage(cfg VoiceAIConfig, s3 S3Config) error {
 // loadable.
 func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	if !cfg.Enabled {
+		if cfg.Bridge.Enabled {
+			return fmt.Errorf("http_stream.subtitles.bridge.enabled requires http_stream.subtitles.enabled")
+		}
 		return nil
 	}
 	if cfg.MaxCues < 1 || cfg.MaxCues > 100000 {
@@ -475,7 +700,32 @@ func ValidateHLSSubtitlesConfig(cfg HLSSubtitleConfig) error {
 	if cfg.MaxCuesPerRequest < 1 || cfg.MaxCuesPerRequest > cfg.MaxCues {
 		return fmt.Errorf("http_stream.subtitles.max_cues_per_request must be between 1 and http_stream.subtitles.max_cues")
 	}
+	if cfg.MaxLanguages < 1 || cfg.MaxLanguages > 64 {
+		return fmt.Errorf("http_stream.subtitles.max_languages must be between 1 and 64")
+	}
+	if err := validateStreamBridgePattern("http_stream.subtitles.bridge", cfg.Bridge.Enabled, cfg.Bridge.StreamPattern); err != nil {
+		return err
+	}
 	return validateHLSBurnInConfig(cfg.BurnIn)
+}
+
+// validateStreamBridgePattern checks an optional bridge stream glob. An empty
+// pattern matches every stream, matching the transcript module convention.
+func validateStreamBridgePattern(prefix string, enabled bool, pattern string) error {
+	if !enabled && pattern == "" {
+		return nil
+	}
+	if len(pattern) > 256 {
+		return fmt.Errorf("%s.stream_pattern must not exceed 256 bytes", prefix)
+	}
+	trimmed := strings.TrimSpace(pattern)
+	if trimmed == "" || trimmed == "*" {
+		return nil
+	}
+	if _, err := path.Match(trimmed, "probe"); err != nil {
+		return fmt.Errorf("%s.stream_pattern must be a valid glob pattern", prefix)
+	}
+	return nil
 }
 
 // validateHLSBurnInConfig checks the optional burned-in subtitle rendition.
@@ -553,6 +803,9 @@ func validateBurnInAudioBitrate(value string) error {
 // loadable.
 func ValidateHLSMetadataConfig(cfg HLSMetadataConfig) error {
 	if !cfg.Enabled {
+		if cfg.Bridge.Enabled {
+			return fmt.Errorf("http_stream.metadata.bridge.enabled requires http_stream.metadata.enabled")
+		}
 		return nil
 	}
 	if cfg.MaxEvents < 1 || cfg.MaxEvents > 100000 {
@@ -563,6 +816,41 @@ func ValidateHLSMetadataConfig(cfg HLSMetadataConfig) error {
 	}
 	if cfg.MaxEventsPerRequest < 1 || cfg.MaxEventsPerRequest > cfg.MaxEvents {
 		return fmt.Errorf("http_stream.metadata.max_events_per_request must be between 1 and http_stream.metadata.max_events")
+	}
+	if err := validateStreamBridgePattern("http_stream.metadata.bridge", cfg.Bridge.Enabled, cfg.Bridge.StreamPattern); err != nil {
+		return err
+	}
+	if cfg.Bridge.Enabled {
+		if len(cfg.Bridge.EventTypes) > 64 {
+			return fmt.Errorf("http_stream.metadata.bridge.event_types must contain at most 64 entries")
+		}
+		for _, eventType := range cfg.Bridge.EventTypes {
+			trimmed := strings.TrimSpace(eventType)
+			if trimmed == "" || len(trimmed) > 64 {
+				return fmt.Errorf("http_stream.metadata.bridge.event_types entries must be 1 to 64 bytes")
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateHLSDubsConfig checks the optional AI-dubbed companion audio
+// renditions. Disabled dubs accept zero values so a staged configuration
+// remains loadable.
+func ValidateHLSDubsConfig(cfg HLSDubConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.Suffix == "" || len(cfg.Suffix) > 32 {
+		return fmt.Errorf("http_stream.dubs.suffix must be 1 to 32 bytes")
+	}
+	for _, r := range cfg.Suffix {
+		if r <= 0x20 || r >= 0x7F || r == '/' {
+			return fmt.Errorf("http_stream.dubs.suffix must not contain whitespace, control characters, or '/'")
+		}
+	}
+	if cfg.MaxRenditions < 1 || cfg.MaxRenditions > 32 {
+		return fmt.Errorf("http_stream.dubs.max_renditions must be between 1 and 32")
 	}
 	return nil
 }

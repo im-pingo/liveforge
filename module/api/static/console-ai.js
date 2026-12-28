@@ -1,0 +1,701 @@
+/* === AI Operations Workspace === */
+var aiWorkspaceInterval = null;
+var aiTranscriptStream = "";
+var aiTranscriptSequence = 0;
+var aiModerationHits = Object.create(null);
+
+function openAIWorkspace() {
+  if (location.pathname === "/console/ai") return;
+  guardConsoleNavigation(function() { location.href = "/console/ai"; });
+}
+
+function aiStreamPath(streamKey) {
+  return String(streamKey || "").trim().split("/").map(encodeURIComponent).join("/");
+}
+
+function aiSetError(err) {
+  if (!err || err.name === "AbortError") return;
+  var el = document.getElementById("ai-error");
+  if (!el) return;
+  el.textContent = managementErrorMessage(err);
+  el.classList.add("show");
+}
+
+function aiEnabledLabel(enabled) {
+  return consoleText(enabled ? "Enabled" : "Disabled");
+}
+
+function aiJSON(value) {
+  return JSON.stringify(value == null ? {} : value, null, 2);
+}
+
+function aiFormatTranscriptTime(ms) {
+  var total = Math.max(0, Number(ms) || 0) / 1000;
+  var minutes = Math.floor(total / 60);
+  var seconds = total - minutes * 60;
+  return (minutes < 10 ? "0" : "") + minutes + ":" + (seconds < 10 ? "0" : "") + seconds.toFixed(1);
+}
+
+function aiFormatQuota(used, max) {
+  var value = Number(used) || 0;
+  var limit = Number(max) || 0;
+  return value + " / " + (limit > 0 ? limit : "unlimited");
+}
+
+function aiFormatQuotaBytes(used, max) {
+  var limit = Number(max) || 0;
+  return formatBytes(used) + " / " + (limit > 0 ? formatBytes(limit) : "unlimited");
+}
+
+function aiFormatDurationMS(ms) {
+  var value = Number(ms) || 0;
+  return value > 0 ? (value / 1000).toFixed(1) + " s" : "-";
+}
+
+function aiHitEvidence(hit) {
+  var parts = [];
+  if (hit.text) parts.push(hit.text);
+  if (hit.label) parts.push("label=" + hit.label);
+  if (hit.event_type) parts.push("event=" + hit.event_type);
+  if (hit.confidence) parts.push("confidence=" + Number(hit.confidence).toFixed(2));
+  if (hit.policy) parts.push("policy=" + hit.policy);
+  if (hit.kicked) parts.push("kicked");
+  if (hit.applied) parts.push("applied");
+  return parts.join(" | ") || "-";
+}
+
+/* --- Moderation review queue --- */
+function aiModerationQuery() {
+  var query = { status: document.getElementById("ai-moderation-status").value, limit: 100 };
+  var streamKey = document.getElementById("ai-moderation-stream").value.trim();
+  if (streamKey) query.stream_key = streamKey;
+  return query;
+}
+
+function refreshAIModeration(signal) {
+  return Promise.all([
+    settledRequest(apiFetch("/api/v1/moderation/status", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/moderation/reviews", { signal: signal, query: aiModerationQuery() }))
+  ]).then(function(results) {
+    var error = null;
+    if (results[0].error) {
+      error = results[0].error;
+    } else {
+      var status = results[0].value || {};
+      document.getElementById("ai-mod-open").textContent = status.open || 0;
+      document.getElementById("ai-mod-retained").textContent = status.retained || 0;
+      document.getElementById("ai-mod-enforcement").textContent = (status.kicks || 0) + " / " + (status.mutes || 0) + " / " + (status.cuts || 0);
+      document.getElementById("ai-mod-reviewed").textContent = status.reviewed || 0;
+    }
+    if (results[1].error) return error || results[1].error;
+    renderAIModeration(results[1].value || []);
+    return error;
+  });
+}
+
+function renderAIModeration(hits) {
+  hits = hits || [];
+  aiModerationHits = Object.create(null);
+  var tbody = document.getElementById("ai-moderation-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-moderation-empty").style.display = hits.length ? "none" : "block";
+  hits.forEach(function(hit) {
+    aiModerationHits[hit.id] = hit;
+    var row = tbody.insertRow();
+    appendTextCell(row, formatDate(hit.time));
+    appendTextCell(row, hit.stream_key || "-", "stream-key");
+    appendTextCell(row, hit.rule || "-", "mono");
+    var evidence = row.insertCell();
+    evidence.className = "ai-evidence";
+    evidence.textContent = aiHitEvidence(hit);
+    appendTextCell(row, hit.action || "-");
+    appendTextCell(row, hit.status || "-");
+    var review = [hit.reviewer || "", hit.note || ""].filter(Boolean).join(": ");
+    appendTextCell(row, review || "-");
+    var actionCell = row.insertCell();
+    var actions = document.createElement("div");
+    actions.className = "ai-cell-actions";
+    if (canManage("operator")) {
+      if (hit.status !== "acknowledged" && hit.status !== "resolved") appendActionButton(actions, "Acknowledge", "", "ai-mod-ack", hit.id);
+      if (hit.status !== "resolved") appendActionButton(actions, "Resolve", "", "ai-mod-resolve", hit.id);
+      if (hit.status !== "open") appendActionButton(actions, "Reopen", "", "ai-mod-reopen", hit.id);
+      if (hit.stream_key) {
+        appendActionButton(actions, "Snapshot", "", "ai-mod-snapshot", hit.id);
+        appendActionButton(actions, "Clip", "", "ai-mod-clip", hit.id);
+      }
+      appendActionButton(actions, "Erase", "btn-danger", "ai-mod-erase", hit.id);
+    }
+    actionCell.appendChild(actions);
+  });
+}
+
+function aiReviewHit(hitID, status) {
+  if (!canManage("operator")) return;
+  var note = document.getElementById("ai-moderation-note").value.trim();
+  apiFetch("/api/v1/moderation/reviews/" + encodeURIComponent(hitID), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: status, note: note })
+  }).then(function() {
+    showToast("Hit " + hitID + " marked " + status);
+    return refreshAIModeration();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function aiCaptureSnapshot(hitID) {
+  if (!canManage("operator")) return;
+  var hit = aiModerationHits[hitID];
+  if (!hit || !hit.stream_key) return;
+  apiFetch("/api/v1/captures/snapshot/" + aiStreamPath(hit.stream_key), { method: "POST" })
+    .then(function(artifact) {
+      showToast("Snapshot " + ((artifact && artifact.state) || "requested") + " for " + hit.stream_key);
+      return refreshAICaptures();
+    })
+    .catch(function(err) { showManagementError("ai", err); });
+}
+
+function aiCaptureClip(hitID) {
+  if (!canManage("operator")) return;
+  var hit = aiModerationHits[hitID];
+  if (!hit || !hit.stream_key) return;
+  var request = { duration_seconds: 10 };
+  if (hit.window_start_ms > 0 && hit.window_end_ms > hit.window_start_ms) {
+    request = { from: hit.window_start_ms, to: hit.window_end_ms };
+  }
+  apiFetch("/api/v1/captures/clips/" + aiStreamPath(hit.stream_key), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request)
+  }).then(function(artifact) {
+    showToast("Clip " + ((artifact && artifact.state) || "requested") + " for " + hit.stream_key);
+    return refreshAICaptures();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function aiEraseHit(hitID) {
+  if (!canManage("operator")) return;
+  showModal("Erase moderation hit", "Permanently erase retained moderation hit " + hitID + " and its evidence?", function() {
+    return apiFetch("/api/v1/moderation/reviews/" + encodeURIComponent(hitID), { method: "DELETE" })
+      .then(function() { showToast("Moderation hit erased"); return refreshAIModeration(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+/* --- Captures --- */
+function refreshAICaptures(signal) {
+  return apiFetch("/api/v1/captures", { signal: signal, query: { limit: 20 } }).then(function(data) {
+    renderAICaptures((data && data.captures) || []);
+  });
+}
+
+function renderAICaptures(captures) {
+  captures = captures || [];
+  var tbody = document.getElementById("ai-captures-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-captures-empty").style.display = captures.length ? "none" : "block";
+  captures.forEach(function(artifact) {
+    var row = tbody.insertRow();
+    appendTextCell(row, formatDate(artifact.created_at));
+    appendTextCell(row, artifact.kind || "-");
+    appendTextCell(row, artifact.stream_key || "-", "stream-key");
+    appendTextCell(row, artifact.state || "-");
+    appendTextCell(row, formatBytes(artifact.size_bytes), "mono");
+    appendTextCell(row, aiFormatDurationMS(artifact.duration_ms), "mono");
+    var contentCell = row.insertCell();
+    if (artifact.state === "ready" && artifact.id) {
+      var link = document.createElement("a");
+      link.className = "btn";
+      link.href = "/api/v1/captures/" + encodeURIComponent(artifact.id) + "/content";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = consoleText(artifact.kind === "snapshot" ? "Open image" : "Open clip");
+      contentCell.appendChild(link);
+    } else if (artifact.error) {
+      contentCell.textContent = artifact.error;
+      contentCell.className = "health-bad";
+    } else {
+      contentCell.textContent = "-";
+    }
+  });
+}
+
+/* --- Transcript live view --- */
+function renderAITranscriptStatus(status) {
+  status = status || {};
+  document.getElementById("ai-transcript-enabled").textContent = aiEnabledLabel(status.enabled);
+  document.getElementById("ai-transcript-counts").textContent = (status.streams || 0) + " / " + (status.segments || 0);
+  document.getElementById("ai-transcript-counters").textContent = (status.accepted || 0) + " / " + (status.dropped || 0);
+  document.getElementById("ai-transcript-source").textContent = consoleText(status.from_analysis ? "Analysis events" : "API ingest");
+}
+
+function renderAITranscript(streamKey, result) {
+  var segments = (result && result.segments) || [];
+  var tbody = document.getElementById("ai-transcript-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-transcript-empty").style.display = segments.length ? "none" : "block";
+  segments.forEach(function(segment) {
+    var row = tbody.insertRow();
+    appendTextCell(row, aiFormatTranscriptTime(segment.start_ms), "mono");
+    appendTextCell(row, aiFormatTranscriptTime(segment.end_ms), "mono");
+    appendTextCell(row, segment.speaker || "-");
+    appendTextCell(row, segment.text || "");
+    appendTextCell(row, segment.language || "-");
+    appendTextCell(row, segment.confidence ? Number(segment.confidence).toFixed(2) : "-", "mono");
+    appendTextCell(row, segment.source || "-");
+  });
+  var note = document.getElementById("ai-transcript-note");
+  var total = Number(result && result.total) || 0;
+  if (streamKey && result && result.truncated) {
+    note.textContent = "Showing " + segments.length + " of " + total + " segments for " + streamKey + ".";
+    note.className = "ops-capability show warn";
+  } else if (streamKey && segments.length) {
+    note.textContent = streamKey + ": " + total + " segment(s).";
+    note.className = "ops-capability show";
+  } else {
+    note.textContent = "";
+    note.className = "ops-capability";
+  }
+}
+
+function loadAITranscript(signal, force) {
+  var streamKey = aiTranscriptStream;
+  var follow = document.getElementById("ai-transcript-follow").checked;
+  var statusRequest = settledRequest(apiFetch("/api/v1/transcripts/status", { signal: signal }));
+  if (!streamKey || (!follow && !force)) {
+    if (!streamKey) renderAITranscript("", { segments: [], total: 0 });
+    return statusRequest.then(function(result) {
+      if (result.error) return result.error;
+      renderAITranscriptStatus(result.value || {});
+      return null;
+    });
+  }
+  var sequence = ++aiTranscriptSequence;
+  var transcriptRequest = settledRequest(apiFetch("/api/v1/transcripts/" + aiStreamPath(streamKey), { signal: signal, query: { limit: 100 } }));
+  return Promise.all([statusRequest, transcriptRequest]).then(function(results) {
+    var error = results[0].error || null;
+    if (!results[0].error) renderAITranscriptStatus(results[0].value || {});
+    if (results[1].error) return error || results[1].error;
+    if (sequence !== aiTranscriptSequence) return error;
+    renderAITranscript(streamKey, results[1].value || {});
+    return error;
+  });
+}
+
+/* --- Analysis sessions --- */
+function renderAIAnalyzeBackends(backends) {
+  var list = document.getElementById("ai-analyze-backends");
+  list.replaceChildren();
+  (backends || []).forEach(function(name) {
+    var option = document.createElement("option");
+    option.value = name;
+    list.appendChild(option);
+  });
+}
+
+function renderAIAnalyzeSessions(sessions) {
+  sessions = sessions || [];
+  var tbody = document.getElementById("ai-analyze-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-analyze-empty").style.display = sessions.length ? "none" : "block";
+  sessions.forEach(function(session) {
+    var row = tbody.insertRow();
+    appendTextCell(row, session.id, "mono");
+    appendTextCell(row, session.stream_key || "-", "stream-key");
+    appendTextCell(row, session.backend || "-");
+    appendTextCell(row, session.trigger || (session.manual ? "manual" : "-"));
+    appendTextCell(row, session.mode || "-");
+    var stateCell = appendTextCell(row, session.state || "-");
+    if (session.last_error) stateCell.title = session.last_error;
+    appendTextCell(row, (session.windows_sent || 0) + " / " + (session.windows_dropped || 0) + " / " + (session.windows_skipped || 0), "mono");
+    appendTextCell(row, session.events_received || 0, "mono");
+    appendTextCell(row, formatDate(session.started_at));
+    appendTextCell(row, session.expires_at ? formatDate(session.expires_at) : "-");
+    var actionCell = row.insertCell();
+    var actions = document.createElement("div");
+    actions.className = "ai-cell-actions";
+    if (canManage("operator") && session.state && session.state !== "stopped" && session.state !== "completed" && session.state !== "expired") {
+      appendActionButton(actions, "Stop", "btn-danger", "ai-analyze-stop", session.id);
+    }
+    actionCell.appendChild(actions);
+  });
+}
+
+function refreshAIAnalyze(signal) {
+  return Promise.all([
+    settledRequest(apiFetch("/api/v1/analyze/status", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/analyze/sessions", { signal: signal }))
+  ]).then(function(results) {
+    var error = null;
+    if (results[0].error) {
+      error = results[0].error;
+    } else {
+      var status = results[0].value || {};
+      document.getElementById("ai-analyze-active").textContent = status.active_sessions || 0;
+      document.getElementById("ai-analyze-jobs").textContent = (status.jobs_sent || 0) + " / " + (status.jobs_failed || 0);
+      document.getElementById("ai-analyze-events").textContent = status.events_emitted || 0;
+      document.getElementById("ai-analyze-skips").textContent = (status.consent_skips || 0) + " / " + (status.quota_rejects || 0);
+      renderAIAnalyzeBackends(status.backends || []);
+    }
+    if (results[1].error) return error || results[1].error;
+    renderAIAnalyzeSessions((results[1].value && results[1].value.sessions) || []);
+    return error;
+  });
+}
+
+function startAIAnalyzeSession(event) {
+  if (event) event.preventDefault();
+  if (!canManage("operator")) return;
+  var streamKey = document.getElementById("ai-analyze-stream").value.trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  var request = { stream_key: streamKey };
+  var backend = document.getElementById("ai-analyze-backend").value.trim();
+  if (backend) request.backend = backend;
+  var mode = document.getElementById("ai-analyze-mode").value;
+  if (mode === "video") { request.video = true; request.audio = false; }
+  if (mode === "audio") { request.video = false; request.audio = true; }
+  if (mode === "both") { request.video = true; request.audio = true; }
+  var duration = Number(document.getElementById("ai-analyze-duration").value);
+  if (duration > 0) request.duration_ms = Math.round(duration * 1000);
+  apiFetch("/api/v1/analyze/sessions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request)
+  }).then(function(data) {
+    var session = data && data.session;
+    showToast("Analysis session " + ((session && session.id) || "started"));
+    return refreshAIAnalyze();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function stopAIAnalyzeSession(sessionID) {
+  if (!canManage("operator")) return;
+  showModal("Stop analysis session", "Stop analysis session " + sessionID + "?", function() {
+    return apiFetch("/api/v1/analyze/sessions/" + encodeURIComponent(sessionID), { method: "DELETE" })
+      .then(function() { showToast("Analysis session stopped"); return refreshAIAnalyze(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+/* --- Voice AI calls --- */
+function renderAIVoiceCalls(calls) {
+  calls = calls || [];
+  var tbody = document.getElementById("ai-voice-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-voice-empty").style.display = calls.length ? "none" : "block";
+  calls.forEach(function(call) {
+    var row = tbody.insertRow();
+    appendTextCell(row, call.stream_key || "-", "stream-key");
+    appendTextCell(row, call.call_id || "-", "mono");
+    appendTextCell(row, call.direction || "-");
+    appendTextCell(row, call.state || "-");
+    appendTextCell(row, formatDate(call.started_at));
+    appendTextCell(row, call.reconnects || 0, "mono");
+    appendTextCell(row, call.frames_sent || 0, "mono");
+    var actionCell = row.insertCell();
+    var actions = document.createElement("div");
+    actions.className = "ai-cell-actions";
+    if (canManage("operator") && call.call_id) appendActionButton(actions, "Hang up", "btn-danger", "ai-voice-hangup", call.call_id);
+    actionCell.appendChild(actions);
+  });
+}
+
+function refreshAIVoice(signal) {
+  return Promise.all([
+    settledRequest(apiFetch("/api/v1/voiceai/status", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/voiceai/calls", { signal: signal }))
+  ]).then(function(results) {
+    var error = null;
+    if (results[0].error) {
+      error = results[0].error;
+    } else {
+      var status = results[0].value || {};
+      document.getElementById("ai-voice-active").textContent = status.active_calls || 0;
+      document.getElementById("ai-voice-frames").textContent = status.frames_sent || 0;
+      document.getElementById("ai-voice-bargeins").textContent = (status.barge_ins || 0) + " / " + (status.clears || 0);
+      document.getElementById("ai-voice-reconnects").textContent = status.reconnects || 0;
+      document.getElementById("ai-voice-enabled").textContent = aiEnabledLabel(status.enabled);
+      document.getElementById("ai-voice-endpoint").textContent = status.endpoint || "-";
+      document.getElementById("ai-voice-protocol").textContent = (status.protocol || "-") + " / " + (status.sample_rate ? status.sample_rate + " Hz" : "-");
+      document.getElementById("ai-voice-outbound").textContent = aiEnabledLabel(status.outbound_enabled);
+    }
+    if (results[1].error) return error || results[1].error;
+    renderAIVoiceCalls((results[1].value && results[1].value.calls) || []);
+    return error;
+  });
+}
+
+function dialAIVoiceCall(event) {
+  if (event) event.preventDefault();
+  if (!canManage("operator")) return;
+  var target = document.getElementById("ai-voice-target").value.trim();
+  var streamKey = document.getElementById("ai-voice-stream").value.trim();
+  if (!target || !streamKey) { showToast("Enter a dial target and stream key"); return; }
+  apiFetch("/api/v1/voiceai/calls", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target: target, stream_key: streamKey })
+  }).then(function(data) {
+    showToast("Outbound call " + ((data && data.call_id) || "started") + " -> " + ((data && data.stream_key) || streamKey));
+    return refreshAIVoice();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function hangupAIVoiceCall(callID) {
+  if (!canManage("operator")) return;
+  showModal("Hang up voice call", "Stop voice bridge " + callID + " and hang up its call?", function() {
+    return apiFetch("/api/v1/voiceai/calls/" + encodeURIComponent(callID), { method: "DELETE" })
+      .then(function() { showToast("Voice call hung up"); return refreshAIVoice(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+/* --- Tenant quotas --- */
+function renderAIQuota(snapshot) {
+  snapshot = snapshot || {};
+  document.getElementById("ai-quota-enabled").textContent = aiEnabledLabel(snapshot.enabled);
+  document.getElementById("ai-quota-window").textContent = snapshot.window || "-";
+  var totals = snapshot.totals || {};
+  document.getElementById("ai-quota-rejected").textContent = (totals.rejected_publishers || 0) + " / " + (totals.rejected_subscribers || 0) + " / " + (totals.rejected_analyze || 0);
+  document.getElementById("ai-quota-rejected-cost").textContent = (totals.rejected_voice || 0) + " / " + (totals.rejected_capture || 0);
+  var tenants = snapshot.tenants || [];
+  var tbody = document.getElementById("ai-quota-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-quota-empty").style.display = tenants.length ? "none" : "block";
+  tenants.forEach(function(tenant) {
+    var limits = tenant.limits || {};
+    var usage = tenant.usage || {};
+    var counters = tenant.counters || {};
+    var row = tbody.insertRow();
+    appendTextCell(row, tenant.name || "-", "mono");
+    appendTextCell(row, tenant.stream_pattern || "-", "mono");
+    appendTextCell(row, aiFormatQuota(usage.publishers, limits.max_publishers), "mono");
+    appendTextCell(row, aiFormatQuota(usage.subscribers, limits.max_subscribers), "mono");
+    appendTextCell(row, aiFormatQuota(usage.analyze_sessions, limits.max_analyze_sessions), "mono");
+    appendTextCell(row, aiFormatQuota(usage.voice_calls, limits.max_voice_calls), "mono");
+    appendTextCell(row, aiFormatQuotaBytes(usage.capture_bytes, limits.max_capture_bytes), "mono");
+    appendTextCell(row, formatBytes(usage.analyze_bytes), "mono");
+    appendTextCell(row, (usage.voice_seconds || 0) + " s", "mono");
+    appendTextCell(row, (counters.admitted_publishers || 0) + "+" + (counters.admitted_subscribers || 0) + " / " +
+      (counters.rejected_publishers || 0) + "+" + (counters.rejected_subscribers || 0) + "+" + (counters.rejected_analyze || 0) + "+" +
+      (counters.rejected_voice || 0) + "+" + (counters.rejected_capture || 0), "mono");
+  });
+}
+
+function refreshAIQuota(signal) {
+  return apiFetch("/api/v1/quota/status", { signal: signal }).then(function(snapshot) {
+    renderAIQuota(snapshot || {});
+  });
+}
+
+/* --- Privacy consent --- */
+function renderAIPrivacyRecord(record) {
+  document.getElementById("ai-privacy-record").textContent = aiJSON(record || {});
+}
+
+function renderAIPrivacyRecords(records, emptyText) {
+  records = records || [];
+  var tbody = document.getElementById("ai-privacy-tbody");
+  tbody.replaceChildren();
+  var empty = document.getElementById("ai-privacy-empty");
+  empty.style.display = records.length ? "none" : "block";
+  var sub = empty.querySelector(".empty-sub");
+  if (sub) sub.textContent = consoleText(emptyText || "No stored consent records");
+  records.forEach(function(record) {
+    var row = tbody.insertRow();
+    appendTextCell(row, record.stream_key || "-", "stream-key");
+    appendTextCell(row, record.status || "-");
+    appendTextCell(row, (record.purposes || []).join(", ") || "-");
+    appendTextCell(row, formatDate(record.updated_at));
+    appendTextCell(row, record.updated_by || "-");
+    appendTextCell(row, record.note || "-");
+    var actionCell = row.insertCell();
+    var actions = document.createElement("div");
+    actions.className = "ai-cell-actions";
+    if (canManage("operator")) {
+      appendActionButton(actions, "Withdraw", "", "ai-privacy-withdraw", record.stream_key);
+      appendActionButton(actions, "Erase", "btn-danger", "ai-privacy-erase", record.stream_key);
+    }
+    actionCell.appendChild(actions);
+  });
+}
+
+function refreshAIPrivacy(signal) {
+  var requests = [settledRequest(apiFetch("/api/v1/privacy/status", { signal: signal }))];
+  if (canManage("operator")) requests.push(settledRequest(apiFetch("/api/v1/privacy/consent", { signal: signal })));
+  return Promise.all(requests).then(function(results) {
+    var error = null;
+    if (results[0].error) {
+      error = results[0].error;
+    } else {
+      var status = results[0].value || {};
+      document.getElementById("ai-privacy-count").textContent = status.consent_records || 0;
+      document.getElementById("ai-privacy-default").textContent = status.consent_default || "-";
+      document.getElementById("ai-privacy-redaction").textContent = aiEnabledLabel(status.redaction_enabled);
+      document.getElementById("ai-privacy-patterns").textContent = (status.patterns || []).length + (status.custom_patterns ? " + " + status.custom_patterns + " custom" : "");
+    }
+    if (results.length < 2) {
+      renderAIPrivacyRecords([], "Operator role required to list consent decisions");
+      return error;
+    }
+    if (results[1].error) return error || results[1].error;
+    renderAIPrivacyRecords((results[1].value && results[1].value.records) || []);
+    return error;
+  });
+}
+
+function loadAIPrivacyConsent(event) {
+  if (event) event.preventDefault();
+  var streamKey = document.getElementById("ai-privacy-stream").value.trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  apiFetch("/api/v1/privacy/consent/" + aiStreamPath(streamKey))
+    .then(function(record) {
+      record = record || {};
+      renderAIPrivacyRecord(record);
+      document.getElementById("ai-privacy-status").value = record.status === "denied" ? "denied" : "granted";
+      document.getElementById("ai-privacy-purposes").value = (record.purposes || []).join(",");
+      document.getElementById("ai-privacy-note").value = record.note || "";
+    })
+    .catch(function(err) { showManagementError("ai", err); });
+}
+
+function saveAIPrivacyConsent() {
+  if (!canManage("operator")) return;
+  var streamKey = document.getElementById("ai-privacy-stream").value.trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  var purposes = document.getElementById("ai-privacy-purposes").value.split(",").map(function(value) { return value.trim(); }).filter(Boolean);
+  var request = {
+    status: document.getElementById("ai-privacy-status").value,
+    note: document.getElementById("ai-privacy-note").value.trim()
+  };
+  if (purposes.length) request.purposes = purposes;
+  apiFetch("/api/v1/privacy/consent/" + aiStreamPath(streamKey), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request)
+  }).then(function(record) {
+    renderAIPrivacyRecord(record || {});
+    showToast("Consent saved for " + streamKey);
+    return refreshAIPrivacy();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function withdrawAIPrivacyConsent(streamKey) {
+  if (!canManage("operator")) return;
+  showModal("Withdraw consent", 'Withdraw AI processing consent for "' + streamKey + '"?', function() {
+    return apiFetch("/api/v1/privacy/consent/" + aiStreamPath(streamKey), { method: "DELETE" })
+      .then(function() { showToast("Consent withdrawn for " + streamKey); return refreshAIPrivacy(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+function eraseAIPrivacyConsent(streamKey) {
+  if (!canManage("operator")) return;
+  showModal("Erase consent record", 'Permanently erase the stored consent record for "' + streamKey + '"?', function() {
+    return apiFetch("/api/v1/privacy/consent/" + aiStreamPath(streamKey), { method: "DELETE", query: { erase: "true" } })
+      .then(function() { showToast("Consent record erased"); return refreshAIPrivacy(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+function eraseAllAIPrivacyConsent() {
+  if (!canManage("operator")) return;
+  showModal("Erase all consent records", "Permanently erase every stored consent decision?", function() {
+    return apiFetch("/api/v1/privacy/consent", { method: "DELETE", query: { confirm: "erase_all" } })
+      .then(function(data) {
+        showToast("Erased " + ((data && data.erased) || 0) + " consent record(s)");
+        return refreshAIPrivacy();
+      })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+/* --- Workspace refresh and polling --- */
+function registerAIActionHandlers() {
+  dynamicActionHandlers["ai-mod-ack"] = function(value) { aiReviewHit(value, "acknowledged"); };
+  dynamicActionHandlers["ai-mod-resolve"] = function(value) { aiReviewHit(value, "resolved"); };
+  dynamicActionHandlers["ai-mod-reopen"] = function(value) { aiReviewHit(value, "open"); };
+  dynamicActionHandlers["ai-mod-snapshot"] = function(value) { aiCaptureSnapshot(value); };
+  dynamicActionHandlers["ai-mod-clip"] = function(value) { aiCaptureClip(value); };
+  dynamicActionHandlers["ai-mod-erase"] = function(value) { aiEraseHit(value); };
+  dynamicActionHandlers["ai-analyze-stop"] = function(value) { stopAIAnalyzeSession(value); };
+  dynamicActionHandlers["ai-voice-hangup"] = function(value) { hangupAIVoiceCall(value); };
+  dynamicActionHandlers["ai-privacy-withdraw"] = function(value) { withdrawAIPrivacyConsent(value); };
+  dynamicActionHandlers["ai-privacy-erase"] = function(value) { eraseAIPrivacyConsent(value); };
+}
+
+function refreshAIWorkspace(signal) {
+  clearManagementError("ai");
+  return settledRequest(apiFetch("/api/v1/security/status", { signal: signal })).then(function(result) {
+    if (result.error) return result.error;
+    var status = result.value || {};
+    if (status.console_role) managementRole = status.console_role;
+    applyManagementPermissions();
+    return Promise.all([
+      refreshAIModeration(signal),
+      refreshAICaptures(signal),
+      loadAITranscript(signal, false),
+      refreshAIAnalyze(signal),
+      refreshAIVoice(signal),
+      refreshAIQuota(signal),
+      refreshAIPrivacy(signal)
+    ]).then(function(errors) {
+      for (var i = 0; i < errors.length; i++) {
+        if (errors[i] && errors[i].name !== "AbortError") return errors[i];
+      }
+      return null;
+    });
+  }).then(function(error) {
+    if (error) aiSetError(error);
+  }).catch(function(err) {
+    if (err && err.name === "AbortError") return;
+    aiSetError(err);
+  });
+}
+
+function refreshAIActiveView() {
+  if (document.hidden || consoleSessionExpired || !document.body.classList.contains("ai-route")) return Promise.resolve();
+  return refreshAIWorkspace(newActiveViewSignal());
+}
+
+function stopAIPolling() {
+  if (aiWorkspaceInterval) {
+    clearInterval(aiWorkspaceInterval);
+    aiWorkspaceInterval = null;
+  }
+  abortActiveViewRequest();
+}
+
+function startAIPolling() {
+  stopAIPolling();
+  if (document.hidden || consoleSessionExpired || !document.body.classList.contains("ai-route")) return;
+  refreshAIActiveView();
+  aiWorkspaceInterval = setInterval(refreshAIActiveView, 3000);
+}
+
+function initializeConsoleAI() {
+  document.getElementById("ai-refresh").addEventListener("click", function() { refreshAIWorkspace(); });
+  document.getElementById("ai-moderation-filter").addEventListener("submit", function(event) {
+    event.preventDefault();
+    refreshAIModeration().then(function(error) { if (error) showManagementError("ai", error); });
+  });
+  document.getElementById("ai-transcript-form").addEventListener("submit", function(event) {
+    event.preventDefault();
+    aiTranscriptStream = document.getElementById("ai-transcript-stream").value.trim();
+    aiTranscriptSequence++;
+    loadAITranscript(undefined, true).then(function(error) { if (error) showManagementError("ai", error); });
+  });
+  document.getElementById("ai-analyze-form").addEventListener("submit", startAIAnalyzeSession);
+  document.getElementById("ai-voice-dial-form").addEventListener("submit", dialAIVoiceCall);
+  document.getElementById("ai-privacy-form").addEventListener("submit", loadAIPrivacyConsent);
+  document.getElementById("ai-privacy-save").addEventListener("click", saveAIPrivacyConsent);
+  document.getElementById("ai-privacy-erase-all").addEventListener("click", eraseAllAIPrivacyConsent);
+  startAIPolling();
+}
+
+registerAIActionHandlers();
+
+document.addEventListener("visibilitychange", function() {
+  if (!document.body.classList.contains("ai-route")) return;
+  if (document.hidden) stopAIPolling();
+  else startAIPolling();
+});

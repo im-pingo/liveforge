@@ -84,6 +84,32 @@ func snapshotSource(stream *core.Stream) (core.StreamStartupSnapshot, avframe.Co
 	return snapshot, codec, parameterSets, nil
 }
 
+// latestCachedKeyframe returns the newest cached video keyframe for codec and
+// its index in frames. It returns (nil, -1) when the replay holds no usable
+// keyframe.
+func latestCachedKeyframe(frames []*avframe.AVFrame, codec avframe.CodecType) (*avframe.AVFrame, int) {
+	for i := len(frames) - 1; i >= 0; i-- {
+		frame := frames[i]
+		if frame == nil || !frame.MediaType.IsVideo() || frame.Codec != codec {
+			continue
+		}
+		if frame.FrameType != avframe.FrameTypeKeyframe || len(frame.Payload) == 0 {
+			continue
+		}
+		return frame, i
+	}
+	return nil, -1
+}
+
+// cachedPreRoll returns the replay frames from the newest cached video
+// keyframe onward. The slice aliases the snapshot; callers must not modify it.
+func cachedPreRoll(frames []*avframe.AVFrame, codec avframe.CodecType) []*avframe.AVFrame {
+	if _, index := latestCachedKeyframe(frames, codec); index >= 0 {
+		return frames[index:]
+	}
+	return nil
+}
+
 // waitForKeyframe reads from the given snapshot's live cursor until the next
 // video keyframe. A reader overwrite resumes at the new live cursor.
 func waitForKeyframe(ctx context.Context, stream *core.Stream, snapshot core.StreamStartupSnapshot) (*avframe.AVFrame, error) {

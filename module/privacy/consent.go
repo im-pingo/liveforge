@@ -102,18 +102,30 @@ func (m *Module) SetConsent(streamKey, status string, purposes []string, note, o
 		operator = "api"
 	}
 	now := m.now().UTC()
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	m.pruneExpired()
 	m.mu.Lock()
-	if _, exists := m.records[streamKey]; !exists && len(m.records) >= maxConsentRecords {
-		m.mu.Unlock()
+	_, exists := m.records[streamKey]
+	atLimit := !exists && len(m.records) >= maxConsentRecords
+	m.mu.Unlock()
+	if atLimit {
 		return core.ConsentRecord{}, errConsentLimit
 	}
-	m.records[streamKey] = consentEntry{
+	entry := consentEntry{
 		status:    status,
 		purposes:  normalized,
 		updatedAt: now,
 		updatedBy: operator,
 		note:      note,
 	}
+	// Persist before publishing the decision so a failed write never makes a
+	// grant or a withdrawal look stored when a restart would lose it.
+	if err := m.persistEntry(streamKey, entry); err != nil {
+		return core.ConsentRecord{}, err
+	}
+	m.mu.Lock()
+	m.records[streamKey] = entry
 	m.mu.Unlock()
 	return m.ConsentRecord(streamKey), nil
 }

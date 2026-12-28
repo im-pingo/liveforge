@@ -158,6 +158,12 @@ starting a query, fragment, or second path component.
 
 DVR playlist and segment GETs run only synchronous `EventSubscribe` authorization hooks. They do not emit asynchronous subscribe lifecycle, notification, or cluster-origin work. Authorization denial keeps the existing 401/403 response behavior.
 
+The DVR module exposes its retained segment index to the capture module
+through `core.DVRClipSource` (`DVRClipSegments(stream_key)`). Capture rewind
+clips select overlapping segments from this index and remux them into a
+fragmented MP4; see `docs/recipes/media-capture.md` for the `from`/`to`
+request format, truncation behavior, and error mapping.
+
 Finite DVR playlist and segment responses have a 10-second server write bound.
 Successful, error, client-canceled, and timed-out requests each release exactly
 one global connection slot. The bound does not change range handling,

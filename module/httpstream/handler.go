@@ -162,27 +162,35 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 
 	slog.Debug("request", "module", "httpstream", "path", r.URL.Path)
 
-	// Subtitle renditions and the master playlist live one path level below the
-	// media playlist: /app/key/master.m3u8, /app/key/subtitles.m3u8,
-	// /app/key/subtitles/{seq}.vtt, /app/key/burned.m3u8, and
-	// /app/key/burned/{seq}.ts.
-	if subApp, subKey, action, seq, ok := parseSubtitlePath(r.URL.Path); ok {
-		streamKey := streamKeyFromPath(subApp, subKey)
+	// Subtitle renditions, dubbed audio, and the master playlist live one path
+	// level below the media playlist: /app/key/master.m3u8,
+	// /app/key/subtitles.m3u8, /app/key/subtitles/{lang}.m3u8,
+	// /app/key/subtitles/{lang}/{seq}.vtt, /app/key/burned.m3u8,
+	// /app/key/burned/{seq}.ts, /app/key/dub/{lang}.m3u8,
+	// /app/key/dub/{lang}/init.mp4, and /app/key/dub/{lang}/{seq}.{m4s,ts}.
+	if route, ok := parseSubtitlePath(r.URL.Path); ok {
+		streamKey := streamKeyFromPath(route.App, route.Key)
 		if err := m.authorizeSubscribe(r, streamKey, "hls"); err != nil {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		switch action {
+		switch route.Action {
 		case "master":
 			m.serveHLSMaster(w, r, streamKey)
 		case "playlist":
-			m.serveSubtitlePlaylist(w, r, streamKey)
+			m.serveSubtitlePlaylist(w, r, streamKey, route.Language)
 		case "segment":
-			m.serveSubtitleSegment(w, r, streamKey, seq)
+			m.serveSubtitleSegment(w, r, streamKey, route.Language, route.Seq)
 		case "burned_playlist":
 			m.serveBurnedPlaylist(w, r, streamKey)
 		case "burned_segment":
-			m.serveBurnedSegment(w, r, streamKey, seq)
+			m.serveBurnedSegment(w, r, streamKey, route.Seq)
+		case "dub_playlist":
+			m.serveDubPlaylist(w, r, streamKey, route.Language)
+		case "dub_init":
+			m.serveDubInit(w, r, streamKey, route.Language)
+		case "dub_segment":
+			m.serveDubSegment(w, r, streamKey, route.Language, route.Seq, route.Ext)
 		}
 		return
 	}
@@ -369,7 +377,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "stream not found or not publishing", http.StatusNotFound)
 		return
 	}
-	startup := stream.StartupSnapshot()
+	startup := stream.ViewerSnapshot()
 	releaseSubscriber, err := stream.AddSubscriberForGeneration(subscribeCtx.Protocol, startup.Generation)
 	if err != nil {
 		http.Error(w, "publisher generation is no longer available", http.StatusServiceUnavailable)

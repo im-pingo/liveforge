@@ -12,6 +12,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/genai"
 )
 
 const (
@@ -28,17 +29,20 @@ type analysisEvent = core.AnalysisEvent
 
 type analysisResponse struct {
 	Events []analysisEvent `json:"events"`
+	GenAI  json.RawMessage `json:"gen_ai,omitempty"`
 }
 
 // postJob sends one bounded job and returns only bounded, validated events.
-func postJob(ctx context.Context, client *http.Client, cfg config.AnalyzeConfig, j *job) ([]analysisEvent, error) {
+// The optional gen_ai usage block is decoded leniently and reported alongside
+// the events; a malformed block never fails the job.
+func postJob(ctx context.Context, client *http.Client, cfg config.AnalyzeConfig, j *job) ([]analysisEvent, genai.Usage, bool, error) {
 	body, err := json.Marshal(j)
 	if err != nil {
-		return nil, fmt.Errorf("marshal analysis job: %w", err)
+		return nil, genai.Usage{}, false, fmt.Errorf("marshal analysis job: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cfg.Endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("build analysis request: %w", err)
+		return nil, genai.Usage{}, false, fmt.Errorf("build analysis request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	for name, value := range cfg.Headers {
@@ -47,26 +51,27 @@ func postJob(ctx context.Context, client *http.Client, cfg config.AnalyzeConfig,
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("post analysis job: %w", err)
+		return nil, genai.Usage{}, false, fmt.Errorf("post analysis job: %w", err)
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read analysis response: %w", err)
+		return nil, genai.Usage{}, false, fmt.Errorf("read analysis response: %w", err)
 	}
 	if len(data) > maxResponseBytes {
-		return nil, fmt.Errorf("analysis response exceeds %d bytes", maxResponseBytes)
+		return nil, genai.Usage{}, false, fmt.Errorf("analysis response exceeds %d bytes", maxResponseBytes)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, fmt.Errorf("analysis backend returned HTTP %d", resp.StatusCode)
+		return nil, genai.Usage{}, false, fmt.Errorf("analysis backend returned HTTP %d", resp.StatusCode)
 	}
 
 	var decoded analysisResponse
 	if err := json.Unmarshal(data, &decoded); err != nil {
-		return nil, fmt.Errorf("decode analysis response: %w", err)
+		return nil, genai.Usage{}, false, fmt.Errorf("decode analysis response: %w", err)
 	}
-	return boundEvents(decoded.Events), nil
+	usage, ok := genai.Parse(decoded.GenAI)
+	return boundEvents(decoded.Events), usage, ok, nil
 }
 
 // boundEvents keeps emitted events and their fields bounded so a backend

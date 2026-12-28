@@ -624,7 +624,7 @@ func TestTranscodeProducerSourceOverwriteTerminatesWithExactCause(t *testing.T) 
 
 	go func() {
 		defer close(done)
-		tm.transcodeLoop(ctx, track, 0, 0, false)
+		tm.transcodeLoop(ctx, track, 0, 0, false, false)
 	}()
 	outputReader := track.ringBuffer.NewReader()
 	defer outputReader.Close()
@@ -689,7 +689,7 @@ func TestTranscodeProducerSourceOverwriteTerminatesWithExactCause(t *testing.T) 
 	replacementDone := make(chan struct{})
 	go func() {
 		defer close(replacementDone)
-		tm.transcodeLoop(ctx, replacement, replacementSnapshot.SourceCursor, 0, false)
+		tm.transcodeLoop(ctx, replacement, replacementSnapshot.SourceCursor, 0, false, false)
 	}()
 	replacementReader := replacement.ringBuffer.NewReader()
 	defer replacementReader.Close()

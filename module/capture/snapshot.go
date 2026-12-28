@@ -35,8 +35,9 @@ func snapshotArgs(inputFormat string) []string {
 	}
 }
 
-// captureSnapshot produces one JPEG from the next video keyframe at or after
-// the call. Decoding happens in an external ffmpeg process; liveforge only
+// captureSnapshot produces one JPEG from the newest video keyframe in the GOP
+// cache, falling back to waiting for the next keyframe when the cache has
+// none. Decoding happens in an external ffmpeg process; liveforge only
 // repackages encoded frames into Annex-B.
 func (m *Module) captureSnapshot(ctx context.Context, stream *core.Stream, artifact *Artifact) error {
 	cfg := m.cfg.Load()
@@ -56,9 +57,12 @@ func (m *Module) captureSnapshot(ctx context.Context, stream *core.Stream, artif
 	ctx, cancel := context.WithTimeout(ctx, cfg.SnapshotTimeout)
 	defer cancel()
 
-	keyframe, err := waitForKeyframe(ctx, stream, snapshot)
-	if err != nil {
-		return err
+	keyframe, _ := latestCachedKeyframe(snapshot.ReplayFrames, codec)
+	if keyframe == nil {
+		keyframe, err = waitForKeyframe(ctx, stream, snapshot)
+		if err != nil {
+			return err
+		}
 	}
 	payload, err := annexBFrame(keyframe)
 	if err != nil {

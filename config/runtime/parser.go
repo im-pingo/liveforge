@@ -303,7 +303,7 @@ func classifyPath(path string) ChangeClass {
 		}
 		return ChangeHot
 	case strings.HasPrefix(path, "quota."):
-		if path == "quota.enabled" || path == "quota.window" {
+		if path == "quota.enabled" || path == "quota.window" || path == "quota.scope" {
 			return ChangeRestart
 		}
 		return ChangeHot
@@ -312,10 +312,29 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
-	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."):
+	case strings.HasPrefix(path, "alarm_enrich."):
+		// The module re-reads its config per alarm job; only module
+		// registration, the worker pool shape, and the broadcast switch (which
+		// depends on the restart-only gb28181.voice_broadcast.enabled) need a
+		// restart.
+		switch path {
+		case "alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled":
+			return ChangeRestart
+		}
+		return ChangeHot
+	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."), strings.HasPrefix(path, "api.oauth."):
 		return ChangeHot
 	case strings.HasPrefix(path, "api."):
 		return ChangeRestart
+	case strings.HasPrefix(path, "cluster.peers."):
+		// The peer exchange re-reads membership, cadence, timeouts and its node
+		// label on every cycle; the switch and the AI event ring shape are
+		// fixed at startup.
+		switch path {
+		case "cluster.peers.enabled", "cluster.peers.event_buffer", "cluster.peers.max_event_bytes":
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "cluster."):
 		if strings.HasPrefix(path, "cluster.forward.") || strings.HasPrefix(path, "cluster.origin.") || strings.HasPrefix(path, "cluster.health_check.") {
 			if path == "cluster.forward.enabled" || path == "cluster.origin.enabled" || path == "cluster.health_check.enabled" {

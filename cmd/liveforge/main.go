@@ -13,6 +13,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	aigcmod "github.com/im-pingo/liveforge/module/aigc"
 	alarmenrichmod "github.com/im-pingo/liveforge/module/alarmenrich"
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
@@ -181,6 +182,10 @@ func main() {
 
 	if cfg.Privacy.Enabled {
 		s.RegisterModule(privacymod.NewModule())
+	}
+
+	if cfg.AIGC.Enabled {
+		s.RegisterModule(aigcmod.NewModule())
 	}
 
 	if cfg.Analyze.Enabled {

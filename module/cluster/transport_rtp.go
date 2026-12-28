@@ -199,7 +199,7 @@ func (t *RTPTransport) Push(ctx context.Context, targetURL string, stream *core.
 	}
 
 	slog.Info("rtp relay push connected", "module", "cluster",
-		"target", targetURL, "remote", remoteAddr, "local_port", udpConn.LocalAddr().(*net.UDPAddr).Port)
+		"target", statusEndpoint(targetURL), "remote", remoteAddr, "local_port", udpConn.LocalAddr().(*net.UDPAddr).Port)
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil
@@ -382,7 +382,7 @@ func (t *RTPTransport) Pull(ctx context.Context, sourceURL string, stream *core.
 	ptMap := buildPTMap(answerSD)
 
 	slog.Info("rtp relay pull listening", "module", "cluster",
-		"source", sourceURL, "local_port", localPort)
+		"source", statusEndpoint(sourceURL), "local_port", localPort)
 	markRelayConnected(ctx)
 
 	pub := newOriginPublisher("rtp-pull", stream.Key(), mi)
@@ -458,7 +458,7 @@ func (t *RTPTransport) Pull(ctx context.Context, sourceURL string, stream *core.
 			// Check if timeout (no data received).
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 				slog.Info("rtp relay pull timeout", "module", "cluster",
-					"source", sourceURL)
+					"source", statusEndpoint(sourceURL))
 				sendPullBYE()
 				return nil
 			}
