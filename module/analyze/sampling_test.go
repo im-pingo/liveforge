@@ -469,8 +469,18 @@ func TestSessionPCM16KAudioOnly(t *testing.T) {
 			t.Fatalf("frame %d silence did not decode to zero PCM", i)
 		}
 	}
-	if got := sess.mediaBytes.Load(); got != 3196 {
-		t.Fatalf("session media bytes = %d, want 3196", got)
+	// mediaBytes is counted after the job is queued, so the receiver can see
+	// the job before the emitter has updated the counter.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		got := sess.mediaBytes.Load()
+		if got == 3196 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("session media bytes = %d, want 3196", got)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
