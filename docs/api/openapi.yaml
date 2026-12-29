@@ -45,6 +45,7 @@ tags:
   - {name: streams}
   - {name: qoe, description: Viewer playback quality beacons and aggregates.}
   - {name: events, description: Unified in-memory AI and operations event timeline.}
+  - {name: notify, description: Webhook notification endpoints and delivery tests.}
   - {name: security}
   - {name: sipgateway}
   - {name: cluster}
@@ -484,6 +485,36 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/notify/test:
+    post:
+      tags: [notify]
+      operationId: testNotifyWebhook
+      summary: Send a test event to a webhook endpoint
+      description: |
+        Requires config:reload (operator or admin). Sends one test event
+        (event=test, stream_key=live/test, protocol=rtmp) using the same payload
+        templates, signing, X-Signature header, and platform error detection as
+        live notifications. Address either a configured endpoint by index
+        (resolved from the active configuration) or an unsaved url with its
+        format, secret, and timeout. The request body is capped at 64 KiB and
+        unknown fields are rejected. Delivery failures such as HTTP 4xx/5xx,
+        timeouts, or platform error envelopes are reported in the 200 result
+        with delivered=false; invalid requests return 400. Responses include
+        Cache-Control: no-store and never echo the endpoint secret.
+      x-liveforge-permission: config:reload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotifyTestRequest'}
+      responses:
+        '200': {description: Delivery result; delivered=false describes a failed attempt., content: {application/json: {schema: {$ref: '#/components/schemas/NotifyTestResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Configured endpoint index does not exist., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Notify module is not initialized; errors are JSON., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
   /api/v1/sipgateway/calls:
     get:
       tags: [sipgateway]
@@ -3331,3 +3362,23 @@ components:
     GBLabSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/GBLabSessionView'}}}]}
     WHEPFeedStatus: {type: object, required: [generation, cursor, mode, state, first_media_wait_ms, updated_at, expected_video, expected_audio], properties: {generation: {type: integer, format: int64}, cursor: {type: integer, format: int64}, mode: {type: string, enum: [live, realtime]}, state: {type: string, enum: [waiting_keyframe, playing, no_media_input, media_stalled, codec_mismatch, sample_write_failed, generation_ended, closed]}, first_media_at: {type: string, format: date-time, description: Time of the first successfully emitted audio or video sample.}, first_media_wait_ms: {type: integer, format: int64, minimum: 0, description: Stable delay from feed status creation to the first successfully emitted audio or video sample; zero before the first sample.}, last_video_at: {type: string, format: date-time, description: Last successfully emitted video sample for this feed.}, last_audio_at: {type: string, format: date-time, description: Last successfully emitted audio sample for this feed.}, updated_at: {type: string, format: date-time}, expected_video: {type: boolean}, expected_audio: {type: boolean}, video_frames: {type: integer, format: int64}, audio_frames: {type: integer, format: int64}, dropped_video: {type: integer, format: int64, description: Dropped frames for the negotiated video track only.}, dropped_audio: {type: integer, format: int64, description: Dropped frames for the negotiated audio track only.}, source_overwrites: {type: integer, format: int64, description: Source-ring positions lost during overwrite recovery; mixed source positions are not classified as video or audio drops.}, rtp_packets_sent: {type: integer, format: int64, description: RTP packets successfully written by the PeerConnection interceptor for this feed; session close captures one final monotonic snapshot.}, rtp_bytes_sent: {type: integer, format: int64, description: RTP header plus payload bytes successfully written for this feed; session close captures one final monotonic snapshot.}, rtcp_packets_received: {type: integer, format: int64, description: Valid RTCP packets read by the outbound track sender; session close captures one final monotonic snapshot.}, last_error: {type: string, description: Bounded terminal media error}}}
     WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string, description: Subscriber ID shown by management APIs and lifecycle events. It is not the session URL token and returns 404 when used in a /webrtc/session URL.}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}
+    NotifyTestRequest:
+      type: object
+      additionalProperties: false
+      description: Address either a configured endpoint by index or an unsaved endpoint by url. index cannot be combined with url, format, secret, or timeout.
+      properties:
+        index: {type: integer, minimum: 0, description: Index into notify.http.endpoints from the active configuration.}
+        url: {type: string, description: Absolute http or https webhook URL for an unsaved endpoint.}
+        format: {type: string, enum: [json, slack, feishu, dingtalk, wecom], default: json, description: Payload template; defaults to json.}
+        secret: {type: string, writeOnly: true, description: Signing secret for feishu/dingtalk (and the X-Signature body HMAC).}
+        timeout: {type: string, description: Delivery timeout as a Go duration such as 5s; greater than 0s and at most 30s, defaults to 5s.}
+    NotifyTestResponse:
+      type: object
+      required: [delivered, latency_ms, format, target]
+      properties:
+        delivered: {type: boolean, description: True only for a 2xx response without a platform error envelope.}
+        status: {type: integer, description: HTTP status returned by the endpoint; omitted when no response was received.}
+        latency_ms: {type: integer, format: int64, description: Attempt duration in milliseconds.}
+        format: {type: string, enum: [json, slack, feishu, dingtalk, wecom]}
+        target: {type: string, description: Redacted endpoint target used for logs and results; never includes the URL query.}
+        error: {type: string, description: Failure reason such as timeout, HTTP status, or platform error code; omitted on success.}

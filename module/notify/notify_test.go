@@ -36,7 +36,7 @@ func TestWebhookFailureLogsRedactedEndpoint(t *testing.T) {
 	ep := config.NotifyEndpointConfig{
 		URL: "https://webhook-user:webhook-password@example.test/private/signature-value?token=secret-query-value&signature=query-signature",
 	}
-	NewHTTPSender(nil).deliverToEndpoint(client, ep, []byte(`{"event":"test"}`), 1)
+	NewHTTPSender(nil).deliverToEndpoint(client, ep, &NotifyPayload{Event: "test"}, 1)
 
 	output := logs.String()
 	if !strings.Contains(output, "https://example.test") {

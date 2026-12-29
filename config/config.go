@@ -516,9 +516,11 @@ type NotifyHTTPConfig struct {
 	Endpoints []NotifyEndpointConfig `yaml:"endpoints"`
 }
 
-// NotifyEndpointConfig holds a single webhook endpoint.
+// NotifyEndpointConfig holds a single webhook endpoint. Format selects the
+// payload template: json (default), slack, feishu, dingtalk, or wecom.
 type NotifyEndpointConfig struct {
 	URL     string        `yaml:"url"`
+	Format  string        `yaml:"format"`
 	Events  []string      `yaml:"events"`
 	Secret  string        `yaml:"secret"`
 	Retry   int           `yaml:"retry"`

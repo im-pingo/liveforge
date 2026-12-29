@@ -11,6 +11,11 @@ document.getElementById("config-editor").addEventListener("input", function() {
 });
 document.getElementById("config-discard").addEventListener("click", discardConfigEditor);
 document.querySelectorAll("[data-config-path]").forEach(function(input) { input.addEventListener("change", function() { changeCommonConfig(this); }); });
+document.getElementById("config-notify-form").addEventListener("submit", function(event) {
+  event.preventDefault();
+  addNotifyEndpoint();
+});
+document.getElementById("config-notify-test").addEventListener("click", testNotifyEndpointForm);
 document.getElementById("config-compare").addEventListener("click", compareConfigEditor);
 document.getElementById("config-compare-source").addEventListener("change", compareConfigEditor);
 document.getElementById("config-history-refresh").addEventListener("click", refreshConfigHistory);

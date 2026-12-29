@@ -1220,6 +1220,13 @@ button, input, select, textarea { font: inherit; }
 .config-common-grid label.config-toggle { flex-direction: row; align-items: center; }
 .config-common-grid input, .config-common-grid select { min-width: 0; width: 100%; }
 .config-common-grid input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--mint); }
+.config-hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.config-notify-form { margin: 12px 0; }
+#config-notify-tbody td { overflow-wrap: anywhere; }
+#config-notify-tbody td .btn { margin-right: 6px; }
+#config-notify-test-result { min-width: 130px; overflow-wrap: anywhere; }
+.config-alarm-rules { margin-top: 14px; }
+.config-alarm-rules summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .config-review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .config-review-grid > div { min-width: 0; }
 .config-review-grid pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
@@ -1564,6 +1571,102 @@ textarea:focus-visible,
         <label class="config-toggle"><input id="config-common-record" data-config-path="record.enabled" type="checkbox" disabled><span>Recording</span></label>
         <label class="config-toggle"><input id="config-common-metrics" data-config-path="metrics.enabled" type="checkbox" disabled><span>Metrics</span></label>
       </div>
+    </div>
+    <div class="ops-section" id="config-notifications">
+      <div class="ops-section-title"><span>Notifications</span><span id="config-notify-state" role="status"></span></div>
+      <p class="config-hint">Saving endpoints writes notify.http.endpoints through the configuration apply workflow.</p>
+      <div class="config-common-grid">
+        <label class="config-toggle"><input id="config-notify-enabled" data-config-path="notify.http.enabled" type="checkbox" disabled><span>HTTP webhooks enabled</span></label>
+      </div>
+      <div class="ops-section-title" style="margin-top:12px"><span>Webhook endpoints</span><span id="config-notify-count">0</span></div>
+      <div class="table-wrap">
+        <table id="config-notify-table">
+          <thead>
+            <tr><th>Endpoint URL</th><th>Template</th><th>Event filter</th><th>Retry</th><th>Timeout</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="config-notify-tbody"></tbody>
+        </table>
+      </div>
+      <div id="config-notify-empty" class="empty-state" style="display:none;padding:16px"><div class="empty-sub">No webhook endpoints configured</div></div>
+      <form id="config-notify-form" class="config-common-grid config-notify-form">
+        <label><span>Endpoint URL</span><input class="ops-input" id="config-notify-url" type="text" placeholder="https://hooks.example.com/..." autocomplete="off" disabled></label>
+        <label><span>Template</span>
+          <select class="ops-input" id="config-notify-format" disabled>
+            <option value="json">Generic JSON</option>
+            <option value="slack">Slack</option>
+            <option value="feishu">Feishu</option>
+            <option value="dingtalk">DingTalk</option>
+            <option value="wecom">WeCom</option>
+          </select>
+        </label>
+        <label><span>Event filter</span><input class="ops-input" id="config-notify-events" list="config-notify-event-options" type="text" placeholder="All events" autocomplete="off" disabled></label>
+        <label><span>Secret</span><input class="ops-input" id="config-notify-secret" type="password" autocomplete="new-password" disabled></label>
+        <label><span>Retry</span><input class="ops-input" id="config-notify-retry" type="number" min="0" step="1" placeholder="1" disabled></label>
+        <label><span>Timeout</span><input class="ops-input" id="config-notify-timeout" type="text" placeholder="5s" disabled></label>
+      </form>
+      <datalist id="config-notify-event-options">
+        <option value="on_publish"></option>
+        <option value="on_publish_stop"></option>
+        <option value="on_subscribe"></option>
+        <option value="on_subscribe_stop"></option>
+        <option value="on_stream_create"></option>
+        <option value="on_stream_destroy"></option>
+        <option value="on_publish_alive"></option>
+        <option value="on_subscribe_alive"></option>
+        <option value="on_stream_alive"></option>
+        <option value="on_analysis"></option>
+        <option value="on_alarm"></option>
+        <option value="on_alarm_enriched"></option>
+        <option value="on_dtmf"></option>
+        <option value="on_moderation"></option>
+        <option value="on_aigc"></option>
+      </datalist>
+      <div class="ops-toolbar-actions config-toolbar">
+        <button class="btn" id="config-notify-test" type="button" data-permission="operator">Test</button>
+        <button class="btn btn-play" id="config-notify-add" type="submit" form="config-notify-form" data-permission="operator">Add endpoint</button>
+        <span id="config-notify-test-result" role="status" aria-live="polite"></span>
+      </div>
+      <details class="config-alarm-rules" id="config-alarm-rules">
+        <summary>Alarm rules</summary>
+        <p class="config-hint">Alarm rules route events to webhook endpoints by event filter. Copy an example and replace each endpoint URL and secret with your own bot webhook.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Alarm rule</th><th>Event filter</th><th>Template</th></tr></thead>
+            <tbody>
+              <tr><td>Stream offline</td><td class="mono">on_publish_stop, on_stream_destroy</td><td>Slack</td></tr>
+              <tr><td>GB28181 device alarm</td><td class="mono">on_alarm, on_alarm_enriched</td><td>Feishu</td></tr>
+              <tr><td>Moderation violation</td><td class="mono">on_moderation</td><td>DingTalk</td></tr>
+              <tr><td>AI analysis and AIGC</td><td class="mono">on_analysis, on_aigc</td><td>WeCom</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre class="ops-detail" id="config-alarm-example">notify:
+  http:
+    enabled: true
+    endpoints:
+      - url: https://hooks.slack.com/services/REPLACE/REPLACE/REPLACE
+        format: slack
+        events: [on_publish_stop, on_stream_destroy]
+        retry: 2
+        timeout: 5s
+      - url: https://open.feishu.cn/open-apis/bot/v2/hook/REPLACE
+        format: feishu
+        secret: ${FEISHU_BOT_SECRET}
+        events: [on_alarm, on_alarm_enriched]
+        retry: 2
+        timeout: 5s
+      - url: https://oapi.dingtalk.com/robot/send?access_token=REPLACE
+        format: dingtalk
+        secret: ${DINGTALK_BOT_SECRET}
+        events: [on_moderation]
+        retry: 2
+        timeout: 5s
+      - url: https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=REPLACE
+        format: wecom
+        events: [on_analysis, on_aigc]
+        retry: 2
+        timeout: 5s</pre>
+      </details>
     </div>
     <div class="ops-section" id="config-documents">
       <div class="ops-section-title"><span>Desired Source Document</span><span id="config-source-writable">Read-only</span></div>

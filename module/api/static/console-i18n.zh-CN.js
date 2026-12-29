@@ -580,5 +580,25 @@ consoleRegisterLanguage("zh-CN", {
   "Template": "模板",
   "Endpoint URL": "端点 URL",
   "Remove": "移除",
-  "Config saved": "配置已保存"
+  "Config saved": "配置已保存",
+
+  "HTTP webhooks enabled": "启用 HTTP Webhook",
+  "Event filter": "事件过滤",
+  "Slack": "Slack",
+  "Feishu": "飞书",
+  "DingTalk": "钉钉",
+  "WeCom": "企业微信",
+  "Alarm rule": "告警规则",
+  "Stream offline": "推流中断",
+  "GB28181 device alarm": "GB28181 设备告警",
+  "Moderation violation": "内容审核命中",
+  "AI analysis and AIGC": "AI 分析与 AIGC",
+  "Alarm rules route events to webhook endpoints by event filter. Copy an example and replace each endpoint URL and secret with your own bot webhook.": "告警规则按事件过滤把事件路由到 Webhook 端点。复制示例后，把端点 URL 和密钥替换为你自己的机器人 Webhook。",
+  "Endpoint URL is required": "请填写端点 URL",
+  "Endpoint URL must start with http:// or https://": "端点 URL 必须以 http:// 或 https:// 开头",
+  "Retry must be a non-negative integer": "重试次数必须是非负整数",
+  "Timeout must be a duration such as 5s": "超时必须是时长格式，例如 5s",
+  "Endpoint added to the draft": "端点已添加到配置草稿",
+  "Endpoint removed from the draft": "端点已从配置草稿移除",
+  "Apply changes before testing configured endpoints": "请先应用更改，再测试已配置的端点"
 }, "简体中文");

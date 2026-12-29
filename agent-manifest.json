@@ -1366,6 +1366,7 @@
     "docs/recipes/gb28181-voice-broadcast-cascade.md",
     "docs/recipes/webrtc-whip-whep-conformance.md",
     "docs/recipes/cli-setup.md",
-    "docs/recipes/watch-embed-player.md"
+    "docs/recipes/watch-embed-player.md",
+    "docs/recipes/notifications.md"
   ]
 }

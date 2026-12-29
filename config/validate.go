@@ -129,6 +129,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAIGCConfig(cfg.AIGC); err != nil {
 		return err
 	}
+	if err := ValidateNotifyConfig(cfg.Notify); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}

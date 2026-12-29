@@ -14,6 +14,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - Runtime configuration recipe: [docs/recipes/runtime-config-sources.md](docs/recipes/runtime-config-sources.md)
 - CLI setup (safe starter config profiles, preflight doctor, token minting): [docs/recipes/cli-setup.md](docs/recipes/cli-setup.md)
 - Watch/embed pages, official browser player, viewer tokens, QoE beacons, and Go/Python/JS SDK clients: [docs/recipes/watch-embed-player.md](docs/recipes/watch-embed-player.md)
+- Webhook notifications (Slack/Feishu/DingTalk/WeCom/JSON templates, signing, Console Config UI, test endpoint): [docs/recipes/notifications.md](docs/recipes/notifications.md)
 - Browser preview and listener troubleshooting: [docs/recipes/rtmp-to-hls.md](docs/recipes/rtmp-to-hls.md)
 - Authentication and RBAC recipes: [docs/recipes/auth-and-tls.md](docs/recipes/auth-and-tls.md), [docs/recipes/rbac-audit.md](docs/recipes/rbac-audit.md)
 - MCP control plane (agent tools, resources, subscriptions, prompts, OAuth metadata): [docs/recipes/mcp-control-plane.md](docs/recipes/mcp-control-plane.md)
