@@ -623,6 +623,7 @@ quota:
     #   max_analyze_sessions: 2
     #   max_voice_calls: 4
     #   max_capture_bytes: 1073741824
+    #   max_restream_destinations: 4
 privacy:
     enabled: false
     redaction:
@@ -662,6 +663,35 @@ dvr:
     window: 2h
     segment_duration: 6s
     cleanup_interval: 30s
+# Multi-destination restream to external RTMP, RTMPS, and SRT endpoints without
+# transcoding. Presets only build the platform ingest URL; using them still
+# requires a platform account and a stream key that is allowed to publish.
+# Stream keys are secrets: expand them from environment variables. Restart
+# setting. Status: GET /api/v1/restream/status. See docs/recipes/restream.md.
+restream:
+    enabled: false
+    stream_pattern: "*"
+    retry_interval: 2s
+    retry_max_interval: 30s
+    max_destinations_per_stream: 8
+    srt:
+        latency: 120ms
+        passphrase: ""
+        pbkeylen: 16
+    destinations: []
+    # - name: youtube
+    #   preset: youtube
+    #   stream_key: "${YOUTUBE_STREAM_KEY}"
+    #   stream_pattern: "live/studio"
+    # - name: edge-srt
+    #   url: "srt://edge.example.com:6000?streamid={stream}"
+    #   backup_urls:
+    #     - "srt://edge-backup.example.com:6000?streamid={stream}"
+    #   failover_after: 3
+    # - name: youtube-ja
+    #   preset: youtube
+    #   stream_key: "${YOUTUBE_STREAM_KEY_JA}"
+    #   dub: ja
 metrics:
     enabled: false
     listen: ":9090"

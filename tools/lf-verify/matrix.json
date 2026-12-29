@@ -175,6 +175,19 @@
       {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRecordsBoundedRedactedEvents"},
       {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRouteRegistered"},
       {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleStreamDetailTimelineAndAuxiliaryCharts"}
+    ],
+    "restream": [
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushLifecycleAndStop"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushFailoverToBackup"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushFailureKeepsSecretsOutOfStatus"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestStatusEndpointRedactsSecrets"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestDubDestinationSelection"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestQuotaRejectsRestream"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestStatusTruncatesPushes"},
+      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestCloseStopsPushes"},
+      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestRTMPTransportPushRTMPS"},
+      {"package": "github.com/im-pingo/liveforge/module/quota", "test": "TestAllowRestreamTenantLimit"},
+      {"package": "github.com/im-pingo/liveforge/config", "test": "TestValidateRestreamConfig"}
     ]
   },
   "benchmarks": [

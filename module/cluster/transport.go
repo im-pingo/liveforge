@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -17,6 +18,47 @@ import (
 var ErrCodecMismatch = errors.New("codec mismatch: remote rejected all offered codecs")
 
 type relayObservationContextKey struct{}
+
+type relayConnectedCallbackKey struct{}
+
+type relayRedactedEndpointKey struct{}
+
+// WithRelayConnectedCallback registers fn to run once a relay transport
+// reports a successful connection. Callers outside the cluster module use it
+// to observe connection establishment without the relay metrics context.
+func WithRelayConnectedCallback(ctx context.Context, fn func()) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, relayConnectedCallbackKey{}, fn)
+}
+
+// WithRedactedRelayEndpointLogs marks ctx so relay transports log only the
+// scheme and host of the endpoint. External restream targets carry secrets in
+// their path, so restream pushes set it before calling a transport.
+func WithRedactedRelayEndpointLogs(ctx context.Context) context.Context {
+	return context.WithValue(ctx, relayRedactedEndpointKey{}, true)
+}
+
+// relayLogEndpoint returns the endpoint suitable for logs under ctx. With
+// redacted logging it returns scheme://host/***; otherwise it returns the
+// cluster status endpoint form.
+func relayLogEndpoint(ctx context.Context, rawURL string) string {
+	if redacted, _ := ctx.Value(relayRedactedEndpointKey{}).(bool); redacted {
+		return RedactRelayEndpoint(rawURL)
+	}
+	return statusEndpoint(rawURL)
+}
+
+// RedactRelayEndpoint returns scheme://host/*** for rawURL, dropping userinfo,
+// path, query, and fragment. It returns the empty string for invalid URLs.
+func RedactRelayEndpoint(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host + "/***"
+}
 
 type relayObservation struct {
 	started      time.Time
@@ -92,6 +134,9 @@ func flushRelayBytes(ctx context.Context) {
 }
 
 func markRelayConnected(ctx context.Context) {
+	if fn, ok := ctx.Value(relayConnectedCallbackKey{}).(func()); ok && fn != nil {
+		fn()
+	}
 	observation, ok := ctx.Value(relayObservationContextKey{}).(*relayObservation)
 	if !ok || !observation.connected.CompareAndSwap(false, true) {
 		return

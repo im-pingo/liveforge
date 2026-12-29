@@ -30,6 +30,7 @@ import (
 	privacymod "github.com/im-pingo/liveforge/module/privacy"
 	"github.com/im-pingo/liveforge/module/quota"
 	"github.com/im-pingo/liveforge/module/record"
+	restreammod "github.com/im-pingo/liveforge/module/restream"
 	"github.com/im-pingo/liveforge/module/rtmp"
 	"github.com/im-pingo/liveforge/module/rtsp"
 	sipmod "github.com/im-pingo/liveforge/module/sip"
@@ -216,6 +217,12 @@ func main() {
 
 	if cfg.Capture.Enabled {
 		s.RegisterModule(capturemod.NewModule())
+	}
+
+	// Restream must be registered before API so its status handler is
+	// available when the API module snapshots routes.
+	if cfg.Restream.Enabled {
+		s.RegisterModule(restreammod.NewModule())
 	}
 
 	if cfg.AlarmEnrich.Enabled {

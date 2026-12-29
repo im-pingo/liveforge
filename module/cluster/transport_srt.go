@@ -51,7 +51,7 @@ func (t *SRTTransport) Push(ctx context.Context, targetURL string, stream *core.
 	stopCancelWatch := closeOnContextDone(relayCtx, conn)
 	defer stopCancelWatch()
 
-	slog.Info("srt relay push connected", "module", "cluster", "target", statusEndpoint(targetURL))
+	slog.Info("srt relay push connected", "module", "cluster", "target", relayLogEndpoint(relayCtx, targetURL))
 	markRelayConnected(relayCtx)
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
 		return nil

@@ -99,6 +99,7 @@ type tenantState struct {
 	rejectedAnalyze     uint64
 	rejectedVoice       uint64
 	rejectedCapture     uint64
+	rejectedRestream    uint64
 
 	window *rollingWindow
 }
@@ -672,6 +673,29 @@ func (m *Module) AllowCapture(streamKey string) error {
 	if used+peer.CaptureBytes >= limit {
 		state.rejectedCapture++
 		return fmt.Errorf("%w: tenant %q capture byte limit %d reached", core.ErrQuotaExceeded, tenant, limit)
+	}
+	return nil
+}
+
+// AllowRestream reports whether the tenant's stream may push to the given
+// number of restream destinations. A zero limit is unlimited.
+func (m *Module) AllowRestream(streamKey string, destinations int) error {
+	if !m.enabled() || destinations <= 0 {
+		return nil
+	}
+	if m.tenantNameFor(streamKey) == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tenant, state := m.tenantForLocked(streamKey)
+	if state == nil {
+		return nil
+	}
+	limit := state.limits.MaxRestreamDestinations
+	if limit > 0 && destinations > limit {
+		state.rejectedRestream++
+		return fmt.Errorf("%w: tenant %q restream destination limit %d exceeded", core.ErrQuotaExceeded, tenant, limit)
 	}
 	return nil
 }

@@ -98,6 +98,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 - **转写与观众侧文本（transcript）**：滚动转写、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
 - **配额、隐私与 AIGC 标识**：租户配额与成本指标、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数）。
+- **多目的地转推（restream）**：把推流原样转发到外部 RTMP、RTMPS、SRT 目的地，支持平台预设（YouTube、Twitch、Facebook）、URL 模板、备用地址故障切换和配音流定向；租户 `max_restream_destinations` 限制每条流的目的地数量。详见 [restream](docs/recipes/restream.md)。
 - **控制面**：REST API、MCP 控制面（Agent 可检查流并受审计地控制推流）以及 Webhook 通知（通用 JSON、Slack、飞书、钉钉、企业微信模板）。
 
 详见 [AI 运维指南](docs/zh-CN/ai-operations.md) 与英文 [README.md 的 AI 架构章节](README.md#ai-architecture-and-capabilities)。
@@ -183,7 +184,7 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 - [完整中文文档](docs/zh-CN/README.md)（快速上手 / 指南 / 操作手册 / 参考 / 概念）
 - [英文文档索引](docs/README.md)
 - 指南：[部署](docs/zh-CN/deployment.md)、[控制台](docs/zh-CN/console.md)、[配置](docs/zh-CN/configuration.md)、[AI 运维](docs/zh-CN/ai-operations.md)、[从 SRS/MediaMTX 迁移](docs/zh-CN/migrate-from-srs-mediamtx.md)、[常见问题与故障排查](docs/zh-CN/faq.md)
-- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
+- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
 - 参考：[REST API（OpenAPI 3.1）](docs/api/openapi.yaml)、[配置 Schema](docs/config/config.schema.json)、[示例配置](configs/liveforge.yaml)
 - 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)
 

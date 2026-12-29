@@ -79,6 +79,9 @@
     "dvr": {
       "$ref": "#/$defs/dvr"
     },
+    "restream": {
+      "$ref": "#/$defs/restream"
+    },
     "metrics": {
       "$ref": "#/$defs/metrics",
       "x-liveforge-reload": "restart_required"
@@ -3290,11 +3293,121 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Capture artifact bytes allowed per rolling window. 0 is unlimited."
+              },
+              "max_restream_destinations": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Restream destinations one stream may push to. 0 is unlimited."
               }
             },
             "required": [
               "name",
               "stream_pattern"
+            ]
+          }
+        }
+      }
+    },
+    "restream": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Multi-destination restreaming of publishing streams to external RTMP, RTMPS, and SRT endpoints. Media is forwarded without transcoding. Requires restart to change.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable restreaming. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Default glob matched against publishing stream keys. A bare * matches every stream.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retry_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Delay before the first reconnect attempt. Defaults to 2s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retry_max_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Upper bound for exponential reconnect backoff. Defaults to 30s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_destinations_per_stream": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Maximum destinations one stream pushes to. 0 selects the default of 8.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "srt": {
+          "$ref": "#/$defs/cluster_srt",
+          "description": "SRT transport settings shared by SRT destinations.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "destinations": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "External restream targets. Order is preserved and matters when max_destinations_per_stream truncates a stream's destination list. Names must be unique.",
+          "x-liveforge-reload": "restart_required",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Unique destination name."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Disabled destinations are skipped. Defaults to true."
+              },
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "youtube",
+                  "twitch",
+                  "facebook"
+                ],
+                "description": "Platform preset that builds the ingest URL; stream_key is appended as the final path segment. Presets only build the URL and still require a platform account and a stream key that is allowed to publish."
+              },
+              "url": {
+                "type": "string",
+                "description": "Custom ingest URL template, or a base URL override for a preset. Supports {stream}, {primary}, {lang}, and {key} placeholders; without a placeholder the stream name is appended to the path."
+              },
+              "stream_key": {
+                "type": "string",
+                "writeOnly": true,
+                "x-liveforge-secret": true,
+                "description": "Platform stream key for preset destinations."
+              },
+              "stream_pattern": {
+                "type": "string",
+                "description": "Glob matched against the source stream key. Defaults to restream.stream_pattern."
+              },
+              "dub": {
+                "type": "string",
+                "description": "Canonical language tag selecting the AI-dubbed companion stream for that language instead of the primary stream."
+              },
+              "backup_urls": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Fallback URL templates tried after failover_after consecutive failures on the current target."
+              },
+              "failover_after": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Consecutive failed attempts on one target before rotating to the next backup URL. 0 selects the default of 3."
+              }
+            },
+            "required": [
+              "name"
             ]
           }
         }

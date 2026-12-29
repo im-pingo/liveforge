@@ -63,16 +63,18 @@ func (m *Module) status() Status {
 			RejectedAnalyze:     state.rejectedAnalyze,
 			RejectedVoice:       state.rejectedVoice,
 			RejectedCapture:     state.rejectedCapture,
+			RejectedRestream:    state.rejectedRestream,
 		}
 		st.Tenants = append(st.Tenants, TenantStatus{
 			Name:          tenant.limits.Name,
 			StreamPattern: tenant.limits.StreamPattern,
 			Limits: LimitsStatus{
-				MaxPublishers:      tenant.limits.MaxPublishers,
-				MaxSubscribers:     tenant.limits.MaxSubscribers,
-				MaxAnalyzeSessions: tenant.limits.MaxAnalyzeSessions,
-				MaxVoiceCalls:      tenant.limits.MaxVoiceCalls,
-				MaxCaptureBytes:    tenant.limits.MaxCaptureBytes,
+				MaxPublishers:           tenant.limits.MaxPublishers,
+				MaxSubscribers:          tenant.limits.MaxSubscribers,
+				MaxAnalyzeSessions:      tenant.limits.MaxAnalyzeSessions,
+				MaxVoiceCalls:           tenant.limits.MaxVoiceCalls,
+				MaxCaptureBytes:         tenant.limits.MaxCaptureBytes,
+				MaxRestreamDestinations: tenant.limits.MaxRestreamDestinations,
 			},
 			Usage: UsageStatus{
 				Publishers:      state.publishers,
@@ -93,6 +95,7 @@ func (m *Module) status() Status {
 		st.Totals.RejectedAnalyze += counters.RejectedAnalyze
 		st.Totals.RejectedVoice += counters.RejectedVoice
 		st.Totals.RejectedCapture += counters.RejectedCapture
+		st.Totals.RejectedRestream += counters.RejectedRestream
 	}
 	return st
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -31,15 +32,45 @@ type rtmpConn struct {
 	cw     *rtmp.ChunkWriter
 	flvBuf bytes.Buffer
 	muxer  *flvpkg.Muxer
+	// scheme is "rtmp" or "rtmps" and drives the connect tcUrl.
+	scheme string
 }
 
-// dialRTMP connects to an RTMP server, performs the handshake,
+// rtmpTLSConfig builds the client TLS configuration for RTMPS connections.
+// Tests replace it to trust a local test certificate.
+var rtmpTLSConfig = func(serverName string) *tls.Config {
+	return &tls.Config{ServerName: serverName, MinVersion: tls.VersionTLS12}
+}
+
+// dialRTMP connects to a plain RTMP server, performs the handshake,
 // and returns an initialized rtmpConn.
 func dialRTMP(ctx context.Context, addr string) (*rtmpConn, error) {
+	return dialRTMPScheme(ctx, "rtmp", addr)
+}
+
+// dialRTMPScheme connects to an RTMP or RTMPS server. RTMPS wraps the TCP
+// connection in TLS before the RTMP handshake.
+func dialRTMPScheme(ctx context.Context, scheme, addr string) (*rtmpConn, error) {
 	dialer := net.Dialer{Timeout: connectTimeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
+	}
+	var conn net.Conn = rawConn
+	if scheme == "rtmps" {
+		host, _, splitErr := net.SplitHostPort(addr)
+		if splitErr != nil {
+			host = addr
+		}
+		tlsConn := tls.Client(rawConn, rtmpTLSConfig(host))
+		handshakeCtx, cancel := context.WithTimeout(ctx, connectTimeout)
+		err := tlsConn.HandshakeContext(handshakeCtx)
+		cancel()
+		if err != nil {
+			rawConn.Close()
+			return nil, fmt.Errorf("tls handshake: %w", err)
+		}
+		conn = tlsConn
 	}
 
 	if err := clientHandshake(conn); err != nil {
@@ -48,10 +79,11 @@ func dialRTMP(ctx context.Context, addr string) (*rtmpConn, error) {
 	}
 
 	return &rtmpConn{
-		conn:  conn,
-		cr:    rtmp.NewChunkReader(conn, rtmp.DefaultChunkSize),
-		cw:    rtmp.NewChunkWriter(conn, rtmp.DefaultChunkSize),
-		muxer: flvpkg.NewMuxer(),
+		conn:   conn,
+		cr:     rtmp.NewChunkReader(conn, rtmp.DefaultChunkSize),
+		cw:     rtmp.NewChunkWriter(conn, rtmp.DefaultChunkSize),
+		muxer:  flvpkg.NewMuxer(),
+		scheme: scheme,
 	}, nil
 }
 
@@ -88,11 +120,15 @@ func clientHandshake(conn net.Conn) error {
 
 // sendConnect sends RTMP connect command.
 func (rc *rtmpConn) sendConnect(app string) error {
+	scheme := rc.scheme
+	if scheme == "" {
+		scheme = "rtmp"
+	}
 	properties := map[string]any{
 		"app":      app,
 		"type":     "nonprivate",
 		"flashVer": "FMLE/3.0",
-		"tcUrl":    "rtmp://localhost/" + app,
+		"tcUrl":    scheme + "://localhost/" + app,
 	}
 	for key, value := range rtmp.ClientCapabilitiesObject() {
 		properties[key] = value
@@ -306,39 +342,53 @@ func buildRTMPPayload(frame *avframe.AVFrame) ([]byte, error) {
 	return result, nil
 }
 
-// parseRTMPURL parses an RTMP URL into host, app, and stream name.
-// Format: rtmp://host[:port]/app[/instance]/streamName
+// parseRTMPURL parses an RTMP or RTMPS URL into host, app, and stream name.
+// Format: rtmp(s)://host[:port]/app[/instance]/streamName
 func parseRTMPURL(rawURL string) (host, app, streamName string, err error) {
+	_, host, app, streamName, err = parseRTMPURLWithScheme(rawURL)
+	return host, app, streamName, err
+}
+
+// parseRTMPURLWithScheme parses an RTMP or RTMPS URL and also returns the
+// scheme. RTMP defaults to port 1935 and RTMPS defaults to port 443.
+func parseRTMPURLWithScheme(rawURL string) (scheme, host, app, streamName string, err error) {
 	// Strip scheme
 	u := rawURL
-	if strings.HasPrefix(u, "rtmp://") {
+	defaultPort := ":1935"
+	switch {
+	case strings.HasPrefix(u, "rtmp://"):
+		scheme = "rtmp"
 		u = u[len("rtmp://"):]
-	} else {
-		return "", "", "", fmt.Errorf("unsupported scheme in RTMP URL")
+	case strings.HasPrefix(u, "rtmps://"):
+		scheme = "rtmps"
+		defaultPort = ":443"
+		u = u[len("rtmps://"):]
+	default:
+		return "", "", "", "", fmt.Errorf("unsupported scheme in RTMP URL")
 	}
 
 	// Split host from path
 	slashIdx := strings.Index(u, "/")
 	if slashIdx < 0 {
-		return "", "", "", fmt.Errorf("no path in RTMP URL")
+		return "", "", "", "", fmt.Errorf("no path in RTMP URL")
 	}
 	host = u[:slashIdx]
 	path := u[slashIdx+1:]
 
 	// Default port
 	if !strings.Contains(host, ":") {
-		host += ":1935"
+		host += defaultPort
 	}
 
 	// Split app and stream name: first segment is app, rest is stream name
 	parts := strings.SplitN(path, "/", 2)
 	if len(parts) < 2 || parts[1] == "" {
-		return "", "", "", fmt.Errorf("missing stream name in RTMP URL")
+		return "", "", "", "", fmt.Errorf("missing stream name in RTMP URL")
 	}
 
 	app = parts[0]
 	streamName = parts[1]
-	return host, app, streamName, nil
+	return scheme, host, app, streamName, nil
 }
 
 // parseVideoPayload parses FLV video tag body into an AVFrame.

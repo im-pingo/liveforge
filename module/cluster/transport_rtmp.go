@@ -23,7 +23,7 @@ func NewRTMPTransport() *RTMPTransport {
 func (t *RTMPTransport) Scheme() string { return "rtmp" }
 
 func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core.Stream) error {
-	host, app, streamName, err := parseRTMPURL(targetURL)
+	scheme, host, app, streamName, err := parseRTMPURLWithScheme(targetURL)
 	if err != nil {
 		return fmt.Errorf("parse URL: %w", err)
 	}
@@ -34,7 +34,7 @@ func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core
 	relayCtx, cancelGeneration := bindRelayGeneration(ctx, snapshot)
 	defer cancelGeneration()
 
-	rc, err := dialRTMP(relayCtx, host)
+	rc, err := dialRTMPScheme(relayCtx, scheme, host)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core
 		return fmt.Errorf("publish response: %w", err)
 	}
 
-	slog.Info("rtmp relay push connected", "module", "cluster", "target", statusEndpoint(targetURL))
+	slog.Info("rtmp relay push connected", "module", "cluster", "target", relayLogEndpoint(relayCtx, targetURL))
 	markRelayConnected(relayCtx)
 
 	if !stream.IsPublisherGeneration(snapshot.Generation) {
@@ -130,12 +130,12 @@ func (t *RTMPTransport) Push(ctx context.Context, targetURL string, stream *core
 }
 
 func (t *RTMPTransport) Pull(ctx context.Context, sourceURL string, stream *core.Stream) error {
-	host, app, streamName, err := parseRTMPURL(sourceURL)
+	scheme, host, app, streamName, err := parseRTMPURLWithScheme(sourceURL)
 	if err != nil {
 		return fmt.Errorf("parse URL: %w", err)
 	}
 
-	rc, err := dialRTMP(ctx, host)
+	rc, err := dialRTMPScheme(ctx, scheme, host)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func (t *RTMPTransport) Pull(ctx context.Context, sourceURL string, stream *core
 		return fmt.Errorf("play: %w", err)
 	}
 
-	slog.Info("rtmp relay pull connected", "module", "cluster", "source", statusEndpoint(sourceURL))
+	slog.Info("rtmp relay pull connected", "module", "cluster", "source", relayLogEndpoint(ctx, sourceURL))
 	markRelayConnected(ctx)
 
 	pub := newOriginPublisher("rtmp-pull", stream.Key(), &avframe.MediaInfo{})

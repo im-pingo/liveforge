@@ -415,6 +415,16 @@ func defaults() *Config {
 			SegmentDuration: 6 * time.Second,
 			CleanupInterval: 30 * time.Second,
 		},
+		Restream: RestreamConfig{
+			StreamPattern:            "*",
+			RetryInterval:            2 * time.Second,
+			RetryMaxInterval:         30 * time.Second,
+			MaxDestinationsPerStream: 8,
+			SRT: ClusterSRTConfig{
+				Latency:  120 * time.Millisecond,
+				PBKeyLen: 16,
+			},
+		},
 		GB28181: GB28181Config{
 			MaxLabSessions: 16,
 			VoiceBroadcast: GB28181VoiceBroadcastConfig{

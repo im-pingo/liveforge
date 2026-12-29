@@ -114,6 +114,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
+	if err := ValidateRestreamConfig(cfg.Restream); err != nil {
+		return err
+	}
 	if err := ValidateClusterPeersConfig(cfg.Cluster); err != nil {
 		return err
 	}
@@ -1106,7 +1109,7 @@ func ValidateQuotaConfig(cfg QuotaConfig) error {
 		if _, err := path.Match(pattern, "stream"); err != nil {
 			return fmt.Errorf("quota.tenants[%d].stream_pattern must be a valid glob", i)
 		}
-		if tenant.MaxPublishers < 0 || tenant.MaxSubscribers < 0 || tenant.MaxAnalyzeSessions < 0 || tenant.MaxVoiceCalls < 0 {
+		if tenant.MaxPublishers < 0 || tenant.MaxSubscribers < 0 || tenant.MaxAnalyzeSessions < 0 || tenant.MaxVoiceCalls < 0 || tenant.MaxRestreamDestinations < 0 {
 			return fmt.Errorf("quota.tenants[%d] limits must not be negative", i)
 		}
 		if tenant.MaxCaptureBytes < 0 {

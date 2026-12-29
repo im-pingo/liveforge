@@ -35,6 +35,7 @@ type Config struct {
 	Privacy     PrivacyConfig     `yaml:"privacy"`
 	AIGC        AIGCConfig        `yaml:"aigc"`
 	DVR         DVRConfig         `yaml:"dvr"`
+	Restream    RestreamConfig    `yaml:"restream"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
 	AudioCodec  AudioCodecConfig  `yaml:"audio_codec"`
@@ -899,6 +900,9 @@ type QuotaTenantConfig struct {
 	MaxAnalyzeSessions int    `yaml:"max_analyze_sessions"`
 	MaxVoiceCalls      int    `yaml:"max_voice_calls"`
 	MaxCaptureBytes    int64  `yaml:"max_capture_bytes"`
+	// MaxRestreamDestinations limits how many restream destinations one stream
+	// of the tenant may push to.
+	MaxRestreamDestinations int `yaml:"max_restream_destinations"`
 }
 
 // VoiceAIConfig controls the optional duplex voice bridge for inbound SIP

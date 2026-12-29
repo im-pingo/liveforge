@@ -51,6 +51,7 @@ tags:
   - {name: cluster}
   - {name: recording}
   - {name: dvr}
+  - {name: restream, description: Multi-destination restreaming status.}
   - {name: gb28181}
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
@@ -1005,6 +1006,22 @@ paths:
                     type: array
                     description: Peer exchange state, present when cluster.peers is enabled.
                     items: {$ref: '#/components/schemas/ClusterPeerSyncStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/restream/status:
+    get:
+      tags: [restream]
+      operationId: getRestreamStatus
+      summary: Read restream destinations, active pushes, and health
+      description: Returns configured restream destinations and active pushes. Requires restream.enabled. Endpoints and errors are redacted; stream keys and stream_key values are never returned. Pushes are truncated to 256 entries with truncated=true when more are active.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Restream status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestreamStatusResponse'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -3056,6 +3073,7 @@ components:
             max_analyze_sessions: {type: integer}
             max_voice_calls: {type: integer}
             max_capture_bytes: {type: integer, format: int64}
+            max_restream_destinations: {type: integer}
         usage:
           type: object
           description: Live admissions plus rolling-window cost metrics.
@@ -3088,6 +3106,7 @@ components:
             rejected_analyze: {type: integer}
             rejected_voice: {type: integer}
             rejected_capture: {type: integer}
+            rejected_restream: {type: integer}
     ClusterPeerSyncStatus:
       type: object
       properties:
@@ -3149,6 +3168,50 @@ components:
         rejected_analyze: {type: integer}
         rejected_voice: {type: integer}
         rejected_capture: {type: integer}
+        rejected_restream: {type: integer}
+    RestreamStatusResponse:
+      type: object
+      description: Restream destinations and active pushes. Disabled restream returns enabled=false with empty lists.
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string, description: Default glob applied to publishing stream keys. A bare * matches every stream.}
+        max_destinations_per_stream: {type: integer}
+        rejected_streams: {type: integer, format: int64, description: Publishing streams rejected by tenant restream destination quota.}
+        destinations: {type: array, items: {$ref: '#/components/schemas/RestreamDestinationStatus'}}
+        pushes: {type: array, items: {$ref: '#/components/schemas/RestreamPushStatus'}}
+        truncated: {type: boolean, description: True when more than 256 pushes are active and the list was cut.}
+    RestreamDestinationStatus:
+      type: object
+      properties:
+        name: {type: string}
+        preset: {type: string, enum: [custom, youtube, twitch, facebook]}
+        protocol: {type: string, enum: [rtmp, rtmps, srt]}
+        endpoint: {type: string, description: Redacted primary endpoint; the path and query are replaced with ***.}
+        stream_pattern: {type: string}
+        dub: {type: string, description: Canonical language tag when the destination receives an AI-dubbed companion stream.}
+        enabled: {type: boolean}
+        backup_count: {type: integer}
+        failover_after: {type: integer}
+        active_pushes: {type: integer}
+        connected_pushes: {type: integer}
+        consecutive_failures: {type: integer}
+        reconnects: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded, redacted last error.}
+        last_success_at: {type: string, format: date-time}
+        last_failure_at: {type: string, format: date-time}
+    RestreamPushStatus:
+      type: object
+      properties:
+        destination: {type: string}
+        stream_key: {type: string, description: Redacted source stream key.}
+        protocol: {type: string, enum: [rtmp, rtmps, srt]}
+        endpoint: {type: string, description: Redacted current target endpoint.}
+        state: {type: string, enum: [connecting, connected, reconnecting]}
+        target_index: {type: integer, description: Index into the destination's primary and backup URLs.}
+        started_at: {type: string, format: date-time}
+        connected_at: {type: string, format: date-time}
+        reconnects: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded, redacted last error.}
     ModerationHit:
       type: object
       properties:

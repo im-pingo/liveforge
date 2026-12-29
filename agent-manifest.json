@@ -833,7 +833,8 @@
     "player_pages": "GET /watch/{stream_key} (watch page) and GET /embed/{stream_key} (minimal noindex embed page) are served on the API listener without a management principal; invalid stream keys return 400; query token, layer, and protocol override the embedded player config; GET /sdk/{asset} serves only liveforge-player.js, liveforge.js, hls.min.js, and mpegts.min.js",
     "qoe": "POST /api/v1/qoe is a public 4 KiB beacon for viewer playback events (start, first_frame, rebuffer, error, ended, sample) recorded in a bounded in-memory store (512 streams, 2048 sessions, oldest session evicted while totals remain, 429 beyond the stream limit, reset on restart); GET /api/v1/qoe/summary?stream_key= (server:read) returns per-stream aggregates",
     "event_timeline": "GET /api/v1/events/timeline (server:read; Cache-Control: no-store) returns the newest entries first from a bounded 256-entry in-memory ring of AI and operations events (on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript) populated by EventBus async hooks; filters are stream_key (exact), event (one supported name), and limit (1-500, default 100); invalid limit or event returns 400; payloads are privacy-redacted and capped at 8 KiB, with oversized payloads dropping extra and setting truncated; the ring resets on restart",
-    "sdk_clients": "sdk/go/liveforge (Go package), sdk/python (stdlib-only liveforge package), and sdk/liveforge.js (UMD LiveForge) provide health, server info, streams, watch token, QoE, watch/embed URL, and X-Signature webhook verification helpers; Streams API stream detail includes simulcast_layers for an active WHIP RID simulcast family"
+    "sdk_clients": "sdk/go/liveforge (Go package), sdk/python (stdlib-only liveforge package), and sdk/liveforge.js (UMD LiveForge) provide health, server info, streams, watch token, QoE, watch/embed URL, and X-Signature webhook verification helpers; Streams API stream detail includes simulcast_layers for an active WHIP RID simulcast family",
+    "restream_status": "GET /api/v1/restream/status returns enabled, stream_pattern, max_destinations_per_stream, rejected_streams, configured destinations (name, preset, protocol, redacted endpoint, stream_pattern, dub, enabled, backup_count, failover_after, active_pushes, connected_pushes, consecutive_failures, reconnects, bounded last_error, last_success_at, last_failure_at), and active pushes (destination, stream_key, protocol, redacted endpoint, state connecting|connected|reconnecting, target_index, started_at, connected_at, reconnects, bounded last_error), truncated at 256 pushes with truncated=true; server:read; Cache-Control: no-store"
   },
   "operations": {
     "media_analysis": {
@@ -959,13 +960,14 @@
       "status": "GET /api/v1/quota/status (server:read, Cache-Control: no-store)",
       "config": "quota",
       "matching": "ordered tenant list matched against the complete stream key with Go glob syntax; the first match wins, a bare * matches every stream, and unmatched streams are unmanaged",
-      "limits": "max_publishers and max_subscribers are admitted by synchronous hooks at priority 15 (after authentication) and rejected at the protocol layer; max_analyze_sessions returns HTTP 429 for manual starts and skips automatic sessions; max_voice_calls returns HTTP 429 from POST /api/v1/voiceai/calls and hangs up the dialed call; max_capture_bytes limits completed capture artifact bytes over the rolling window and returns HTTP 429 from capture requests",
+      "limits": "max_publishers and max_subscribers are admitted by synchronous hooks at priority 15 (after authentication) and rejected at the protocol layer; max_analyze_sessions returns HTTP 429 for manual starts and skips automatic sessions; max_voice_calls returns HTTP 429 from POST /api/v1/voiceai/calls and hangs up the dialed call; max_capture_bytes limits completed capture artifact bytes over the rolling window and returns HTTP 429 from capture requests; max_restream_destinations limits how many restream destinations one stream may push to and skips restreaming for streams over the limit",
       "metrics": "per-tenant rolling analyze_bytes, capture_bytes, and voice_seconds in 60 fixed buckets plus live publisher/subscriber/session/call counts and lifetime attached/rejected counters; analyze bytes record at session end and voice seconds at bridge teardown",
       "reload": "quota.enabled, quota.window, and quota.scope require a restart; quota.tenants is hot and preserves state for tenants that keep their name; subscriber releases return to the tenant that counted them",
       "backpressure": "admission-time rejection only; no queue or shared store, and the media path never waits",
       "docs": "docs/recipes/tenant-quotas.md",
       "accounting": "publisher and subscriber usage comes from core.StreamUsageObserver callbacks the stream hub makes on attach/detach under the stream lock, not from lifecycle events, so async stop events, HLS/DASH segment authorization, and stream destruction cannot leak or double count; an admitted publish holds a 10s per-stream reservation until it attaches, so concurrent publishes cannot overshoot, and republishing on an occupied stream takes no second slot; verified cluster relay publishers (core.RelayPublisher) and cluster- relay legs are excluded",
-      "cluster_scope": "quota.scope: cluster (restart) requires cluster.peers and adds the usage fresh peers last reported to every admission; peers older than cluster.peers.stale_after stop counting, so a partition degrades toward per-node limits; eventually consistent within one sync interval; local (default) enforces per-node limits"
+      "cluster_scope": "quota.scope: cluster (restart) requires cluster.peers and adds the usage fresh peers last reported to every admission; peers older than cluster.peers.stale_after stop counting, so a partition degrades toward per-node limits; eventually consistent within one sync interval; local (default) enforces per-node limits",
+      "restream": "max_restream_destinations is checked by the restream module when a publishing stream resolves its destinations; rejected streams increment rejected_restream in quota status and rejected_streams in restream status"
     },
     "playback_startup_continuity": {
       "gop_overflow": "Startup snapshots repair incomplete cached GOP spans from the earliest still-retained keyframe through the captured live cursor; temporary replay holds at most one ring of frame references and does not enlarge persistent GOP caches",
@@ -1247,6 +1249,21 @@
       "bounds": "256-entry ring with 8 KiB payload cap; oversized or unmarshalable payloads drop extra and set truncated; resets on restart",
       "privacy": "extra is passed through the privacy module TextRedactor when one is registered",
       "console": "stream detail renders the stream timeline and AI event count from this endpoint"
+    },
+    "restream": {
+      "status": "GET /api/v1/restream/status (server:read, Cache-Control: no-store)",
+      "config": "restream",
+      "protocols": "rtmp, rtmps, and srt targets are pushed without transcoding through the cluster relay transports (RTMPTransport, SRTTransport), reusing startup snapshots, ring-buffer replay, and publisher-generation checks",
+      "presets": "youtube (rtmps://a.rtmp.youtube.com/live2), twitch (rtmps://live-api-s.twitch.com:443/app), and facebook (rtmps://live-api-s.facebook.com:443/rtmp) build the ingest URL from the preset base plus stream_key; the preset only builds the URL and still requires a platform account and a stream key that is allowed to publish",
+      "templates": "custom destinations accept {stream}, {primary}, {lang}, and {key} placeholders; a URL without a placeholder gets the stream name appended to its path",
+      "matching": "destinations are filtered by stream_pattern (Go glob against the source stream key, bare * matches every stream), ordered by config, and truncated to max_destinations_per_stream (default 8); dub destinations receive only the matching companion stream and match the pattern against the primary key; destinations without dub never receive companion streams",
+      "lifecycle": "an async EventPublish hook (priority 100) starts one push per matching destination and EventPublishStop, stream destruction, or module close stops them; duplicate publish events for the same publisher are ignored and a new publisher replaces the previous pushes",
+      "retries": "exponential backoff from retry_interval (2s) to retry_max_interval (30s), reset after a successful connection; after failover_after (default 3) consecutive failures on one target the push rotates to the next target (primary then backup_urls, wrapping)",
+      "redaction": "status endpoints are scheme://host/***; errors are scrubbed of target URLs and stream keys and truncated to 512 bytes; relay endpoint logs are redacted",
+      "quota": "quota.tenants[].max_restream_destinations caps destinations per stream (0 unlimited); exceeding it skips the stream, increments rejected_streams in restream status and rejected_restream in quota status",
+      "metrics": "liveforge_restream_active_pushes{destination}, liveforge_restream_connects_total{destination,result}, and liveforge_restream_reconnects_total{destination}",
+      "reload": "all restream.* settings require a restart",
+      "docs": "docs/recipes/restream.md"
     }
   },
   "review_hardening": {
@@ -1403,6 +1420,7 @@
     "docs/recipes/webrtc-whip-whep-conformance.md",
     "docs/recipes/cli-setup.md",
     "docs/recipes/watch-embed-player.md",
-    "docs/recipes/notifications.md"
+    "docs/recipes/notifications.md",
+    "docs/recipes/restream.md"
   ]
 }

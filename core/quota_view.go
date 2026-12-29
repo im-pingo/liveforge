@@ -28,11 +28,12 @@ type QuotaTenantStatus struct {
 
 // QuotaLimits mirrors the configured tenant limits. Zero is unlimited.
 type QuotaLimits struct {
-	MaxPublishers      int   `json:"max_publishers"`
-	MaxSubscribers     int   `json:"max_subscribers"`
-	MaxAnalyzeSessions int   `json:"max_analyze_sessions"`
-	MaxVoiceCalls      int   `json:"max_voice_calls"`
-	MaxCaptureBytes    int64 `json:"max_capture_bytes"`
+	MaxPublishers           int   `json:"max_publishers"`
+	MaxSubscribers          int   `json:"max_subscribers"`
+	MaxAnalyzeSessions      int   `json:"max_analyze_sessions"`
+	MaxVoiceCalls           int   `json:"max_voice_calls"`
+	MaxCaptureBytes         int64 `json:"max_capture_bytes"`
+	MaxRestreamDestinations int   `json:"max_restream_destinations"`
 }
 
 // QuotaUsage is the live admission count plus rolling-window cost metrics.
@@ -55,6 +56,7 @@ type QuotaCounters struct {
 	RejectedAnalyze     uint64 `json:"rejected_analyze"`
 	RejectedVoice       uint64 `json:"rejected_voice"`
 	RejectedCapture     uint64 `json:"rejected_capture"`
+	RejectedRestream    uint64 `json:"rejected_restream"`
 }
 
 // QuotaTotals sums lifetime counters across tenants.
@@ -66,6 +68,7 @@ type QuotaTotals struct {
 	RejectedAnalyze     uint64 `json:"rejected_analyze"`
 	RejectedVoice       uint64 `json:"rejected_voice"`
 	RejectedCapture     uint64 `json:"rejected_capture"`
+	RejectedRestream    uint64 `json:"rejected_restream"`
 }
 
 // QuotaStatusReader exposes tenant quota status to the management plane
