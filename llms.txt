@@ -12,6 +12,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - REST and WebRTC HTTP contract: [docs/api/openapi.yaml](docs/api/openapi.yaml)
 - Configuration schema: [docs/config/config.schema.json](docs/config/config.schema.json)
 - Runtime configuration recipe: [docs/recipes/runtime-config-sources.md](docs/recipes/runtime-config-sources.md)
+- CLI setup (safe starter config profiles, preflight doctor, token minting): [docs/recipes/cli-setup.md](docs/recipes/cli-setup.md)
 - Browser preview and listener troubleshooting: [docs/recipes/rtmp-to-hls.md](docs/recipes/rtmp-to-hls.md)
 - Authentication and RBAC recipes: [docs/recipes/auth-and-tls.md](docs/recipes/auth-and-tls.md), [docs/recipes/rbac-audit.md](docs/recipes/rbac-audit.md)
 - MCP control plane (agent tools, resources, subscriptions, prompts, OAuth metadata): [docs/recipes/mcp-control-plane.md](docs/recipes/mcp-control-plane.md)

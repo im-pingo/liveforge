@@ -13,6 +13,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/cli"
 	aigcmod "github.com/im-pingo/liveforge/module/aigc"
 	alarmenrichmod "github.com/im-pingo/liveforge/module/alarmenrich"
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
@@ -87,6 +88,10 @@ func initializeServerAndRuntime(ctx context.Context, server *core.Server, manage
 }
 
 func main() {
+	if code, handled := cli.Main(os.Args[1:], version, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
+
 	configPath := flag.String("c", "configs/liveforge.yaml", "config file path")
 	showVersion := flag.Bool("v", false, "show version")
 	flag.Parse()

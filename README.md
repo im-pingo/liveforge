@@ -535,6 +535,21 @@ go build -o liveforge ./cmd/liveforge
 > CGO_ENABLED=1 go build -tags audiocodec -o liveforge ./cmd/liveforge
 > ```
 
+### Generate a Safe Starter Config
+
+`liveforge init` writes a configuration that enables token-mode publish/subscribe authentication, generates a random console password, API bearer token, and separate HS256 secrets (file mode `0600`), and turns on only the modules a profile needs. `liveforge doctor` preflights the config, security posture, listener ports, FFmpeg, S3, and output directories before you start the server. `liveforge token` mints a publish or subscribe JWT bound to a stream key.
+
+```bash
+./liveforge init --profile minimal -o liveforge.yaml
+# Profiles: minimal, ai, live-commerce, surveillance
+./liveforge doctor -c liveforge.yaml
+./liveforge -c liveforge.yaml
+TOKEN=$(./liveforge token -c liveforge.yaml --action publish --stream live/demo)
+ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$TOKEN"
+```
+
+The `ai` profile adds WebRTC, subtitle/metadata bridges, analysis, moderation, transcript, capture, and AIGC labeling; `live-commerce` adds SRT, dubs, recording, and DVR; `surveillance` enables SIP + GB28181 with capture and alarm enrichment. See [CLI setup](docs/recipes/cli-setup.md). The sample `configs/liveforge.yaml` remains a local-development configuration with authentication and TLS disabled and `admin/admin`; never expose it publicly.
+
 ### Publish a Stream
 
 **RTMP (OBS / FFmpeg):**

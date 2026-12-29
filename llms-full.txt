@@ -146,6 +146,16 @@ Source builds are available from the repository. Versioned binaries and the GHCR
 
 The local Docker Compose workflow builds the image from source by default. A released image can be selected with `LIVEFORGE_IMAGE=ghcr.io/im-pingo/liveforge:vX.Y.Z`, followed by `docker pull` and `docker compose up -d --no-build`; the GHCR package must be public for anonymous pulls, otherwise run `docker login ghcr.io` first.
 
+## CLI setup (init, doctor, token)
+
+The binary ships operator subcommands before the classic server flags: `liveforge init`, `liveforge doctor`, `liveforge token`, `liveforge version`, and `liveforge help`. Any other first argument (including `-c`) starts the server as before.
+
+- `liveforge init --profile minimal|ai|live-commerce|surveillance [-o liveforge.yaml] [--force] [--admin-user admin]` renders a starter config with fresh secrets (24-character console password, `lf_` API bearer token, separate HS256 publish/subscribe secrets, SIP password for `surveillance`), validates the rendered YAML through `config.Load` before installing it, writes mode `0600`, and refuses to overwrite unless `--force` is passed. Every profile enables RTMP, HTTP streaming with LL-HLS, WebSocket, API/console, metrics, and token-mode publish and subscribe auth. The `ai` profile adds WebRTC, subtitles/metadata bridges, analyze (`http://127.0.0.1:9000/analyze`), moderation, transcript, capture, and AIGC labeling; `live-commerce` adds SRT, HLS dubs, recording, and DVR; `surveillance` adds SIP + GB28181, alarm enrichment, analyze, moderation, capture, recording, and AIGC labeling.
+- `liveforge doctor -c liveforge.yaml [--skip-ports] [--json]` loads the config and prints `ok`, `warn`, `fail`, or `skip` checks for config validity, auth mode/secrets, console credentials (warns on `admin`, the username, or a password shorter than 12 characters), API authentication, TLS, enabled listener ports (fails when a port is already bound), required `ffmpeg` binaries, S3 bucket/credential environment variables, and writable output directories. Warnings do not fail; any `fail` exits 1. `--json` emits `{"ok", "checks", "summary"}`.
+- `liveforge token -c liveforge.yaml --action publish|subscribe --stream live/demo [--ttl 1h]` signs an HS256 JWT with the configured `auth.<action>.token.secret`: header `{"alg":"HS256","typ":"JWT"}`, claims `sub` (stream key), `action`, `exp`, `iat`. It requires `auth.enabled: true` and a `token` or `token+callback` rule. RTMP reads `?token=` from the stream name; token-mode HTTP playback requests must carry `?token=` on every playlist, segment, and init request.
+
+The generated config is a safer default than `configs/liveforge.yaml`, which remains a local-development sample with auth and TLS disabled and `admin/admin`. See [docs/recipes/cli-setup.md](docs/recipes/cli-setup.md).
+
 ## Useful HTTP endpoints
 
 - Health: `GET /api/v1/server/health`

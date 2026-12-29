@@ -1156,6 +1156,26 @@
       ],
       "verification": "CGO_ENABLED=0 go test ./module/webrtc -run 'TestWHIPAndWHEPResourcesAnswerGETWithoutContent|TestWHEPHeadAdvertisesDiscoveryProfile|TestOptionsAdvertisesAcceptedMediaTypes|TestOnReloadReplacesSignalingRateLimiter|TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer|TestSessionURLIsNotThePublisherOrSubscriberID|TestSDPContentTypeIsMatchedAsAMediaType|TestWHEPAnswerIsSendonlyForSendrecvOffer|TestBundleOnlySectionsCountAsActiveMedia|TestWHEPNotLiveReturnsConflictWithRetryAfter|TestWHEPGenerationRacesAreAnsweredAsNotLive|TestWHIPRejectsUnsupportedTrackCountsWith422|TestSessionPatchFollowsTrickleICESemantics|TestTrickleBudgetStopsApplyingCandidates|TestTrickleCandidateBudgetIsPerSession|TestTrickleFragmentParserBoundsInput|TestCandidateSyntaxFollowsRFC8839|TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia|TestPeerConnectionTerminalStatesCloseSessions|TestCleanClientCloseReleasesSessions|TestDTLSFailureReleasesWHIPSession|TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly' -count=1; CGO_ENABLED=0 go test ./core -run 'TestAddSubscriberForGenerationReportsInactiveGeneration|TestSimulcast' -count=1; CGO_ENABLED=0 go test ./module/api -run 'TestOpenAPIIncludesMiddlewareResponseStatuses' -count=1",
       "docs": "docs/recipes/webrtc-whip-whep-conformance.md"
+    },
+    "cli": {
+      "subcommands": [
+        "init",
+        "doctor",
+        "token",
+        "version",
+        "help"
+      ],
+      "dispatch": "the first argument selects a subcommand; any other first argument, including -c, starts the server as before",
+      "init": "liveforge init --profile minimal|ai|live-commerce|surveillance [-o liveforge.yaml] [--force] [--admin-user admin] renders a config with fresh random secrets (console password, API bearer token, publish/subscribe HS256 secrets, SIP password for surveillance), validates it through config.Load before install, writes 0600, and refuses to overwrite without --force",
+      "profiles": {
+        "minimal": "RTMP, HTTP streaming with LL-HLS, WebSocket, API/console, metrics, token-mode publish and subscribe auth",
+        "ai": "minimal plus WebRTC, subtitle and timed-metadata bridges, analyze, moderation, transcript, capture, AIGC labeling",
+        "live-commerce": "ai plus SRT, HLS dubs, recording, DVR",
+        "surveillance": "SIP + GB28181 (with SIP password), analyze, moderation, capture, alarm enrichment, recording, AIGC labeling"
+      },
+      "doctor": "liveforge doctor -c <config> [--skip-ports] [--json] reports ok/warn/fail/skip for config, auth, console credentials, API authentication, TLS, enabled ports, required ffmpeg binaries, S3 bucket and credentials, and writable directories; any fail exits 1",
+      "token": "liveforge token -c <config> --action publish|subscribe --stream <key> [--ttl 1h] signs an HS256 JWT (sub, action, exp, iat) with auth.<action>.token.secret and requires auth.enabled true with a token or token+callback rule",
+      "docs": "docs/recipes/cli-setup.md"
     }
   },
   "review_hardening": {
@@ -1308,6 +1328,7 @@
     "docs/recipes/console-ai-operations.md",
     "docs/recipes/ai-backend-examples.md",
     "docs/recipes/gb28181-voice-broadcast-cascade.md",
-    "docs/recipes/webrtc-whip-whep-conformance.md"
+    "docs/recipes/webrtc-whip-whep-conformance.md",
+    "docs/recipes/cli-setup.md"
   ]
 }
