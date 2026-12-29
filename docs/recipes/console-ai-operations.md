@@ -1,15 +1,15 @@
 # Console AI Operations Workspace
 
-`GET /console/ai` serves the authenticated embedded console document in a dedicated AI operations workspace. It is a standalone shell route like `/console/publish`: it adds no management tab and does not change the canonical seven-tab view contract (Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab).
+AI Operations is a main navigation tab of the authenticated console document (the `AI` group between Workspace and Operations, `tab-ai` / `view-ai`). It is part of the canonical eight-tab view contract (Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab). `GET /console/ai` still opens the same console document with the AI tab selected.
 
-The workspace brings the AI module control planes into one page: moderation review with capture evidence, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
+The tab brings the AI module control planes into one view: moderation review with capture evidence, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
 
 ## Access And Login
 
 - Unauthenticated `GET /console/ai` redirects to `/console/login?redirect=%2Fconsole%2Fai`.
 - A successful login with `redirect=/console/ai` returns to `/console/ai`; any other return target falls back to `/console`.
-- The topbar `AI Operations` button on `/console` opens `/console/ai`; `Back to Console` returns to `/console`.
-- Polling on `/console` stops while the AI route is open and restarts only when a management tab becomes active again. `/console/ai` polling stops when the browser tab is hidden or the console session expires.
+- The topbar `AI Operations` button switches to the AI tab in place (it falls back to navigating to `/console/ai` when the tab is not present, such as from `/console/publish`).
+- The AI tab uses the shared active-view polling: polling starts when the tab becomes active and stops when another tab is selected, the browser tab is hidden, or the console session expires.
 
 The checked-in sample configuration is for local development only: it disables TLS and authentication and uses the console credentials `admin/admin`. Never expose it publicly unchanged.
 
@@ -101,7 +101,7 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - The workspace refreshes every panel on entry, on `Refresh all`, and every 3 seconds while visible. Each refresh first reads `GET /api/v1/security/status` to update `console_role` and permission-aware control states, then fetches status and list endpoints in parallel.
 - `Refresh all`, form submits, and row actions refresh only the affected panel; row action responses refresh that panel's list.
 - Errors are shown in the workspace error banner and as per-action toasts. A `409` or `422` on a clip request means the stream is not publishing or the requested rewind window is not retained; use the live clip option or wait for the stream. A `503` means the module is disabled or a persistence write failed; inspect the module status `persist` object and `last_error`.
-- Polling pauses with the browser tab and resumes when it becomes visible again; `stopAIPolling` also aborts the in-flight workspace request.
+- Polling pauses with the browser tab and resumes when it becomes visible again; selecting another tab or stopping the active view aborts the in-flight workspace request.
 
 ## Diagnostics And Verification
 

@@ -26,8 +26,9 @@ Do not claim a feature is supported until there is a source implementation and a
 
 ## Language
 
-- Maintain all checked-in source, comments, UI text, test fixtures, and documentation in English.
-- Do not add Chinese text or conceal it through Unicode escapes or HTML entities. Use non-CJK inputs when a test needs non-ASCII coverage.
+- Maintain all checked-in source, comments, UI text, test fixtures, and documentation in English, except dedicated localization files: console dictionaries under `module/api/static/console-i18n.<locale>.js` and localized documentation such as `README.<locale>.md` or `docs/<locale>/`.
+- Do not add non-English text to general source, comments, test fixtures, or documentation, and do not conceal it through Unicode escapes or HTML entities. Use non-CJK inputs when a test needs non-ASCII coverage, except tests that verify a localization file.
+- Localization dictionaries map the English source strings to the target language; English remains the source language and fallback for every other file.
 - Keep commit messages in English.
 
 ## Build and test rules

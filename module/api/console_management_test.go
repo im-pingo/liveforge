@@ -180,15 +180,18 @@ func TestConsoleManagementViewsExposeSupportedControlPlanes(t *testing.T) {
 	for _, id := range []string{
 		"nav-tabs",
 		"nav-workspace",
+		"nav-ai",
 		"nav-operations",
 		"nav-system",
 		"view-streams",
 		"view-gb28181",
+		"view-ai",
 		"view-config",
 		"view-cluster",
 		"view-sip",
 		"view-storage",
 		"view-security",
+		"tab-ai",
 		"config-refresh",
 		"config-editor",
 		"config-validate",
@@ -240,6 +243,7 @@ func TestConsoleManagementViewsExposeSupportedControlPlanes(t *testing.T) {
 		{"nav-workspace", "gb28181"},
 		{"nav-workspace", "sip"},
 		{"nav-workspace", "storage"},
+		{"nav-ai", "ai"},
 		{"nav-operations", "cluster"},
 		{"nav-system", "config"},
 		{"nav-system", "security"},
@@ -265,6 +269,7 @@ func TestConsoleManagementViewsExposeSupportedControlPlanes(t *testing.T) {
 		want string
 	}{
 		{"nav-workspace", "streams,gb28181,sip,storage"},
+		{"nav-ai", "ai"},
 		{"nav-operations", "cluster"},
 		{"nav-system", "config,security"},
 	} {
@@ -275,7 +280,7 @@ func TestConsoleManagementViewsExposeSupportedControlPlanes(t *testing.T) {
 	}
 
 	views := consoleNavigationViews(doc)
-	wantViews := []string{"streams", "gb28181", "sip", "storage", "cluster", "config", "security"}
+	wantViews := []string{"streams", "gb28181", "sip", "storage", "ai", "cluster", "config", "security"}
 	if strings.Join(views, ",") != strings.Join(wantViews, ",") {
 		t.Fatalf("navigation views = %v, want %v", views, wantViews)
 	}

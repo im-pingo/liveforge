@@ -263,6 +263,13 @@ func buildAuthHandler(mux *http.ServeMux, cfg config.APIConfig) http.Handler {
 			return
 		}
 
+		// Console static assets are public so the login page can load the shared
+		// localization and styling runtime before a session exists.
+		if strings.HasPrefix(r.URL.Path, "/console/static/") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+
 		// Console — session cookie auth (if credentials configured)
 		if strings.HasPrefix(r.URL.Path, "/console") {
 			if cfg.Console.Username != "" {

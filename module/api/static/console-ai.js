@@ -1,12 +1,16 @@
 /* === AI Operations Workspace === */
-var aiWorkspaceInterval = null;
 var aiTranscriptStream = "";
 var aiTranscriptSequence = 0;
 var aiModerationHits = Object.create(null);
 
 function openAIWorkspace() {
-  if (location.pathname === "/console/ai") return;
-  guardConsoleNavigation(function() { location.href = "/console/ai"; });
+  guardConsoleNavigation(function() {
+    if (document.getElementById("view-ai")) {
+      switchTab("ai");
+      return;
+    }
+    location.href = "/console/ai";
+  });
 }
 
 function aiStreamPath(streamKey) {
@@ -652,26 +656,6 @@ function refreshAIWorkspace(signal) {
   });
 }
 
-function refreshAIActiveView() {
-  if (document.hidden || consoleSessionExpired || !document.body.classList.contains("ai-route")) return Promise.resolve();
-  return refreshAIWorkspace(newActiveViewSignal());
-}
-
-function stopAIPolling() {
-  if (aiWorkspaceInterval) {
-    clearInterval(aiWorkspaceInterval);
-    aiWorkspaceInterval = null;
-  }
-  abortActiveViewRequest();
-}
-
-function startAIPolling() {
-  stopAIPolling();
-  if (document.hidden || consoleSessionExpired || !document.body.classList.contains("ai-route")) return;
-  refreshAIActiveView();
-  aiWorkspaceInterval = setInterval(refreshAIActiveView, 3000);
-}
-
 function initializeConsoleAI() {
   document.getElementById("ai-refresh").addEventListener("click", function() { refreshAIWorkspace(); });
   document.getElementById("ai-moderation-filter").addEventListener("submit", function(event) {
@@ -689,13 +673,6 @@ function initializeConsoleAI() {
   document.getElementById("ai-privacy-form").addEventListener("submit", loadAIPrivacyConsent);
   document.getElementById("ai-privacy-save").addEventListener("click", saveAIPrivacyConsent);
   document.getElementById("ai-privacy-erase-all").addEventListener("click", eraseAllAIPrivacyConsent);
-  startAIPolling();
 }
 
 registerAIActionHandlers();
-
-document.addEventListener("visibilitychange", function() {
-  if (!document.body.classList.contains("ai-route")) return;
-  if (document.hidden) stopAIPolling();
-  else startAIPolling();
-});

@@ -22,22 +22,52 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	if workspace == nil {
 		t.Fatal("console is missing ai-workspace")
 	}
-	if !consoleHasAttribute(workspace, "hidden") {
-		t.Error("ai-workspace must stay hidden on the management console route")
+	view := elements["view-ai"]
+	if view == nil {
+		t.Fatal("console is missing the AI view panel")
 	}
-	if consoleHasClass(workspace, "nav-tab") || consoleAttribute(workspace, "role") == "tabpanel" {
-		t.Error("ai-workspace must not be a management tab panel")
+	if !consoleHasAttribute(view, "hidden") {
+		t.Error("the AI view must start hidden because Streams is the default tab")
 	}
-	var walk func(*html.Node)
+	if consoleAttribute(view, "role") != "tabpanel" || consoleAttribute(view, "aria-labelledby") != "tab-ai" {
+		t.Error("the AI view must be a tabpanel labelled by tab-ai")
+	}
+	if !consoleHasClass(view, "console-view") {
+		t.Error("the AI view must use the shared console-view class")
+	}
+	tabs := 0
+	walk := func(*html.Node) {}
 	walk = func(node *html.Node) {
-		if node.Type == html.ElementNode && node.Data == "button" && consoleAttribute(node, "data-view") != "" {
-			t.Errorf("ai-workspace must not add navigation views: found data-view %q", consoleAttribute(node, "data-view"))
+		if node.Type == html.ElementNode && node.Data == "button" && consoleAttribute(node, "data-view") == "ai" {
+			tabs++
+			if consoleAttribute(node, "id") != "tab-ai" {
+				t.Errorf("AI navigation tab id = %q, want tab-ai", consoleAttribute(node, "id"))
+			}
+			if consoleAttribute(node, "aria-controls") != "view-ai" {
+				t.Errorf("AI navigation tab aria-controls = %q, want view-ai", consoleAttribute(node, "aria-controls"))
+			}
+			if consoleAttribute(node, "hidden") == "" && consoleHasAttribute(node, "hidden") {
+				t.Error("AI navigation tab must not be hidden")
+			}
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			walk(child)
 		}
 	}
-	walk(workspace)
+	walk(doc)
+	if tabs != 1 {
+		t.Errorf("console navigation has %d AI tabs, want exactly 1", tabs)
+	}
+	insideView := false
+	for node := workspace.Parent; node != nil; node = node.Parent {
+		if node == view {
+			insideView = true
+			break
+		}
+	}
+	if !insideView {
+		t.Error("ai-workspace must live inside view-ai")
+	}
 	for _, id := range []string{
 		"btn-ai-workspace",
 		"ai-refresh",
@@ -84,7 +114,6 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 		"ai-privacy-tbody",
 		"ai-privacy-empty",
 		"ai-privacy-erase-all",
-		"ai-back-console",
 	} {
 		if elements[id] == nil {
 			t.Errorf("AI workspace is missing element %q", id)
@@ -133,15 +162,30 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 			t.Errorf("%s constructs inline click handlers", function)
 		}
 	}
-	if !strings.Contains(script, `document.body.classList.add("ai-route")`) {
-		t.Error("console init does not activate the AI workspace route")
+	if strings.Contains(script, `classList.add("ai-route")`) || strings.Contains(script, `contains("ai-route")`) {
+		t.Error("AI workspace must be selected through the shared tab router, not a separate ai-route body class")
+	}
+	if !strings.Contains(script, `switchTab(location.pathname === "/console/ai" ? "ai" : "streams")`) {
+		t.Error("console init must select the AI tab on /console/ai")
+	}
+	refreshers := consoleFunctionSource(t, script, "refreshActiveView")
+	_ = refreshers
+	if !strings.Contains(script, `ai: function(signal) { return refreshAIWorkspace(signal); }`) {
+		t.Error("active view refreshers must refresh the AI workspace when the AI tab is active")
 	}
 	initStart := strings.Index(script, "/* === Init === */")
-	if initStart < 0 || !strings.Contains(script[initStart:], `location.pathname === "/console/ai"`) {
-		t.Error("console init does not open the AI workspace on /console/ai")
+	if initStart < 0 || !strings.Contains(script[initStart:], "initializeConsoleAI();") {
+		t.Error("console init must wire the AI workspace controls on every console view")
 	}
-	if !strings.Contains(script, `location.href = "/console/ai"`) {
-		t.Error("console topbar does not navigate to the AI workspace")
+	openAI := consoleFunctionSource(t, script, "openAIWorkspace")
+	if !strings.Contains(openAI, `switchTab("ai")`) {
+		t.Error("the topbar AI shortcut must switch to the AI tab")
+	}
+	if !strings.Contains(openAI, `location.href = "/console/ai"`) {
+		t.Error("the topbar AI shortcut must keep the /console/ai fallback")
+	}
+	if strings.Contains(script, "startAIPolling") || strings.Contains(script, "stopAIPolling") {
+		t.Error("AI workspace polling must use the shared active view polling")
 	}
 	if strings.Contains(script, "sessionStorage") || strings.Contains(script, "Authorization") {
 		t.Error("AI workspace script must not persist or render bearer credentials")
@@ -304,7 +348,7 @@ func withConsoleAIBrowser(t *testing.T, role string, run func(context.Context, *
 		}
 		t.Fatalf("open AI workspace: %v", err)
 	}
-	if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){ stopAIPolling(); await refreshAIWorkspace(); return true; })()`, nil)); err != nil {
+	if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){ stopActiveViewPolling(); await refreshAIWorkspace(); return true; })()`, nil)); err != nil {
 		t.Fatalf("refresh AI workspace: %v", err)
 	}
 	run(browserCtx, stub)
@@ -313,9 +357,10 @@ func withConsoleAIBrowser(t *testing.T, role string, run func(context.Context, *
 func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 	withConsoleAIBrowser(t, "operator", func(browserCtx context.Context, stub *consoleAIStub) {
 		var initial struct {
-			RouteActive    bool   `json:"routeActive"`
+			TabSelected    bool   `json:"tabSelected"`
 			Visible        bool   `json:"visible"`
-			NavHidden      bool   `json:"navHidden"`
+			NavVisible     bool   `json:"navVisible"`
+			StreamsHidden  bool   `json:"streamsHidden"`
 			ModOpen        string `json:"modOpen"`
 			ModRows        int    `json:"modRows"`
 			CaptureRows    int    `json:"captureRows"`
@@ -327,9 +372,10 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 		}
 		if err := chromedp.Run(browserCtx, consoleAwait(`(function(){
 			return {
-				routeActive: document.body.classList.contains("ai-route"),
-				visible: document.getElementById("ai-workspace").getClientRects().length > 0,
-				navHidden: getComputedStyle(document.getElementById("nav-tabs")).display === "none",
+				tabSelected: document.getElementById("tab-ai").getAttribute("aria-selected") === "true",
+				visible: document.getElementById("view-ai").getClientRects().length > 0,
+				navVisible: getComputedStyle(document.getElementById("nav-tabs")).display !== "none",
+				streamsHidden: document.getElementById("view-streams").hidden,
 				modOpen: document.getElementById("ai-mod-open").textContent,
 				modRows: document.querySelectorAll("#ai-moderation-tbody tr").length,
 				captureRows: document.querySelectorAll("#ai-captures-tbody tr").length,
@@ -342,11 +388,39 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 		})()`, &initial)); err != nil {
 			t.Fatalf("probe AI workspace render: %v", err)
 		}
-		if !initial.RouteActive || !initial.Visible || !initial.NavHidden {
-			t.Errorf("AI route state = %#v", initial)
+		if !initial.TabSelected || !initial.Visible || !initial.NavVisible || !initial.StreamsHidden {
+			t.Errorf("AI tab state = %#v", initial)
 		}
 		if initial.ModOpen != "1" || initial.ModRows != 1 || initial.CaptureRows != 0 || initial.AnalyzeRows != 1 || initial.VoiceRows != 1 || initial.QuotaRows != 1 || initial.PrivacyRows != 1 {
 			t.Errorf("AI workspace rows = %#v", initial)
+		}
+
+		var switching struct {
+			StreamsVisible bool `json:"streamsVisible"`
+			AIHidden       bool `json:"aiHidden"`
+			AIVisible      bool `json:"aiVisible"`
+			StreamsHidden  bool `json:"streamsHidden"`
+			TabSelected    bool `json:"tabSelected"`
+		}
+		if err := chromedp.Run(browserCtx, consoleAwait(`(function(){
+			switchTab("streams");
+			const streamsVisible = !document.getElementById("view-streams").hidden;
+			const aiHidden = document.getElementById("view-ai").hidden;
+			document.getElementById("tab-ai").click();
+			const result = {
+				streamsVisible: streamsVisible,
+				aiHidden: aiHidden,
+				aiVisible: !document.getElementById("view-ai").hidden && document.getElementById("view-ai").getClientRects().length > 0,
+				streamsHidden: document.getElementById("view-streams").hidden,
+				tabSelected: document.getElementById("tab-ai").getAttribute("aria-selected") === "true"
+			};
+			stopActiveViewPolling();
+			return result;
+		})()`, &switching)); err != nil {
+			t.Fatalf("switch console tabs to and from AI: %v", err)
+		}
+		if !switching.StreamsVisible || !switching.AIHidden || !switching.AIVisible || !switching.StreamsHidden || !switching.TabSelected {
+			t.Errorf("AI tab switching = %#v", switching)
 		}
 
 		var transcriptText string

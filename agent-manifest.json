@@ -962,6 +962,7 @@
       "views": [
         "Streams",
         "GB28181",
+        "AI Operations",
         "Config",
         "Cluster",
         "SIP Calls",
@@ -974,6 +975,9 @@
           "GB28181",
           "SIP Calls",
           "Storage"
+        ],
+        "AI": [
+          "AI Operations"
         ],
         "Operations": [
           "Cluster"
@@ -1011,7 +1015,14 @@
       "fmp4_effective_audio": "For G.711 sources the Console declares AAC to MSE only when server-info capabilities.audio_transcoding is true; portable builds retain video-only output and MIME declaration",
       "whep_autoplay": "WHEP preview starts muted when asynchronous audio delivery would otherwise be blocked by browser autoplay policy and exposes an explicit Unmute/Mute control",
       "media_endpoint_discovery": "GET /api/v1/server/info reports the active bound HTTP/WebRTC listener when available; wildcard listeners are normalized by the Console to the host serving the Console. A different process on that host and port can still intercept browser media requests.",
-      "ai_workspace": "GET /console/ai serves a standalone AI operations workspace (not an extra tab): moderation review queue with acknowledge/resolve/reopen, snapshot and clip evidence, and erase; recent captures with authenticated content links; transcript live view with follow; analysis session start/stop; voice AI call dial/hangup; tenant quotas; and privacy consent load/save/withdraw/erase. Viewers are read-only, operator actions are permission-aware, polling stops when hidden or expired, and login preserves redirect=/console/ai."
+      "ai_workspace": "AI Operations is a main navigation tab (view-ai). It polls the existing management APIs every 3 seconds through the shared active view refresher while visible, stops on hidden tabs or session expiry, and shows moderation review (status/stream filter, reviewer note, acknowledge/resolve/reopen, snapshot/clip evidence from the hit window, erase), recent captures with authenticated content links, transcript live view with optional follow, analysis session start/stop, voice AI call dial/hangup, tenant quota usage and rejections, and privacy consent load/save/withdraw/erase. Viewers are read-only and operator controls are permission-aware. GET /console/ai still opens the console document with the AI tab selected; login preserves redirect=/console/ai.",
+      "languages": [
+        "en",
+        "zh-CN"
+      ],
+      "localization": "English is the source language and fallback. console-i18n.js translates static and dynamic console text through registered dictionaries; console-i18n.zh-CN.js provides Simplified Chinese. ?lang=, the topbar language selector, and localStorage liveforge.console.language select the language; <html lang> follows it, dates and numbers use Intl, and the login page shares the same runtime.",
+      "theme": "Dark is the default; prefers-color-scheme selects light for first-time users, the topbar toggle persists liveforge.console.theme, and [data-theme] switches CSS palettes without reloading.",
+      "accessibility": "Skip link to #main-content, keyboard tab arrow/Home/End navigation with roving tabindex, focus-visible outlines, modal focus trap and return focus, and aria labels on icon-only controls. Layout is responsive at 900px and 640px."
     },
     "recording": {
       "status": "available",

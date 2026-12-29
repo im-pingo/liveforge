@@ -513,9 +513,6 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .publish-route .publish-form-row { max-width:860px; margin-left:auto; margin-right:auto; }
 .publish-route .publish-protocol-row { max-width:860px; margin-left:auto; margin-right:auto; }
 /* AI operations workspace */
-.ai-route .container > #nav-tabs, .ai-route .container > [id^="view-"] { display:none !important; }
-.ai-route #ai-workspace { display:block; }
-.ai-route #btn-ai-workspace { display:none; }
 .ai-workspace .ai-header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
 .ai-workspace .ai-header h1 { margin:4px 0 6px; }
 .ai-workspace .ai-header-actions { display:flex; align-items:center; gap:10px; }
@@ -921,6 +918,39 @@ select:focus-visible {
   --blue: var(--cyan);
   color-scheme: dark;
 }
+:root[data-theme="light"] {
+  --ink: #f1f6f4;
+  --ink-2: #ffffff;
+  --ink-3: #e7f0ed;
+  --line: #c8d9d4;
+  --line-soft: rgba(15, 70, 62, .12);
+  --text: #10201c;
+  --muted: #45605b;
+  --dim: #637d78;
+  --mint: #0c8670;
+  --cyan: #0a7393;
+  --amber: #925700;
+  --coral: #b33227;
+  --lime: #4f7609;
+  --bg: var(--ink);
+  --surface: var(--ink-2);
+  --surface2: var(--ink-3);
+  --border: var(--line);
+  --accent: var(--mint);
+  --green: var(--mint);
+  --yellow: var(--amber);
+  --red: var(--coral);
+  --blue: var(--cyan);
+  --text2: var(--muted);
+  color-scheme: light;
+}
+:root[data-theme="light"] .stream-key { color: var(--text); }
+:root[data-theme="light"] .btn-primary:hover { background: #0a7461; border-color: #0a7461; color: #ffffff; }
+:root[data-theme="light"] .empty-sub { color: var(--dim); }
+:root[data-theme="light"] .btn:hover { border-color: var(--mint); }
+:root[data-theme="light"] tr:hover td { background: rgba(12, 90, 76, .045); }
+:root[data-theme="light"] .btn-primary { color: #ffffff; }
+:root[data-theme="light"] .config-diff-summary { color: var(--amber); }
 html, body { min-height: 100%; }
 body {
   background: var(--ink);
@@ -940,6 +970,12 @@ button, input, select, textarea { font: inherit; }
 .live-dot { width: 7px; height: 7px; background: var(--mint); border-radius: 99px; box-shadow: 0 0 0 4px rgba(97,224,193,.11); }
 .dot { animation: none; }
 .server-version, .clock { color: var(--dim); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.lang-select, .theme-toggle { border: 1px solid var(--line); background: var(--ink-2); color: var(--text); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.theme-toggle { padding: 6px 10px; cursor: pointer; }
+.theme-toggle:hover { border-color: var(--mint); background: var(--ink-3); }
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 3000; padding: 8px 14px; background: var(--ink-2); color: var(--text); border: 1px solid var(--mint); border-radius: 6px; transition: top .12s; }
+.skip-link:focus { top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .btn { border: 1px solid var(--line); background: var(--ink-2); color: var(--text); border-radius: 6px; padding: 8px 12px; transition: border-color .16s, background .16s, color .16s; }
 .btn:hover { border-color: var(--mint); background: var(--ink-3); color: var(--text); }
 .btn-primary { background: var(--mint); border-color: var(--mint); color: #07201d; font-weight: 700; }
@@ -1182,10 +1218,50 @@ button, input, select, textarea { font: inherit; }
   .top-actions .clock { display: none; }
   #config-draft-state { flex-basis: 100%; }
 }
+textarea:focus-visible,
+[tabindex]:focus-visible,
+.nav-tab:focus-visible,
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .container.shell { width: min(100% - 28px, 900px); padding: 18px 0 40px; }
+  .topbar { flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .section-heading { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .stats, .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ops-grid { grid-template-columns: 1fr; }
+  .ops-toolbar { flex-wrap: wrap; align-items: flex-start; }
+  .ops-toolbar-actions { flex-wrap: wrap; }
+  .ai-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .modal, .player-modal { width: calc(100% - 24px); max-width: none; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  #view-streams table, #view-ai table { min-width: 720px; }
+}
+@media (max-width: 640px) {
+  .container.shell { width: min(100% - 18px, 640px); padding-top: 12px; }
+  .top-actions { width: 100%; }
+  .top-actions .btn, .top-actions .lang-select { padding: 7px 9px; font-size: 12px; }
+  .nav-tabs { gap: 10px; }
+  .nav-tab { padding: 9px 10px; font-size: 12px; }
+  .stats, .stats-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-card { padding: 12px 14px; }
+  .stat-value { font-size: 21px; }
+  .toolbar, .ops-toolbar, .ops-form { flex-direction: column; align-items: stretch; }
+  .toolbar .search, .search { width: 100%; }
+  .ai-header-actions { flex-wrap: wrap; }
+  .modal-actions { flex-wrap: wrap; }
+  .onboarding-steps { grid-template-columns: 1fr; }
+  .trend-grid { grid-template-columns: 1fr; }
+  .stream-detail-panel .trend-grid { grid-template-columns: 1fr; }
+  .player-overlay, .player-modal { padding: 8px; }
+}
 </style>
 </head>
 <body>
-<div class="container shell">
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="container shell" id="main-content" tabindex="-1">
   <header class="topbar">
     <div class="logo brand">
       <div class="brand-mark" aria-hidden="true">◈</div>
@@ -1195,6 +1271,11 @@ button, input, select, textarea { font: inherit; }
       <div class="live-indicator"><span class="dot live-dot"></span><span>API connected</span></div>
       <span id="server-version" class="server-version"></span>
       <span id="updated" class="clock"></span>
+      <select id="console-language" class="lang-select" aria-label="Language">
+        <option value="en">English</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+      <button class="theme-toggle" id="btn-theme" type="button" aria-label="Switch color theme" title="Switch color theme">◐</button>
       <button class="btn" id="btn-ai-workspace" onclick="openAIWorkspace()">AI Operations</button>
       <button class="btn btn-primary btn-publish" id="btn-publish" onclick="openPublishModal()">Open Publish Workspace</button>
       <form id="console-logout" action="/console/logout" method="post"><button class="btn" type="submit">Sign out</button></form>
@@ -1220,6 +1301,12 @@ button, input, select, textarea { font: inherit; }
         <button class="nav-tab" id="tab-gb28181" data-view="gb28181" role="tab" aria-selected="false" aria-controls="view-gb28181" tabindex="-1" hidden>GB28181</button>
         <button class="nav-tab" id="tab-sip" data-view="sip" role="tab" aria-selected="false" aria-controls="view-sip" tabindex="-1">SIP Calls</button>
         <button class="nav-tab" id="tab-storage" data-view="storage" role="tab" aria-selected="false" aria-controls="view-storage" tabindex="-1">Storage</button>
+      </div>
+    </div>
+    <div class="nav-group" id="nav-ai">
+      <div class="nav-group-label">AI</div>
+      <div class="nav-group-tabs">
+        <button class="nav-tab" id="tab-ai" data-view="ai" role="tab" aria-selected="false" aria-controls="view-ai" tabindex="-1">AI Operations</button>
       </div>
     </div>
     <div class="nav-group" id="nav-operations">
@@ -1613,10 +1700,11 @@ button, input, select, textarea { font: inherit; }
     </div>
   </div>
 
-  <div id="ai-workspace" class="ops-view ai-workspace" hidden>
+  <div id="view-ai" class="console-view ops-view ai-workspace" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden>
+  <div id="ai-workspace">
     <div class="ai-header">
       <div><div class="eyebrow">Workspace / AI operations</div><h1>AI Operations</h1><p class="heading-note">Moderation review, transcripts, analysis sessions, voice calls, quotas, and privacy consent.</p></div>
-      <div class="ai-header-actions"><button class="btn" type="button" id="ai-refresh">Refresh all</button><a class="back-link" id="ai-back-console" href="/console">&#8592; Back to Console</a></div>
+      <div class="ai-header-actions"><button class="btn" type="button" id="ai-refresh">Refresh all</button></div>
     </div>
     <div class="ops-error" id="ai-error" role="alert"></div>
 
@@ -1729,6 +1817,7 @@ button, input, select, textarea { font: inherit; }
       <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Status</th><th>Purposes</th><th>Updated</th><th>Updated by</th><th>Note</th><th>Actions</th></tr></thead><tbody id="ai-privacy-tbody"></tbody></table><div id="ai-privacy-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No stored consent records</div></div></div>
       <button class="btn btn-danger" id="ai-privacy-erase-all" type="button" data-permission="operator">Erase all consent records</button>
     </section>
+  </div>
   </div>
 </div>
 
@@ -1911,6 +2000,8 @@ button, input, select, textarea { font: inherit; }
 <script src="/console/static/yaml.min.js"></script>
 <script src="/console/static/console-core.js"></script>
 <script src="/console/static/console-i18n.js"></script>
+<script src="/console/static/console-i18n.zh-CN.js"></script>
+<script src="/console/static/console-theme.js"></script>
 <script src="/console/static/console-media.js"></script>
 <script src="/console/static/console-publish.js"></script>
 <script src="/console/static/console-management.js"></script>

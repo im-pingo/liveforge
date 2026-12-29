@@ -20,9 +20,15 @@ input { width: 100%; padding: 10px 14px; background: var(--bg); border: 1px soli
 input:focus { border-color: var(--accent); }
 button { width: 100%; padding: 10px; background: var(--accent); color: #fff; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
 button:hover { opacity: 0.9; }
+.lang-select { position: fixed; top: 16px; right: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<select id="console-language" class="lang-select" aria-label="Language">
+  <option value="en">English</option>
+  <option value="zh-CN">简体中文</option>
+</select>
 <div class="card">
   <div class="logo">
     <svg viewBox="0 0 28 28" fill="none"><rect width="28" height="28" rx="6" fill="#6c9eff" fill-opacity="0.15"/><path d="M8 10l4-3v14l-4-3V10zM14 7l6 4v6l-6 4V7z" fill="#6c9eff"/></svg>
@@ -37,6 +43,9 @@ button:hover { opacity: 0.9; }
     <button type="submit">Sign In</button>
   </form>
 </div>
+<script src="/console/static/console-i18n.js"></script>
+<script src="/console/static/console-i18n.zh-CN.js"></script>
+<script>initializeConsoleLanguage();</script>
 </body>
 </html>`)
 
@@ -61,9 +70,15 @@ input:focus { border-color: var(--accent); }
 button { width: 100%; padding: 10px; background: var(--accent); color: #fff; border: none; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
 button:hover { opacity: 0.9; }
 .error { background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); color: var(--red); padding: 10px 14px; border-radius: 6px; font-size: 13px; margin-bottom: 20px; }
+.lang-select { position: fixed; top: 16px; right: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 </style>
 </head>
 <body>
+<select id="console-language" class="lang-select" aria-label="Language">
+  <option value="en">English</option>
+  <option value="zh-CN">简体中文</option>
+</select>
 <div class="card">
   <div class="logo">
     <svg viewBox="0 0 28 28" fill="none"><rect width="28" height="28" rx="6" fill="#6c9eff" fill-opacity="0.15"/><path d="M8 10l4-3v14l-4-3V10zM14 7l6 4v6l-6 4V7z" fill="#6c9eff"/></svg>
@@ -79,5 +94,8 @@ button:hover { opacity: 0.9; }
     <button type="submit">Sign In</button>
   </form>
 </div>
+<script src="/console/static/console-i18n.js"></script>
+<script src="/console/static/console-i18n.zh-CN.js"></script>
+<script>initializeConsoleLanguage();</script>
 </body>
 </html>`)

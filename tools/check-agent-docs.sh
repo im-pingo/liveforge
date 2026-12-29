@@ -62,9 +62,11 @@ if [[ -f "$repo_root/agent-manifest.json" ]]; then
 
     jq -e '
       .operations.console.language == "en" and
-      .operations.console.views == ["Streams", "GB28181", "Config", "Cluster", "SIP Calls", "Storage", "Security"] and
+      .operations.console.languages == ["en", "zh-CN"] and
+      .operations.console.views == ["Streams", "GB28181", "AI Operations", "Config", "Cluster", "SIP Calls", "Storage", "Security"] and
+      .operations.console.groups.AI == ["AI Operations"] and
       .operations.console.recent_audit == "inside Security; not a separate tab"
-    ' "$repo_root/agent-manifest.json" >/dev/null || fail "manifest console tabs do not match the canonical seven-tab UI"
+    ' "$repo_root/agent-manifest.json" >/dev/null || fail "manifest console tabs do not match the canonical eight-tab UI"
 
     while IFS= read -r doc; do
       [[ -z "$doc" ]] && continue
@@ -78,7 +80,7 @@ if [[ -f "$repo_root/agent-manifest.json" ]]; then
   fi
 fi
 
-canonical_tabs='Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security'
+canonical_tabs='Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security'
 for file in README.md llms.txt llms-full.txt docs/PROGRESS.md; do
   require_text "$file" "$canonical_tabs"
   require_text "$file" 'Recent Audit is a surface inside Security, not a separate tab.'

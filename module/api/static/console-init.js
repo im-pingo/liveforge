@@ -1,6 +1,7 @@
 /* === Init === */
 initializeConsolePages();
 initializeConsoleLanguage();
+initializeConsoleTheme();
 document.getElementById("config-validate").addEventListener("click", validateConfigEditor);
 document.getElementById("config-apply").addEventListener("click", applyConfigEditor);
 document.getElementById("config-editor").addEventListener("input", function() {
@@ -32,13 +33,11 @@ applyManagementPermissions();
 bootstrapManagementRole();
 initializeShareModal();
 initializeOnboarding();
-switchTab("streams");
+initializeConsoleAI();
+switchTab(location.pathname === "/console/ai" ? "ai" : "streams");
 
 if (location.pathname === "/console/ai") {
-  stopActiveViewPolling();
-  document.body.classList.add("ai-route");
   refreshServerInfo();
-  initializeConsoleAI();
 } else if (location.pathname === "/console/publish") {
   stopActiveViewPolling();
   document.body.classList.add("publish-route");

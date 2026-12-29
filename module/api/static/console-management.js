@@ -1,7 +1,9 @@
 function formatDate(value) {
   if (!value || value === "0001-01-01T00:00:00Z") return "-";
   var date = new Date(value);
-  return isNaN(date.getTime()) ? "-" : date.toLocaleString();
+  if (isNaN(date.getTime())) return "-";
+  if (typeof consoleFormatDateTime === "function") return consoleFormatDateTime(date);
+  return date.toLocaleString();
 }
 
 function formatBytes(value) {
@@ -551,7 +553,8 @@ var activeViewRefreshers = {
   cluster: function(signal) { return Promise.all([refreshServerInfo(signal), refreshCluster(signal)]); },
   sip: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSIPCalls(signal)]); },
   storage: function(signal) { return Promise.all([refreshServerInfo(signal), refreshStorage(signal)]); },
-  security: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSecurity(signal)]); }
+  security: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSecurity(signal)]); },
+  ai: function(signal) { return refreshAIWorkspace(signal); }
 };
 
 function refreshActiveView() {
@@ -572,7 +575,7 @@ function stopActiveViewPolling() {
 
 function startActiveViewPolling() {
   stopActiveViewPolling();
-  if (document.hidden || consoleSessionExpired || document.body.classList.contains("ai-route")) return;
+  if (document.hidden || consoleSessionExpired) return;
   refreshActiveView();
   activeViewInterval = setInterval(refreshActiveView, 3000);
   if (activeTab === "streams" && selectedStreamKey) startStreamTrendPolling();
