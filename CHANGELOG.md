@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to LiveForge are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and releases use [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+GitHub release notes contain the full merged pull request list for each tag.
+
+## [Unreleased]
+
+### Added
+
+- CLI subcommands: `liveforge init` (safe starter configurations for the
+  `minimal`, `ai`, `live-commerce`, and `surveillance` profiles),
+  `liveforge doctor` (configuration, security, port, and tool checks), and
+  `liveforge token` (offline publish and subscribe tokens).
+- AI demo stack: sample publisher, mock analysis and voice backends, and
+  published example images.
+- Console first-login onboarding and AI Operations workspace navigation.
+- Watch and embed pages, the official browser player
+  (`/sdk/liveforge-player.js`), viewer tokens, QoE beacons and summary, and
+  Go, Python, and JavaScript SDK clients.
+- Console zh-CN localization, light/dark themes, responsive layout and
+  accessibility improvements, and a subtitle track selector in the console
+  player.
+- Stream detail charts and unified event timeline API and console view.
+- Manual moderation actions (mute, cut, slate) and console evidence previews.
+- Webhook notification templates (`json`, `slack`, `feishu`, `dingtalk`,
+  `wecom`) with platform signing, `POST /api/v1/notify/test`, and a Console
+  Config Notifications section with endpoint editing, test buttons, and alarm
+  rule examples.
+- Deployment assets: Helm chart under `deploy/helm/liveforge`, plain Kubernetes
+  manifests under `deploy/k8s`, a hardened systemd unit under `deploy/systemd`,
+  and a production Compose profile under `deploy/compose`.
+- Community files: `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+  issue and pull request templates, and Chinese documentation under
+  `docs/zh-CN/` with a full `README.zh-CN.md`.
+- Release pipeline publishes SBOMs and cosign signatures for images and
+  binaries.
+
+### Changed
+
+- The Docker image runs as unprivileged UID 10001 with `/data` as its home
+  directory, and ships its sample configuration readable by the service group.
+
+## [v0.1.0] - 2026-12-23
+
+First tagged release. Highlights from the merged pull requests:
+
+- Multi-protocol ingest and playback: RTMP (including Enhanced RTMP),
+  RTSP/RTSP-over-HTTP, SRT, HTTP-FLV, HLS, LL-HLS, DASH, fMP4, WebRTC
+  WHIP/WHEP, GB28181, and SIP.
+- Management API, web console, RBAC with named tokens, audit trail, MCP control
+  plane, and cluster relay.
+- Recording and DVR, on-demand snapshot and clip capture, HLS WebVTT subtitles,
+  burned subtitles, timed metadata, and audio dubbing renditions.
+- Out-of-process AI pipelines: analysis backends, moderation rules and review
+  queue, rolling transcripts, alarm enrichment, voice AI bridge, AIGC labeling,
+  tenant quotas, and privacy consent controls.
+- Runtime configuration sources, Prometheus metrics with optional OpenTelemetry
+  GenAI histograms, and Go/Python/JavaScript SDK clients.
+- Container images for linux/amd64 and linux/arm64 plus linux/darwin binaries
+  for amd64 and arm64.

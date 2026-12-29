@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/im-pingo/liveforge/security/advisories/new
+    about: Report security vulnerabilities privately; do not open a public issue.
+  - name: Documentation and recipes
+    url: https://github.com/im-pingo/liveforge/tree/main/docs/recipes
+    about: Setup, configuration, and operations recipes.

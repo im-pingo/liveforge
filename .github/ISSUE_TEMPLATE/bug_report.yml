@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a reproducible problem with LiveForge
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Remove secrets, tokens, private URLs, and recordings from logs and configuration before posting. For security vulnerabilities, use the private reporting form in the Security tab instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: LiveForge version
+      description: Output of `liveforge version` or the image tag.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is LiveForge running?
+      options:
+        - Built from source
+        - Docker image
+        - Docker Compose (development)
+        - Docker Compose (production profile)
+        - Helm chart
+        - systemd
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, architecture, Go version if building from source, and browser for Console issues.
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include commands, configuration (redacted), stream keys, protocols, and relevant log lines.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Output of `liveforge doctor -c <config>` and any relevant API responses or metrics, with secrets removed.
+      render: shell
+    validations:
+      required: false

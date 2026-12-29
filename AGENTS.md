@@ -16,7 +16,7 @@ Every source change must include an explicit documentation impact check. A behav
 - Update `agent-manifest.json` when capabilities, prerequisites, ports, install methods, security posture, support status, or verification commands change.
 - Update `llms-full.txt` when a user or agent needs new project facts or a new workflow.
 - Update `llms.txt` when a top-level project description or discovery link changes.
-- Update `README.md` for user-visible behavior and quick starts. Legacy localized documentation paths are English pointers to the maintained documents.
+- Update `README.md` for user-visible behavior and quick starts. Maintained Simplified Chinese documentation lives in `README.zh-CN.md` and `docs/zh-CN/`; update it with the English README and `docs/` when quick starts, the console, configuration, deployment, migration, or AI operations change.
 - Update `docs/api/openapi.yaml` for REST or WebRTC HTTP contract changes.
 - Update `docs/config/config.schema.json` and a recipe for configuration changes.
 - Add or update a recipe under `docs/recipes/` for a new supported workflow.

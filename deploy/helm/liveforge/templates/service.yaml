@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "liveforge.fullname" . }}
+  labels:
+    {{- include "liveforge.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "liveforge.selectorLabels" . | nindent 4 }}
+  ports:
+    {{- $ports := .Values.service.ports }}
+    {{- range $key := .Values.service.enabledPorts }}
+    {{- if not (hasKey $ports $key) }}
+    {{- fail (printf "service.enabledPorts references unknown port %q" $key) }}
+    {{- end }}
+    - name: {{ include "liveforge.portName" $key }}
+      port: {{ index $ports $key }}
+      targetPort: {{ include "liveforge.portName" $key }}
+      protocol: {{ include "liveforge.portProtocol" $key }}
+    {{- end }}

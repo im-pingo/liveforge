@@ -1,0 +1,208 @@
+# Default values for the LiveForge Helm chart.
+# The chart renders a hardened starter configuration (token auth enabled,
+# console login from a Secret, metrics enabled) and merges `config` over it.
+# Override individual LiveForge settings under `config:`; the result is
+# validated by `liveforge doctor` and the server's config loader.
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: ghcr.io/im-pingo/liveforge
+  # Defaults to .Chart.AppVersion when empty.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# LiveForge keeps streams in memory and optionally persists recordings,
+# captures, DVR, and audit logs on a volume. Run one replica per volume unless
+# you configure cluster relay explicitly.
+replicaCount: 1
+
+strategy:
+  type: Recreate
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  fsGroup: 10001
+
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  # The runtime image keeps /etc/liveforge and /data writable only through
+  # mounted volumes; enable a read-only root filesystem if your setup does not
+  # need scratch space outside /tmp and /data.
+  readOnlyRootFilesystem: false
+
+service:
+  type: ClusterIP
+  annotations: {}
+  # Ports exposed by the Service. Protocol media ports that are not needed can
+  # be removed from the rendered Service with `service.enabledPorts`.
+  ports:
+    api: 8090
+    httpStream: 8080
+    rtmp: 1935
+    rtsp: 8554
+    webrtc: 8443
+    srt: 6000
+    sip: 5060
+    dvr: 8070
+    metrics: 9090
+  enabledPorts:
+    - api
+    - httpStream
+    - rtmp
+    - rtsp
+    - webrtc
+    - srt
+    - sip
+    - dvr
+    - metrics
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: liveforge.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClassName: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 10Gi
+  annotations: {}
+
+metrics:
+  serviceMonitor:
+    enabled: false
+    namespace: ""
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+    relabelings: []
+    metricRelabelings: []
+
+# Credentials used by the rendered default configuration through environment
+# variable placeholders (${LIVEFORGE_API_TOKEN}, ${LIVEFORGE_CONSOLE_PASSWORD},
+# ${LIVEFORGE_PUBLISH_SECRET}, ${LIVEFORGE_SUBSCRIBE_SECRET}). Leave values
+# empty to generate random credentials once; upgrades reuse the existing
+# Secret. Set existingSecret to manage the Secret yourself; it must contain the
+# keys api-token, console-password, publish-secret, and subscribe-secret.
+secrets:
+  existingSecret: ""
+  apiToken: ""
+  consolePassword: ""
+  publishSecret: ""
+  subscribeSecret: ""
+
+extraEnv: []
+extraEnvFrom: []
+
+# LiveForge configuration document. Merged over the built-in defaults in
+# templates/configmap.yaml, so only the keys you want to change are required.
+# See docs/config/config.schema.json for every supported field.
+config: {}
+
+# Default configuration merged with .Values.config. Kept here (not in the
+# templates) so `helm show values` documents the effective defaults.
+defaultConfig:
+  server:
+    name: liveforge
+    log_level: info
+  api:
+    enabled: true
+    listen: ":8090"
+    auth:
+      bearer_token: "${LIVEFORGE_API_TOKEN}"
+    console:
+      username: admin
+      password: "${LIVEFORGE_CONSOLE_PASSWORD}"
+      role: admin
+    audit:
+      max_entries: 1000
+      path: /data/audit.jsonl
+  auth:
+    enabled: true
+    publish:
+      mode: token
+      token:
+        secret: "${LIVEFORGE_PUBLISH_SECRET}"
+    subscribe:
+      mode: token
+      token:
+        secret: "${LIVEFORGE_SUBSCRIBE_SECRET}"
+  rtmp:
+    enabled: true
+    listen: ":1935"
+  rtsp:
+    enabled: true
+    listen: ":8554"
+  http_stream:
+    enabled: true
+    listen: ":8080"
+    cors: true
+    llhls:
+      enabled: true
+  webrtc:
+    enabled: true
+    listen: ":8443"
+    ice_lite: true
+    udp_port_range: [20000, 30000]
+  srt:
+    enabled: true
+    listen: ":6000"
+  record:
+    enabled: false
+    path: /data/record/{date}/{stream_key}_{time}.{ext}
+  capture:
+    enabled: false
+    output_dir: /data/captures
+  dvr:
+    enabled: false
+    listen: ":8070"
+    path: /data/dvr/{stream_key}
+  metrics:
+    enabled: true
+    listen: ":9090"
+    path: /metrics
+
+probes:
+  liveness:
+    enabled: true
+    path: /api/v1/server/health
+    initialDelaySeconds: 10
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    enabled: true
+    path: /api/v1/server/health
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

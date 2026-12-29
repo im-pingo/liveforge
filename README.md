@@ -8,17 +8,49 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml/badge.svg)](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml)
 
----
-
-**[Wiki Documentation](../../wiki)**
-
-*Full guides on deployment, configuration, cluster topologies, GB28181, audio transcoding, and more.*
+**[Documentation](docs/README.md)** · **[Quickstart](docs/quickstart.md)** · **[FAQ](docs/faq.md)** · **[简体中文](README.zh-CN.md)**
 
 </div>
 
 ---
 
 LiveForge is a modular live streaming media server that ingests, transmuxes, and delivers audio/video in real time. It supports RTMP, RTSP, SRT, WebRTC (WHIP/WHEP), HLS, LL-HLS, DASH, HTTP-FLV, FMP4, GB28181, and WebSocket streaming from one server binary. The default build has no native FFmpeg requirement; optional audio transcoding requires the `audiocodec` build tag, CGO, and FFmpeg/libav libraries.
+
+![LiveForge Console: Streams live inventory with the 60-second trend detail row](docs/images/console-streams.png)
+
+## Five-Minute Quickstart
+
+1. **Start the server** — run a released image (verify the tag exists and prefer a versioned release over `latest`), or build from source:
+
+   ```bash
+   docker run -d --name liveforge \
+     -p 1935:1935 -p 8554:8554 -p 8080:8080 -p 8443:8443 \
+     -p 6000:6000 -p 5060:5060/udp -p 8090:8090 \
+     ghcr.io/im-pingo/liveforge:vX.Y.Z
+   ```
+
+   ```bash
+   git clone https://github.com/im-pingo/liveforge.git
+   cd liveforge
+   go build -o liveforge ./cmd/liveforge
+   ./liveforge -c configs/liveforge.yaml
+   ```
+
+2. **Publish a test stream**:
+
+   ```bash
+   ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 \
+     -c:v libx264 -preset veryfast -tune zerolatency -g 50 -pix_fmt yuv420p \
+     -c:a aac -f flv rtmp://localhost:1935/live/demo
+   ```
+
+3. **Watch it** — open `http://localhost:8090/watch/live/demo`, or use `http://localhost:8080/live/demo.m3u8` (HLS), `http://localhost:8080/live/demo.flv` (HTTP-FLV), or `http://localhost:8080/live/demo.mpd` (DASH).
+
+4. **Open the Console** — `http://localhost:8090/console` (the sample configuration uses `admin` / `admin`; `liveforge init` prints a generated password). Add `?lang=zh-CN` or use the topbar language selector for Simplified Chinese.
+
+> The sample configuration `configs/liveforge.yaml` is for local development. It disables authentication and TLS and uses the development console credentials `admin/admin`; never use it for public exposure. For anything beyond local evaluation, generate a token-authenticated configuration with `liveforge init` (see [Quick Start](#quick-start)) or use the deployment assets under [`deploy/`](deploy).
+
+Full steps: [docs/quickstart.md](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [README.zh-CN.md](README.zh-CN.md) · [FAQ and troubleshooting](docs/faq.md) · [Documentation index](docs/README.md).
 
 ## Highlights
 
@@ -37,6 +69,10 @@ LiveForge is a modular live streaming media server that ingests, transmuxes, and
 ## AI Architecture And Capabilities
 
 LiveForge treats AI as an externalized capability plane. The server is the media bus, the policy point, and the control plane; models, ASR, vision, LLM, and TTS run outside the process. Every AI feature is optional, bounded, and disabled by default. The result is a single Go binary that can analyze media, moderate content, transcribe speech, capture evidence, enrich alarms, and bridge voice agents without embedding a model runtime or putting inference on the media path.
+
+![LiveForge Console AI Operations workspace: moderation review queue, recent captures, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent](docs/images/console-ai-operations.png)
+
+Chinese guides: [AI 运维指南](docs/zh-CN/ai-operations.md) · [控制台指南](docs/zh-CN/console.md) · [部署指南](docs/zh-CN/deployment.md) · [配置指南](docs/zh-CN/configuration.md).
 
 ### Design Principles
 
@@ -827,11 +863,25 @@ The first command skips FFmpeg-tagged transcoding integration tests. The second 
 
 ## Documentation
 
-> **📖 Full documentation is on the [GitHub Wiki](../../wiki).**
+Start with the [documentation index](docs/README.md), organized into Quickstart, Guides, Recipes, Reference, and Concepts. Primary guides are also available in Simplified Chinese: [中文文档](docs/zh-CN/README.md) and [README.zh-CN.md](README.zh-CN.md).
+
+| Need | Read |
+|------|------|
+| First stream in five minutes | [Quickstart](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) |
+| Deploy to production | [Helm chart](deploy/helm/liveforge/README.md) · [Kubernetes manifests](deploy/k8s/README.md) · [systemd](deploy/systemd/README.md) · [production Compose](deploy/compose/README.md) · [deployment guide](docs/zh-CN/deployment.md) |
+| Migrate from SRS or MediaMTX | [Migration guide](docs/migrate-from-srs-mediamtx.md) · [中文迁移指南](docs/zh-CN/migrate-from-srs-mediamtx.md) |
+| Configure and operate | [Configuration](docs/zh-CN/configuration.md) · [Console](docs/zh-CN/console.md) · [AI operations](docs/zh-CN/ai-operations.md) · [FAQ and troubleshooting](docs/faq.md) · [中文 FAQ](docs/zh-CN/faq.md) |
+| Release contents and verification | [Release verification](docs/recipes/release-verification.md) · [FAQ: release contents and cosign verification](docs/faq.md#what-does-a-release-contain) |
+
+A release attaches the Linux (amd64/arm64) and macOS (amd64/arm64) binaries, `SHA256SUMS`, cosign signature bundles (`.bundle`) for each binary and the checksum file, and SPDX SBOMs (`*.spdx.json`) for the main container image and the source tree. Container images are signed keyless by digest. See [release verification](docs/recipes/release-verification.md) for the commands.
 
 For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
 
 Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
+
+Community: [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md), and [issue templates](.github/ISSUE_TEMPLATE).
+
+Additional material on the GitHub Wiki:
 
 | Topic | Documentation |
 |-------|---------------|

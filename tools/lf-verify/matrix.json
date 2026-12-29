@@ -168,6 +168,13 @@
       {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientCreateWatchToken"},
       {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientQoEReportAndSummary"},
       {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestVerifyWebhookSignature"}
+    ],
+    "event_timeline": [
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRingBoundsOrderAndFilters"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleEventTimelineValidationAndEmpty"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRecordsBoundedRedactedEvents"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRouteRegistered"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleStreamDetailTimelineAndAuxiliaryCharts"}
     ]
   },
   "benchmarks": [

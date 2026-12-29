@@ -7,6 +7,7 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
 
 jobs:
   release:
@@ -36,6 +37,7 @@ jobs:
         run: echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
+        id: image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -49,6 +51,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build and push example analyze backend image
+        id: image_analyze
         uses: docker/build-push-action@v7
         with:
           context: examples/ai-backends/analyze
@@ -61,6 +64,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=example-analyze
 
       - name: Build and push example voice backend image
+        id: image_voice
         uses: docker/build-push-action@v7
         with:
           context: examples/ai-backends/voice
@@ -73,6 +77,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=example-voice
 
       - name: Build and push example demo publisher image
+        id: image_publisher
         uses: docker/build-push-action@v7
         with:
           context: examples/ai-backends/publisher
@@ -83,6 +88,20 @@ jobs:
             ghcr.io/im-pingo/liveforge-demo-publisher:latest
           cache-from: type=gha,scope=example-publisher
           cache-to: type=gha,mode=max,scope=example-publisher
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign container images
+        env:
+          LIVEFORGE_IMAGE: ghcr.io/im-pingo/liveforge@${{ steps.image.outputs.digest }}
+          ANALYZE_IMAGE: ghcr.io/im-pingo/liveforge-analyze-backend@${{ steps.image_analyze.outputs.digest }}
+          VOICE_IMAGE: ghcr.io/im-pingo/liveforge-voice-backend@${{ steps.image_voice.outputs.digest }}
+          PUBLISHER_IMAGE: ghcr.io/im-pingo/liveforge-demo-publisher@${{ steps.image_publisher.outputs.digest }}
+        run: |
+          for ref in "$LIVEFORGE_IMAGE" "$ANALYZE_IMAGE" "$VOICE_IMAGE" "$PUBLISHER_IMAGE"; do
+            cosign sign --yes "$ref"
+          done
 
       - name: Build release binaries
         run: |
@@ -96,6 +115,31 @@ jobs:
               -ldflags "-s -w -X main.version=${{ steps.tag.outputs.version }}" \
               -o "$output" ./cmd/liveforge
           done
+          (cd dist && shasum -a 256 liveforge-* > SHA256SUMS)
+
+      - name: Sign release binaries
+        run: |
+          for file in dist/liveforge-linux-amd64 dist/liveforge-linux-arm64 dist/liveforge-darwin-amd64 dist/liveforge-darwin-arm64 dist/SHA256SUMS; do
+            cosign sign-blob --yes --bundle "${file}.bundle" "$file"
+          done
+
+      - name: Generate container image SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ghcr.io/im-pingo/liveforge@${{ steps.image.outputs.digest }}
+          format: spdx-json
+          output-file: dist/liveforge-image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate source SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/liveforge-source.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

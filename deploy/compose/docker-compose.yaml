@@ -1,0 +1,53 @@
+# Production Compose profile for LiveForge.
+# Usage (from this directory):
+#   cp .env.example .env && edit .env
+#   docker compose up -d
+# The development stack lives in the repository root docker-compose.yaml and
+# disables auth and TLS; do not expose it publicly.
+name: liveforge
+
+services:
+  liveforge:
+    image: ghcr.io/im-pingo/liveforge:${LIVEFORGE_VERSION:-v0.1.0}
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - .env
+    ports:
+      - "8090:8090"       # API + Web Console (put behind a TLS reverse proxy)
+      - "1935:1935"       # RTMP
+      - "8554:8554"       # RTSP
+      - "8080:8080"       # HTTP-FLV / HLS / LL-HLS / DASH
+      - "8443:8443"       # WebRTC signaling (WHIP/WHEP)
+      - "6000:6000/udp"   # SRT
+      - "5060:5060/udp"   # SIP (GB28181, voice AI)
+      # WebRTC ICE media uses UDP 20000-30000 (webrtc.udp_port_range).
+      # Uncomment to publish WebRTC directly from the host; otherwise put a
+      # host-network or LoadBalancer deployment in front and set
+      # webrtc.candidates accordingly.
+      # - "20000-30000:20000-30000/udp"
+      # - "9090:9090"     # Prometheus metrics (keep internal or scrape on the network)
+    volumes:
+      - ./liveforge.yaml:/etc/liveforge/liveforge.yaml:ro
+      - liveforge-data:/data
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/liveforge", "doctor", "-c", "/etc/liveforge/liveforge.yaml", "--skip-ports"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  liveforge-data:

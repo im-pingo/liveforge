@@ -2,7 +2,7 @@
 
 > Source-aligned project status. Update this file only after implementation and a passing verification path exist.
 >
-> Last updated: 2026-12-25
+> Last updated: 2026-12-29
 
 ## Current Status
 
@@ -252,8 +252,11 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
   -coverprofile=coverage.out -covermode=atomic ./...
 ```
 
-- GitHub Actions uses Node 24-compatible action majors: checkout/setup-go/upload-artifact v7, Docker setup-buildx/login v4, build-push v7, golangci-lint v9, and action-gh-release v3.
+- GitHub Actions uses Node 24-compatible action majors: checkout/setup-go/upload-artifact v7, Docker setup-buildx/login v4, build-push v7, golangci-lint v9, action-gh-release v3, sbom-action v0 (Node 24), and the composite cosign-installer v4.
 - Release binaries cover linux/darwin on amd64/arm64 with the portable no-CGO profile. The tagged Docker build contains the FFmpeg audio profile.
+- The Release workflow signs the LiveForge image and the example backend images with cosign keyless signing (GitHub OIDC), signs the four binaries and `SHA256SUMS` as `.bundle` blobs, generates SPDX JSON SBOMs for the container image and the source tree, and publishes them with the GitHub Release. Verification commands are in `docs/recipes/release-verification.md`.
+- Deployment assets: a Helm chart (`deploy/helm/liveforge`: Deployment, Service, Ingress, PVC, ServiceAccount, ServiceMonitor, and a hardened starter config in `values.yaml`), single-file Kubernetes manifests (`deploy/k8s/liveforge.yaml`), a systemd unit with environment and config examples (`deploy/systemd`), and a production Compose profile (`deploy/compose`: read-only root filesystem, non-root UID 10001, dropped capabilities, `no-new-privileges`, and a healthcheck). The container image runs as non-root UID 10001 with `/data` as its state volume. `config/deploy_assets_test.go` loads every shipped config through `config.Load` and checks the release workflow's signing, SBOM, and action-major contract.
+- Documentation: `docs/README.md` indexes the docs in Quickstart, Guides, Recipes, Reference, and Concepts; `docs/quickstart.md`, `docs/faq.md`, and `docs/migrate-from-srs-mediamtx.md` cover the five-minute path, common questions, and migration from SRS or MediaMTX; `README.zh-CN.md` and `docs/zh-CN/` hold the maintained Simplified Chinese docs; README screenshots live in `docs/images/`. Community files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue templates, and a pull request template.
 
 ## Completion Evidence
 
@@ -282,6 +285,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 | WHIP/WHEP HTTP conformance | `module/webrtc/standards_test.go` (`TestWHIPAndWHEPResourcesAnswerGETWithoutContent`, `TestWHEPHeadAdvertisesDiscoveryProfile`, `TestOptionsAdvertisesAcceptedMediaTypes`, `TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer`, `TestSessionURLIsNotThePublisherOrSubscriberID`, `TestSDPContentTypeIsMatchedAsAMediaType`, `TestWHEPAnswerIsSendonlyForSendrecvOffer`, `TestBundleOnlySectionsCountAsActiveMedia`, `TestWHEPNotLiveReturnsConflictWithRetryAfter`, `TestWHEPGenerationRacesAreAnsweredAsNotLive`, `TestWHIPRejectsUnsupportedTrackCountsWith422`, `TestSessionPatchFollowsTrickleICESemantics`, `TestTrickleBudgetStopsApplyingCandidates`, `TestTrickleCandidateBudgetIsPerSession`, `TestTrickleFragmentParserBoundsInput`, `TestCandidateSyntaxFollowsRFC8839`, `TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia`, `TestPeerConnectionTerminalStatesCloseSessions`, `TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly`), `module/webrtc/session_release_test.go` (`TestCleanClientCloseReleasesSessions`, `TestDTLSFailureReleasesWHIPSession`), `module/webrtc/reload_test.go` (`TestOnReloadReplacesSignalingRateLimiter`), `core/stream_test.go` (`TestAddSubscriberForGenerationReportsInactiveGeneration`), `module/api/openapi_contract_test.go` (`TestOpenAPIIncludesMiddlewareResponseStatuses`), and `docs/recipes/webrtc-whip-whep-conformance.md` |
 | GB28181 voice broadcast, alarm announcements, and upper-platform cascade | `module/gb28181/broadcast_test.go` (`TestBroadcastStreamsG711ToDevice`, `TestBroadcastTimesOutWithoutInvite`, `TestBroadcastSpoofedInviteIsNotClaimed`), `module/gb28181/broadcast_audio_test.go`, `module/gb28181/tts_test.go`, `module/gb28181/cascade_test.go` (`TestCascadeRegisterAnswersDigestChallenge`, `TestCascadeInviteRelaysDownstreamDevice`, `TestCascadeDownstreamCloseSendsByeUpward`, `TestCascadeIsFromUpper`), `module/gb28181/cascade_digest_test.go`, `module/alarmenrich/broadcast_test.go`, `module/sip/dispatch_test.go`, `config/gb28181_test.go`, and `docs/recipes/gb28181-voice-broadcast-cascade.md` |
 | Viewer pages, watch tokens, QoE, and SDK clients | `module/api/watch_test.go` (`TestHandleWatchTokenMintsVerifiableToken`, `TestWatchPageRendersPlayerConfig`, `TestEmbedPageIsMinimalAndNoIndex`, `TestSDKHandlerServesAllowlistedAssets`, `TestWatchEmbedAndQoERoutesWithAPIAuth`), `module/api/qoe_test.go` (`TestHandleQoEReportAndSummary`, `TestQoEPublicBeaconPassesSecurityHandler`), `module/api/console_share_test.go`, `module/api/simulcast_api_test.go`, `pkg/authtoken/authtoken_test.go`, `sdk/go/liveforge/liveforge_test.go`, `sdk/python/tests/test_liveforge.py`, and `docs/recipes/watch-embed-player.md` |
+| Deployment assets, release signing/SBOM, and Chinese documentation | `config/deploy_assets_test.go` (`TestDeployComposeConfigLoads`, `TestDeploySystemdConfigLoads`, `TestDeployKubernetesManifestConfigLoads`, `TestHelmChartDefaultConfigLoads`, `TestReleaseWorkflowSignsAndPublishesSBOMs`) and `docs/recipes/release-verification.md` |
 
 ## Operations Documentation
 
@@ -302,6 +306,11 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - GB28181 voice broadcast and upper-platform cascade: `docs/recipes/gb28181-voice-broadcast-cascade.md`
 - Watch/embed pages, official player, viewer tokens, QoE, and SDK clients: `docs/recipes/watch-embed-player.md`
 - Webhook notifications, templates, signing, and Console Config UI: `docs/recipes/notifications.md`
+- Documentation index: `docs/README.md`
+- Quickstart, FAQ, and SRS/MediaMTX migration: `docs/quickstart.md`, `docs/faq.md`, `docs/migrate-from-srs-mediamtx.md`
+- Simplified Chinese documentation: `README.zh-CN.md`, `docs/zh-CN/`
+- Deployment assets: `deploy/helm/liveforge/README.md`, `deploy/k8s/README.md`, `deploy/systemd/README.md`, `deploy/compose/README.md`
+- Community files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`
 
 Every operations recipe uses loopback-safe examples, authenticated requests, expected success/failure codes, diagnostics/metrics, rollback, and recovery. Each warns that `configs/liveforge.yaml` disables TLS/auth and uses `admin/admin`, so it must never be publicly exposed unchanged.
 

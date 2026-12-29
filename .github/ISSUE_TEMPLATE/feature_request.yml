@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest a new capability or improvement for LiveForge
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Check the README, `docs/recipes/`, and existing issues first to see whether the capability already exists or is planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, configuration, API, or Console change you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds, other tools, or approaches you considered.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Ingest protocols (RTMP/RTSP/SRT/WebRTC/GB28181/SIP)
+        - Playback and delivery (HLS/DASH/FLV/player/SDK)
+        - AI pipelines (analysis/moderation/transcript/voice/AIGC)
+        - Console and management API
+        - Deployment and operations (Helm/Docker/systemd/cluster)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Links, standards, or examples from other products that clarify the request.
+    validations:
+      required: false

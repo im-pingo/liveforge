@@ -15,6 +15,19 @@
     "full_summary": "llms-full.txt",
     "api": "docs/api/openapi.yaml",
     "config_schema": "docs/config/config.schema.json",
+    "docs_index": "docs/README.md",
+    "quickstart": "docs/quickstart.md",
+    "faq": "docs/faq.md",
+    "migration": "docs/migrate-from-srs-mediamtx.md",
+    "chinese_readme": "README.zh-CN.md",
+    "chinese_docs": "docs/zh-CN/",
+    "deploy_helm": "deploy/helm/liveforge/README.md",
+    "deploy_kubernetes": "deploy/k8s/README.md",
+    "deploy_systemd": "deploy/systemd/README.md",
+    "deploy_compose": "deploy/compose/README.md",
+    "changelog": "CHANGELOG.md",
+    "contributing": "CONTRIBUTING.md",
+    "security": "SECURITY.md",
     "recipes": "docs/recipes/"
   },
   "open_review": {
@@ -449,6 +462,29 @@
       ],
       "audio_transcoding": false,
       "availability": "Requires a v* tag and a completed GitHub Release workflow; use a source or Docker audiocodec build for audio transcoding"
+    },
+    {
+      "id": "helm",
+      "status": "available",
+      "command": "helm install liveforge deploy/helm/liveforge --namespace liveforge --create-namespace",
+      "docs": "deploy/helm/liveforge/README.md"
+    },
+    {
+      "id": "kubernetes",
+      "status": "available",
+      "command": "kubectl apply -f deploy/k8s/liveforge.yaml",
+      "docs": "deploy/k8s/README.md"
+    },
+    {
+      "id": "systemd",
+      "status": "available",
+      "docs": "deploy/systemd/README.md"
+    },
+    {
+      "id": "compose-production",
+      "status": "available",
+      "command": "cd deploy/compose && cp .env.example .env && docker compose up -d",
+      "docs": "deploy/compose/README.md"
     }
   ],
   "verification": {

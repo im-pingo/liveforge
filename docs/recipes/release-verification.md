@@ -44,7 +44,7 @@ Every command must exit 0. `go test ./...` is the no-native-dependency quick che
 
 `govulncheck` must report no vulnerabilities reachable from LiveForge code; advisories in required modules that the code does not call are informational. The Vulnerability Scan workflow repeats both scans weekly and on every pull request.
 
-Verify workflow action majors remain Node 24-compatible: checkout/setup-go/upload-artifact v7, setup-buildx/login v4, build-push v7, golangci-lint v9, and action-gh-release v3. Do not add `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
+Verify workflow action majors remain Node 24-compatible: checkout/setup-go/upload-artifact v7, setup-buildx/login v4, build-push v7, golangci-lint v9, and action-gh-release v3. The release workflow also uses cosign-installer v4 (a composite action with shell steps only) and sbom-action v0 (Node 24). Do not add `ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION`.
 
 ## Verify Published Artifacts
 
@@ -58,6 +58,36 @@ docker manifest inspect "ghcr.io/im-pingo/liveforge:$LIVEFORGE_VERSION" >/dev/nu
 ```
 
 These commands must exit 0 and show the expected tag/assets before the image or binaries are described as available. A missing release/image is expected before the first successful tagged workflow and must not be papered over with `latest`.
+
+### Signatures And SBOMs
+
+A successful release workflow signs every pushed image by digest with Sigstore cosign keyless signing (GitHub OIDC, `id-token: write`, no long-lived key) and attaches these release assets:
+
+| Asset | Contents |
+| --- | --- |
+| `liveforge-linux-amd64`, `liveforge-linux-arm64`, `liveforge-darwin-amd64`, `liveforge-darwin-arm64` | Portable release binaries (no audio transcoding) |
+| `SHA256SUMS` | SHA-256 checksums of the four binaries |
+| `<binary>.bundle`, `SHA256SUMS.bundle` | cosign keyless signature bundles for each binary and for the checksum file |
+| `liveforge-image.spdx.json` | SPDX JSON SBOM of the `ghcr.io/im-pingo/liveforge` container image |
+| `liveforge-source.spdx.json` | SPDX JSON SBOM of the source tree |
+
+Verify the image signature, the binary signature, and the checksums:
+
+```bash
+cosign verify "ghcr.io/im-pingo/liveforge:$LIVEFORGE_VERSION" \
+  --certificate-identity-regexp '^https://github.com/im-pingo/liveforge/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+gh release download "$LIVEFORGE_VERSION" --dir dist \
+  --pattern 'liveforge-*' --pattern 'SHA256SUMS*'
+cosign verify-blob dist/liveforge-linux-amd64 \
+  --bundle dist/liveforge-linux-amd64.bundle \
+  --certificate-identity-regexp '^https://github.com/im-pingo/liveforge/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+(cd dist && shasum -a 256 -c SHA256SUMS)
+```
+
+The certificate identity must match this repository's `release.yml` workflow and the tag ref; do not accept another identity or issuer. Example backend images (`liveforge-analyze-backend`, `liveforge-voice-backend`, `liveforge-demo-publisher`) are signed the same way.
 
 For an authenticated private GHCR package:
 

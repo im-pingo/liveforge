@@ -1,0 +1,41 @@
+LiveForge {{ .Chart.AppVersion }} has been installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. Open the Console (management API listener on port {{ index .Values.service.ports "api" }}):
+
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+   http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/console
+{{- end }}
+{{- else if eq .Values.service.type "ClusterIP" }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "liveforge.fullname" . }} {{ index .Values.service.ports "api" }}:{{ index .Values.service.ports "api" }}
+   then open http://127.0.0.1:{{ index .Values.service.ports "api" }}/console
+{{- else }}
+   Open http://<external-address>:{{ index .Values.service.ports "api" }}/console
+{{- end }}
+
+2. Read the generated console password and API token from the Secret:
+
+   kubectl -n {{ .Release.Namespace }} get secret {{ include "liveforge.secretName" . }} \
+     -o go-template='console password: {{ "{{" }} index .data "console-password" | base64decode {{ "}}" }}{{ "\n" }}api token: {{ "{{" }} index .data "api-token" | base64decode {{ "}}" }}{{ "\n" }}'
+
+   Console user: admin (override config.api.console.username to change it).
+{{- if not .Values.secrets.existingSecret }}
+   This chart generated random credentials and reuses them on upgrades; set
+   secrets.existingSecret to manage them yourself.
+{{- end }}
+
+3. Health check:
+
+   curl http://<api-address>:{{ index .Values.service.ports "api" }}/api/v1/server/health
+
+Notes:
+- The rendered config enables token auth for publish/subscribe, RTMP, RTSP,
+  HTTP-FLV/HLS/LL-HLS, WebRTC, SRT, and Prometheus metrics. Recordings,
+  captures, DVR, and AI modules are disabled until you enable them under
+  `config:` and apply the change (config changes reload from the ConfigMap
+  within runtime.poll_interval, or immediately through the Console).
+- WebRTC ICE media uses UDP {{ index .Values.defaultConfig.webrtc.udp_port_range 0 }}-{{ index .Values.defaultConfig.webrtc.udp_port_range 1 }}
+  outside this Service; expose it through host networking, a LoadBalancer, or
+  configure webrtc.candidates for your network.
+- The data volume is mounted at /data for recordings, captures, DVR, and the
+  audit log. It is not shared between replicas.
