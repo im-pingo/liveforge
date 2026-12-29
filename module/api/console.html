@@ -993,6 +993,21 @@ button, input, select, textarea { font: inherit; }
 .empty-state { padding: 80px 20px; text-align: center; }
 .empty-title { font-size: 15px; color: var(--muted); margin-bottom: 6px; }
 .empty-sub { font-size: 13px; color: var(--dim); }
+/* First-login onboarding */
+.onboarding { border: 1px solid var(--line); background: linear-gradient(135deg, rgba(97,224,193,.08), var(--ink-2) 55%); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+.onboarding[hidden] { display: none; }
+.onboarding-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.onboarding-eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mint); margin-bottom: 4px; }
+.onboarding-head h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
+.onboarding-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; counter-reset: onboarding; }
+.onboarding-step { border: 1px solid var(--line); background: var(--ink); border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--muted); }
+.onboarding-step-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.onboarding-step p { margin: 0 0 8px; line-height: 1.5; }
+.onboarding-step code { display: block; background: var(--surface2); border-radius: 4px; padding: 6px 8px; font-size: 11px; color: var(--text2); overflow-wrap: anywhere; margin-bottom: 8px; }
+.onboarding-step .btn { padding: 5px 10px; font-size: 12px; }
+.onboarding-step a { color: var(--mint); }
+.onboarding-note { display: block; font-size: 12px; color: var(--dim); }
+@media (max-width: 900px) { .onboarding-steps { grid-template-columns: 1fr; } }
 .ops-section, .ops-card, .table-wrap, .modal, .player-modal { border-color: var(--line); background: var(--ink-2); }
 .ops-section { border-radius: var(--radius); }
 .ops-input, .ops-form input, .ops-form select, .ops-form textarea, .publish-form-row input, .publish-form-row select { border-color: var(--line) !important; background: var(--ink) !important; color: var(--text); border-radius: 5px; }
@@ -1247,6 +1262,33 @@ button, input, select, textarea { font: inherit; }
     <input class="search" type="text" id="stream-search" placeholder="Search stream key" aria-label="Search stream key" oninput="refresh()">
     <span class="toolbar-meta">Rows keep their width while GOP cache updates.</span>
   </div>
+
+  <section id="onboarding" class="onboarding" aria-labelledby="onboarding-title" hidden>
+    <div class="onboarding-head">
+      <div>
+        <div class="onboarding-eyebrow">First-login guide</div>
+        <h2 id="onboarding-title">Go live in three steps</h2>
+      </div>
+      <button type="button" class="btn" id="onboarding-dismiss">Dismiss</button>
+    </div>
+    <ol class="onboarding-steps">
+      <li class="onboarding-step" data-onboarding-step="push">
+        <div class="onboarding-step-title">1. Push a stream</div>
+        <p>Send an RTMP source to this server, or publish from the browser with the <a href="/console/publish">broadcaster</a>.</p>
+        <code id="onboarding-push-command">ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset veryfast -tune zerolatency -g 50 -c:a aac -f flv rtmp://HOST:1935/live/demo</code>
+        <button type="button" class="btn" id="onboarding-copy">Copy command</button>
+        <span class="onboarding-note">If publish authentication is enabled, append <code>?token=TOKEN</code> from <code>liveforge token --action publish --stream live/demo</code>.</span>
+      </li>
+      <li class="onboarding-step" data-onboarding-step="preview">
+        <div class="onboarding-step-title">2. Preview the stream</div>
+        <p>The stream appears in the table below. Select its row, then choose Preview to watch over WHEP, LL-HLS, FLV, or DASH.</p>
+      </li>
+      <li class="onboarding-step" data-onboarding-step="ai">
+        <div class="onboarding-step-title">3. Enable AI</div>
+        <p>Analysis, moderation, transcripts, and captures use external backends. Generate an AI starter config with <code>liveforge init --profile ai</code>, then open the <a href="/console/ai">AI workspace</a>.</p>
+      </li>
+    </ol>
+  </section>
 
   <div class="table-wrap table-frame">
     <table class="console-table streams-table">
@@ -1831,6 +1873,7 @@ button, input, select, textarea { font: inherit; }
 <script src="/console/static/console-config.js"></script>
 <script src="/console/static/console-lists.js"></script>
 <script src="/console/static/console-ai.js"></script>
+<script src="/console/static/console-onboarding.js"></script>
 <script src="/console/static/console-init.js"></script>
 </body>
 </html>

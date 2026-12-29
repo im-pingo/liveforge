@@ -1447,6 +1447,8 @@ function renderStreams(streams) {
     if (selectedStreamKey === String(s.key || "")) tbody.appendChild(streamTrendDetailRow());
   });
   empty.style.display = sorted.length ? "none" : "block";
+  var search = (document.getElementById("stream-search") || {}).value || "";
+  if (typeof updateOnboarding === "function") updateOnboarding(sorted.length === 0 && !search);
 }
 
 function streamTrendDetailRow() {
