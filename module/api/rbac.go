@@ -138,6 +138,8 @@ func permissionForRequest(r *http.Request) string {
 		return "audit:read"
 	case strings.HasPrefix(p, "/api/v1/security"):
 		return "audit:read"
+	case r.Method == http.MethodPost && p == "/api/v1/watch/tokens":
+		return "streams:read"
 	case strings.HasPrefix(p, "/api/v1/streams"):
 		return "streams:read"
 	case strings.HasPrefix(p, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions:
@@ -238,6 +240,12 @@ func buildSecurityHandler(next http.Handler, server *core.Server, audit *AuditSt
 			return
 		}
 		if !customAPI && r.URL.Path == "/api/v1/server/health" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Viewer QoE beacons arrive from watch and embed pages that are not
+		// authenticated; the handler bounds body size and store capacity.
+		if !customAPI && r.URL.Path == "/api/v1/qoe" && r.Method == http.MethodPost {
 			next.ServeHTTP(w, r)
 			return
 		}

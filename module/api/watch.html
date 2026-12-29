@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · LiveForge</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { min-height: 100vh; background: #0b0f14; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; display: flex; justify-content: center; align-items: flex-start; }
+  .watch-shell { width: 100%; max-width: 1120px; padding: 24px 16px 40px; }
+  .watch-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; }
+  .watch-brand { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #7d8590; white-space: nowrap; }
+  .watch-head h1 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  #liveforge-player { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
+  .watch-foot { margin-top: 12px; font-size: 13px; color: #7d8590; display: flex; gap: 16px; flex-wrap: wrap; }
+  .watch-foot a { color: #58a6ff; text-decoration: none; }
+  .watch-foot a:hover { text-decoration: underline; }
+</style>
+</head>
+<body class="lf-watch-page">
+<main class="watch-shell">
+  <header class="watch-head">
+    <span class="watch-brand">LiveForge</span>
+    <h1>{{.StreamKey}}</h1>
+  </header>
+  <div id="liveforge-player" class="lf-player-root" data-mode="watch"></div>
+  <footer class="watch-foot">
+    <span>Powered by LiveForgePlayer</span>
+    <a href="{{.EmbedPath}}">Embed this stream</a>
+  </footer>
+</main>
+<script id="liveforge-player-config" type="application/json">{{.ConfigJSON}}</script>
+<script src="/sdk/hls.min.js"></script>
+<script src="/sdk/mpegts.min.js"></script>
+<script src="/sdk/liveforge-player.js"></script>
+<script>
+(function () {
+  var config = JSON.parse(document.getElementById("liveforge-player-config").textContent);
+  var params = new URLSearchParams(window.location.search);
+  ["token", "layer", "protocol"].forEach(function (name) {
+    if (params.get(name)) config[name] = params.get(name);
+  });
+  window.liveforgePlayer = LiveForgePlayer.create(document.getElementById("liveforge-player"), config);
+})();
+</script>
+</body>
+</html>

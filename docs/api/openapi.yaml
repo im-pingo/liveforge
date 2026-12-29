@@ -43,6 +43,7 @@ security:
 tags:
   - {name: server}
   - {name: streams}
+  - {name: qoe, description: Viewer playback quality beacons and aggregates.}
   - {name: security}
   - {name: sipgateway}
   - {name: cluster}
@@ -414,6 +415,56 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/watch/tokens:
+    post:
+      tags: [streams]
+      operationId: createWatchToken
+      summary: Mint a viewer subscribe token for a stream
+      description: Requires auth.enabled true and auth.subscribe.mode token or token+callback with a non-empty auth.subscribe.token.secret; otherwise returns 409. The token is an HS256 JWT bound to action=subscribe and the stream key (sub), accepted as the token query parameter on RTMP, WHEP, and token-mode HTTP playback requests. ttl_seconds defaults to 3600 and must be between 30 and 86400; request bodies over 4 KiB return 413.
+      x-liveforge-permission: streams:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WatchTokenRequest'}
+      responses:
+        '200': {description: Minted viewer token, content: {application/json: {schema: {$ref: '#/components/schemas/WatchTokenResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Viewer token authentication is not configured, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '413': {description: Request body exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/qoe:
+    post:
+      tags: [qoe]
+      operationId: reportQoE
+      summary: Report one viewer playback quality beacon
+      description: Public beacon endpoint used by liveforge-player.js and custom players; no management credential is required. Bodies over 4 KiB return 413. The bounded in-memory store keeps up to 512 streams and 2048 sessions; 429 is returned when a new stream cannot be admitted or the per-IP rate limit is exceeded.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QoEReport'}
+      responses:
+        '200': {description: Beacon accepted, content: {application/json: {schema: {$ref: '#/components/schemas/QoEReportAcceptedResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {description: Beacon exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/qoe/summary:
+    get:
+      tags: [qoe]
+      operationId: getQoESummary
+      summary: Read aggregated viewer playback quality
+      x-liveforge-permission: server:read
+      parameters:
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+      responses:
+        '200': {description: QoE aggregates sorted by stream key, content: {application/json: {schema: {$ref: '#/components/schemas/QoESummaryResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/sipgateway/calls:
     get:
@@ -2565,13 +2616,70 @@ components:
     StreamInfo:
       type: object
       required: [key, state, publisher, video_codec, audio_codec, gop_cache_len, gop_video_frames, gop_audio_frames, gop_duration_ms, gop_generation, subscribers]
-      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}}
+      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}, simulcast_layers: {type: array, items: {type: string}, description: Active WHIP RID simulcast layers ordered highest to lowest bitrate; omitted when the stream has no active simulcast family.}}
     TranscodeTask:
       type: object
       required: [source_codec, target_codec, audio_only, state, subscribers]
       properties: {source_codec: {type: string}, target_codec: {type: string}, audio_only: {type: boolean}, state: {type: string, enum: [running, completed, stopped, failed]}, subscribers: {type: integer}, last_error: {type: string, description: Bounded setup or terminal diagnostic}}
     StreamsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, properties: {streams: {type: array, items: {$ref: '#/components/schemas/StreamInfo'}}}}}}]}
     StreamResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/StreamInfo'}}}]}
+    WatchTokenRequest:
+      type: object
+      required: [stream_key]
+      properties:
+        stream_key: {type: string, maxLength: 256, description: Printable stream key with non-empty slash-separated segments; dot segments and whitespace are rejected.}
+        ttl_seconds: {type: integer, minimum: 0, maximum: 86400, default: 3600, description: Token lifetime in seconds; 0 or omitted uses the 3600-second default, otherwise it must be between 30 and 86400.}
+    WatchToken:
+      type: object
+      required: [token, stream_key, action, expires_at, expires_in]
+      properties:
+        token: {type: string, description: HS256 JWT carrying sub=stream_key and action=subscribe.}
+        stream_key: {type: string}
+        action: {type: string, const: subscribe}
+        expires_at: {type: string, format: date-time}
+        expires_in: {type: integer, description: Lifetime in seconds.}
+    WatchTokenResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/WatchToken'}}}]}
+    QoEReport:
+      type: object
+      required: [stream_key, session_id, event]
+      properties:
+        stream_key: {type: string, maxLength: 256, description: Valid stream key using the same rules as /watch pages.}
+        session_id: {type: string, maxLength: 128, description: Stable per-player-session identifier without whitespace; a session id cannot change stream_key after its first report.}
+        protocol: {type: string, maxLength: 32, pattern: '^[a-z0-9_.-]+$', description: Playback protocol such as webrtc, hls, or flv; defaults to unknown.}
+        event: {type: string, enum: [start, first_frame, rebuffer, error, ended, sample]}
+        startup_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000, description: Time from start to first frame; 0 on first_frame falls back to session age.}
+        rebuffer_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        stall_count: {type: integer, format: int64, minimum: 0, maximum: 100000, description: Stalls counted by a rebuffer event; 0 or omitted counts as 1.}
+        latency_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000, description: Latest playback latency sampled on sample or ended events.}
+        watched_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        resolution: {type: string, maxLength: 32}
+        error: {type: string, maxLength: 256, description: Truncated to 256 bytes with control characters replaced by spaces.}
+    QoEReportAcceptedResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [accepted], properties: {accepted: {type: boolean, const: true}}}}}]}
+    QoEStreamSummary:
+      type: object
+      required: [stream_key, sessions, active_sessions, first_frames, first_frame_rate, startup_ms_avg, rebuffer_ms_total, stall_count, rebuffer_ratio, errors, latency_ms_avg, watch_ms_total, last_update]
+      properties:
+        stream_key: {type: string}
+        sessions: {type: integer, description: Sessions observed for the stream, including evicted ones.}
+        active_sessions: {type: integer, description: Retained sessions that have not sent ended.}
+        first_frames: {type: integer}
+        first_frame_rate: {type: number, description: First frames divided by sessions, rounded to one decimal.}
+        startup_ms_avg: {type: number, description: Mean startup time of first_frame events, rounded to one decimal.}
+        rebuffer_ms_total: {type: integer, format: int64}
+        stall_count: {type: integer, format: int64}
+        rebuffer_ratio: {type: number, description: Rebuffer milliseconds divided by watched plus rebuffer milliseconds, rounded to one decimal.}
+        errors: {type: integer}
+        latency_ms_avg: {type: number, description: Mean of each session's latest latency sample, rounded to one decimal.}
+        watch_ms_total: {type: integer, format: int64}
+        protocols: {type: object, additionalProperties: {type: integer}, description: Sessions per playback protocol.}
+        last_update: {type: string, format: date-time}
+    QoESummary:
+      type: object
+      required: [total_reports, streams]
+      properties:
+        total_reports: {type: integer, format: int64, description: Accepted beacons since process start.}
+        streams: {type: array, items: {$ref: '#/components/schemas/QoEStreamSummary'}}
+    QoESummaryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/QoESummary'}}}]}
     AuditEntry:
       type: object
       required: [time, request_id, principal, role, action, resource, result]

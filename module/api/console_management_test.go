@@ -1442,7 +1442,7 @@ func TestConsoleManagementBrowserBehavior(t *testing.T) {
 		if err := chromedp.Run(browserCtx, chromedp.Evaluate(dynamicExpression, &dynamic)); err != nil {
 			t.Fatalf("probe hostile management identifiers: %v", err)
 		}
-		wantActions := []string{"dvr-detail", "dvr-play", "gb-catalog", "gb-close-session", "gb-delete-device", "gb-play", "gb-playback", "gb-preview", "gb-ptz", "gb-stop", "gb-toggle-device", "recording-delete", "recording-detail", "recording-download", "recording-play", "sip-detail", "sip-hangup", "stream-delete", "stream-kick", "stream-preview"}
+		wantActions := []string{"dvr-detail", "dvr-play", "gb-catalog", "gb-close-session", "gb-delete-device", "gb-play", "gb-playback", "gb-preview", "gb-ptz", "gb-stop", "gb-toggle-device", "recording-delete", "recording-detail", "recording-download", "recording-play", "sip-detail", "sip-hangup", "stream-delete", "stream-kick", "stream-preview", "stream-share"}
 		if strings.Join(dynamic.Actions, ",") != strings.Join(wantActions, ",") {
 			t.Fatalf("dynamic actions = %v, want %v", dynamic.Actions, wantActions)
 		}

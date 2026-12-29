@@ -272,6 +272,17 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .modal .btn { padding: 8px 20px; font-size: 13px; }
 
+/* Share modal */
+.share-modal { width: min(620px, 92vw); max-width: min(620px, 92vw); }
+.share-field { margin-bottom: 14px; }
+.share-field label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+.share-row { display: flex; gap: 8px; align-items: flex-start; }
+.share-row[hidden] { display: none; }
+.share-row input, .share-row textarea { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.share-row textarea { min-height: 64px; resize: vertical; }
+.share-note { font-size: 12px; color: var(--text2); margin: 8px 0 0; }
+.share-field .btn { padding: 8px 12px; font-size: 12px; }
+
 /* Player modal */
 .player-overlay {
   display: none;
@@ -1729,6 +1740,39 @@ button, input, select, textarea { font: inherit; }
     <div class="modal-actions">
       <button class="btn" id="modal-cancel">Cancel</button>
       <button class="btn btn-danger" id="modal-confirm">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share modal -->
+<div class="modal-overlay" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <div class="modal share-modal">
+    <h3 id="share-title">Share stream</h3>
+    <p>Watch page and embed code for <strong id="share-stream-key"></strong>.</p>
+    <div class="share-field">
+      <label for="share-watch-url">Watch page URL</label>
+      <div class="share-row">
+        <input id="share-watch-url" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="share-watch-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <label for="share-embed-code">Embed code</label>
+      <div class="share-row">
+        <textarea id="share-embed-code" readonly spellcheck="false"></textarea>
+        <button class="btn" type="button" id="share-embed-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <button class="btn" type="button" id="share-token-generate">Generate viewer token</button>
+      <p class="share-note" id="share-token-note" hidden></p>
+      <div class="share-row" id="share-token-row" hidden>
+        <input id="share-token-output" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="share-token-copy">Copy</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="share-close">Close</button>
     </div>
   </div>
 </div>

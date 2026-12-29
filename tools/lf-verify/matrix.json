@@ -150,6 +150,24 @@
       {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly"},
       {"package": "github.com/im-pingo/liveforge/core", "test": "TestAddSubscriberForGenerationReportsInactiveGeneration"},
       {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestOpenAPIIncludesMiddlewareResponseStatuses"}
+    ],
+    "cli": [
+      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestInitProfilesGenerateLoadableConfigs"},
+      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestDoctorHealthyConfig"},
+      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestTokenMintsPublishAndSubscribeTokens"},
+      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestMainVersionAndHelp"}
+    ],
+    "viewer_embed": [
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestWatchPageRendersPlayerConfig"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEmbedPageIsMinimalAndNoIndex"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleWatchTokenMintsVerifiableToken"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestSDKHandlerServesAllowlistedAssets"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleQoEReportAndSummary"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleShareDialogContract"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestStreamDetailIncludesSimulcastLayers"},
+      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientCreateWatchToken"},
+      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientQoEReportAndSummary"},
+      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestVerifyWebhookSignature"}
     ]
   },
   "benchmarks": [

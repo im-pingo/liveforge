@@ -31,6 +31,7 @@ LiveForge is a modular live streaming media server that ingests, transmuxes, and
 | 🌐 | **Multi-protocol cluster** | Origin-edge cascading via RTMP / SRT / RTSP / RTP / GB28181 with HTTP scheduler callback for dynamic topology |
 | ⚡ | **LL-HLS** | Low-Latency HLS with fMP4 partial segments, blocking playlist reload (`_HLS_msn`/`_HLS_part`), and delta playlist updates |
 | 🖥️ | **Web console** | Permission-aware tabs for Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is inside Security; grouped as Workspace, Operations, and System; Streams has stable rows with inline four-metric trends; `/console/publish` is a WHIP/SIP/GB28181 broadcaster workspace; `/console/ai` is the AI operations workspace for moderation review with snapshots/clips, transcripts, analysis sessions, voice calls, quotas, and privacy consent |
+| 🎬 | **Watch and embed pages** | Shareable `/watch/{stream}` and `/embed/{stream}` pages with the official `liveforge-player.js` (WebRTC → HLS → FLV fallback, simulcast layer selection, AIGC badge, QoE beacons), viewer tokens, and Go, Python, and JavaScript SDK clients |
 | 🛡️ | **Production-ready** | Slow consumer protection (EWMA frame dropping), GCC congestion control, per-IP rate limiting, Prometheus metrics |
 
 ## AI Architecture And Capabilities
@@ -598,6 +599,9 @@ go run ./tools/gb28181-sim -server 127.0.0.1:5060
 | HTTP-TS | `http://localhost:8080/live/stream1.ts` |
 | FMP4 | `http://localhost:8080/live/stream1.mp4` |
 | WebRTC | Open console → Preview → WebRTC tab |
+| Watch / Embed | `http://localhost:8090/watch/live/stream1` or `http://localhost:8090/embed/live/stream1` (official player, WebRTC → HLS → FLV fallback) |
+
+The watch and embed pages live on the management listener and load the official player and SDK assets from `/sdk/`. With subscribe token auth enabled, mint a short-lived viewer token (`POST /api/v1/watch/tokens` or the console Share dialog) and append `?token=`. See [watch, embed, player, and SDKs](docs/recipes/watch-embed-player.md).
 
 Pure-audio AAC publishers produce completed HLS, DASH, and LL-HLS segments while
 the source is still live. For stream key `live/audio`, inspect the HLS or LL-HLS
@@ -620,7 +624,7 @@ The tabs, in order, are Streams, GB28181, Config, Cluster, SIP Calls, Storage, a
 - GOP Cache visualization with keyframe-driven generation, interleaved video/audio frame counts, and duration; audio-only streams show `Not applicable (audio-only)`. Selected-stream trends retain a continuous 60-second window across ordinary GOP rotations and reset only for a publisher or counter reset
 - Multi-protocol preview player (HTTP-FLV, WS-FLV, HTTP-TS, FMP4, HLS, DASH, WebRTC realtime, and WebRTC Live)
 - WHIP, SIP, and GB28181 camera/microphone publishing with local preview and outbound stats
-- Permission-aware stream kick/delete and runtime config refresh
+- Permission-aware stream kick/delete, stream Share dialog (watch and embed URLs, iframe embed code, and one-hour viewer-token generation), and runtime config refresh
 - Cluster relay/peer status and SIP call dial/detail/hangup
 - Recording metadata/download/inline-play/delete, DVR session/storage status and online HLS preview, security posture, and bounded audit events
 - Recording `stream_pattern` matches the complete stream key. Ordinary GB28181 inbound keys are `{gb28181.stream_prefix}/{channel_id}`, so use `gb28181/*` (or `*`) to include them. Recording paths support `${HOME}` in trusted config and `~/...`; they are resolved before storage creation and the resolved root is exposed in recording status. Named-user tilde paths are rejected, and a zero-codec generation-bound session waits for GB28181 media headers before consuming codec-discovered frames; declared-codec publishers can start before sequence headers arrive.
@@ -826,7 +830,7 @@ The first command skips FFmpeg-tagged transcoding integration tests. The second 
 
 For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
 
-Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), and [release verification](docs/recipes/release-verification.md).
+Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), and [release verification](docs/recipes/release-verification.md).
 
 | Topic | Documentation |
 |-------|---------------|

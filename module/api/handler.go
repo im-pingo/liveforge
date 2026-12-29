@@ -18,18 +18,19 @@ import (
 type Handlers struct {
 	server *core.Server
 	audit  *AuditStore
+	qoe    *QoEStore
 }
 
 // NewHandlers creates API handlers backed by the given server.
 func NewHandlers(s *core.Server) *Handlers {
-	return &Handlers{server: s, audit: NewAuditStore(s.Config().API.Audit.MaxEntries)}
+	return &Handlers{server: s, audit: NewAuditStore(s.Config().API.Audit.MaxEntries), qoe: NewQoEStore()}
 }
 
 func newHandlersWithAudit(s *core.Server, audit *AuditStore) *Handlers {
 	if audit == nil {
 		audit = NewAuditStore(s.Config().API.Audit.MaxEntries)
 	}
-	return &Handlers{server: s, audit: audit}
+	return &Handlers{server: s, audit: audit, qoe: NewQoEStore()}
 }
 
 // apiResponse is the standard API response envelope.
@@ -67,6 +68,8 @@ type StreamInfo struct {
 	TranscodeTasks []TranscodeTaskInfo `json:"transcode_tasks,omitempty"`
 	Stats          *StreamStatsDetail  `json:"stats,omitempty"`
 	AIGC           *core.AIGCState     `json:"aigc,omitempty"`
+	// SimulcastLayers lists simulcast rids from highest to lowest bitrate.
+	SimulcastLayers []string `json:"simulcast_layers,omitempty"`
 }
 
 // TranscodeTaskInfo describes an on-demand audio conversion currently owned
@@ -132,6 +135,9 @@ func buildStreamInfo(stream *core.Stream, includeStats bool) StreamInfo {
 		GOPGeneration:  gopDetail.Generation,
 		Subscribers:    subs,
 		AIGC:           stream.AIGCState(),
+	}
+	if family := stream.Simulcast(); family != nil && family.Active() {
+		info.SimulcastLayers = family.LayerRIDs()
 	}
 	if tm := stream.TranscodeManager(); tm != nil {
 		for _, task := range tm.TranscodeTasks() {

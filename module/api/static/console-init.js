@@ -30,6 +30,7 @@ document.getElementById("sip-self-test").addEventListener("click", runSIPSelfTes
 document.getElementById("gb-self-test").addEventListener("click", runGB28181SelfTest);
 applyManagementPermissions();
 bootstrapManagementRole();
+initializeShareModal();
 initializeOnboarding();
 switchTab("streams");
 

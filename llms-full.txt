@@ -156,13 +156,27 @@ The binary ships operator subcommands before the classic server flags: `liveforg
 
 The generated config is a safer default than `configs/liveforge.yaml`, which remains a local-development sample with auth and TLS disabled and `admin/admin`. See [docs/recipes/cli-setup.md](docs/recipes/cli-setup.md).
 
+## Viewer pages, embed, player, SDKs, and QoE
+
+- `GET /watch/{stream_key}` (watch page with controls) and `GET /embed/{stream_key}` (minimal `noindex` embed page) are served on the API listener and require no management principal; the stream key must have non-empty slash-separated segments other than `.` or `..` and be at most 256 bytes, otherwise the page returns `400 invalid stream key`. Playback authorization still comes from the stream protocol's subscribe auth.
+- Both pages embed `<script id="liveforge-player-config" type="application/json">` and load `/sdk/hls.min.js`, `/sdk/mpegts.min.js`, and `/sdk/liveforge-player.js` from the same origin. Query parameters `token`, `layer` (`auto`, `high`, `low`, or a RID), and `protocol` (`webrtc`, `hls`, `flv`) override the embedded config. `/sdk/` serves only allowlisted assets (`liveforge-player.js`, `liveforge.js`, `hls.min.js`, `mpegts.min.js`) with `text/javascript` and `Cache-Control: public, max-age=300`; other names return 404.
+- The official player (`LiveForgePlayer`, `sdk/liveforge-player.js`) tries WebRTC (WHEP `mode=live`), then HLS, then HTTP-FLV by default (`protocols`), with a 15-second timeout per attempt. A WHEP `415` for unsupported source audio retries without audio. It honors `layer`, shows the stream's AIGC label (refreshed from HLS `EXT-X-SESSION-DATA` and `EXT-X-DATERANGE`), starts muted (`muted: true`, `autoPlay: true`), posts QoE beacons (`qoe: true`, endpoint `/api/v1/qoe`), and exposes `retry()` and `destroy()`.
+- `POST /api/v1/watch/tokens` (`streams:read`, 4 KiB body) mints an HS256 viewer JWT from `{"stream_key", "ttl_seconds"}`; `ttl_seconds` defaults to 3600 when omitted or 0 and must be 30..86400 otherwise. Claims are `sub` (stream key), `action: "subscribe"`, `exp`, and `iat`, signed with `auth.subscribe.token.secret`. It returns 409 unless `auth.enabled: true` and `auth.subscribe.mode` is `token` or `token+callback` with a non-empty secret. Append `?token=` to the watch/embed URL; token mode needs the token on every playlist, segment, and init request, which the player adds to its media requests. `liveforge token --action subscribe` produces an equivalent token offline.
+- `POST /api/v1/qoe` is a public beacon (4 KiB body, no management principal) for `event` values `start`, `first_frame`, `rebuffer`, `error`, `ended`, and `sample`, with `stream_key`, `session_id`, and bounded metrics. `GET /api/v1/qoe/summary?stream_key=` (`server:read`) returns per-stream aggregates (`sessions`, `active_sessions`, `first_frames`, `first_frame_rate`, `startup_ms_avg`, `rebuffer_ms_total`, `stall_count`, `rebuffer_ratio`, `errors`, `latency_ms_avg`, `watch_ms_total`, `protocols`, `last_update`). The store is in-memory, bounded to 512 streams and 2048 sessions (oldest session evicted while totals remain), answers 429 beyond the stream limit, and resets on restart.
+- `sdk/go/liveforge` (Go package in the root module) and `sdk/python` (stdlib-only `liveforge` package) mirror the management API for health, server info, streams, watch tokens, QoE, watch/embed URLs, and webhook verification; `sdk/liveforge.js` exports the UMD `LiveForge` bundle. Webhook HTTP notifications carry `X-Signature: hex(HMAC-SHA256(body, endpoint.Secret))`; the SDKs verify it in constant time and accept upper- or lowercase hex. Stream detail includes `simulcast_layers` ordered highest to lowest bitrate when the stream has an active WHIP RID simulcast family.
+- In the console Streams view, the `Share` row action opens a dialog with the watch page URL, iframe embed code, and a `Generate viewer token` action that requests a one-hour token and appends `?token=` to both.
+- See [docs/recipes/watch-embed-player.md](docs/recipes/watch-embed-player.md).
+
 ## Useful HTTP endpoints
 
 - Health: `GET /api/v1/server/health`
 - Server information: `GET /api/v1/server/info`
 - Server statistics: `GET /api/v1/server/stats`
 - Stream list: `GET /api/v1/streams?q=optional-filter`
-- Stream detail: `GET /api/v1/streams/{stream_key}`
+- Stream detail: `GET /api/v1/streams/{stream_key}` (includes `simulcast_layers` for an active WHIP RID simulcast family)
+- Watch and embed pages: `GET /watch/{stream_key}` and `GET /embed/{stream_key}` (`token`, `layer`, `protocol` query overrides); SDK assets: `GET /sdk/liveforge-player.js`, `GET /sdk/liveforge.js`, `GET /sdk/hls.min.js`, `GET /sdk/mpegts.min.js`
+- Viewer tokens: `POST /api/v1/watch/tokens` (`streams:read`; `stream_key`, optional `ttl_seconds` 30..86400 defaulting to 3600; 409 unless subscribe auth is `token` or `token+callback` with a secret)
+- QoE: public `POST /api/v1/qoe` beacon and `GET /api/v1/qoe/summary?stream_key=` (`server:read`; in-memory store bounded to 512 streams and 2048 sessions, reset on restart)
 - Metrics: `GET /metrics` when the metrics module is enabled
 - Runtime config status: `GET /api/v1/server/config` (redacted source/version/failure/restart state)
 - Complete runtime config document: `GET /api/v1/server/config/document` (redacted effective/desired YAML, source details, schema, writable flag)

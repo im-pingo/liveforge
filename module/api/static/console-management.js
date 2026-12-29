@@ -38,6 +38,7 @@ function appendActionButton(container, label, className, action, actionID) {
 function createDynamicActionHandlers() {
   return {
     "stream-preview": function(value) { openPlayer(value); },
+    "stream-share": function(value) { shareStream(value); },
     "stream-kick": function(value) { kickStream(value); },
     "stream-delete": function(value) { deleteStream(value); },
     "sip-detail": function(value) { loadSIPCall(value); },

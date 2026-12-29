@@ -14,6 +14,126 @@ function deleteStream(key) {
 }
 
 /* --- Build port from listen address --- */
+function shareStreamOrigin() {
+  if (location.origin && location.origin !== "null") return location.origin;
+  return location.protocol + "//" + location.host;
+}
+
+function shareStreamWatchURL(streamKey, token) {
+  var url = shareStreamOrigin() + "/watch/" + encodedStreamPath(streamKey);
+  return token ? url + "?token=" + encodeURIComponent(token) : url;
+}
+
+function shareStreamEmbedURL(streamKey, token) {
+  var url = shareStreamOrigin() + "/embed/" + encodedStreamPath(streamKey);
+  return token ? url + "?token=" + encodeURIComponent(token) : url;
+}
+
+function shareStreamEmbedCode(streamKey, token) {
+  return '<iframe src="' + shareStreamEmbedURL(streamKey, token) + '" width="640" height="360" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>';
+}
+
+var shareStreamKey = "";
+var shareCopyTimers = {};
+
+function shareCopyField(fieldID, button) {
+  var field = document.getElementById(fieldID);
+  if (!field || !button || !navigator.clipboard || !navigator.clipboard.writeText) return;
+  var text = field.value || "";
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(function() {
+    var original = button.getAttribute("data-label") || button.textContent;
+    button.setAttribute("data-label", original);
+    button.textContent = "Copied";
+    clearTimeout(shareCopyTimers[fieldID]);
+    shareCopyTimers[fieldID] = setTimeout(function() { button.textContent = original; }, 1500);
+  }, function() {});
+}
+
+function shareStreamApplyToken(token, expiresAt) {
+  var watch = document.getElementById("share-watch-url");
+  var embed = document.getElementById("share-embed-code");
+  var output = document.getElementById("share-token-output");
+  var row = document.getElementById("share-token-row");
+  var note = document.getElementById("share-token-note");
+  if (watch) watch.value = shareStreamWatchURL(shareStreamKey, token);
+  if (embed) embed.value = shareStreamEmbedCode(shareStreamKey, token);
+  if (output) output.value = token || "";
+  if (row) row.hidden = !token;
+  if (note) {
+    note.textContent = token
+      ? "Viewer token expires at " + (expiresAt || "the end of its lifetime") + "."
+      : "Viewer tokens are disabled. Enable auth.subscribe.mode token with a token secret to issue links.";
+    note.hidden = false;
+  }
+}
+
+function shareStream(key) {
+  shareStreamKey = String(key || "");
+  var keyText = document.getElementById("share-stream-key");
+  var watch = document.getElementById("share-watch-url");
+  var embed = document.getElementById("share-embed-code");
+  var output = document.getElementById("share-token-output");
+  var row = document.getElementById("share-token-row");
+  var note = document.getElementById("share-token-note");
+  if (keyText) keyText.textContent = shareStreamKey;
+  if (watch) watch.value = shareStreamWatchURL(shareStreamKey, "");
+  if (embed) embed.value = shareStreamEmbedCode(shareStreamKey, "");
+  if (output) output.value = "";
+  if (row) row.hidden = true;
+  if (note) { note.textContent = ""; note.hidden = true; }
+  var modal = document.getElementById("share-modal");
+  if (modal) modal.classList.add("active");
+  var close = document.getElementById("share-close");
+  if (close) close.focus();
+}
+
+function closeShareModal() {
+  var modal = document.getElementById("share-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function shareGenerateToken() {
+  var button = document.getElementById("share-token-generate");
+  var key = shareStreamKey;
+  if (!button || !key) return;
+  button.disabled = true;
+  apiFetch("/api/v1/watch/tokens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stream_key: key, ttl_seconds: 3600 })
+  }).then(function(data) {
+    if (shareStreamKey !== key || !data) return;
+    shareStreamApplyToken(data.token || "", data.expires_at || "");
+  }).catch(function(err) {
+    if (shareStreamKey !== key) return;
+    shareStreamApplyToken("", "");
+    var note = document.getElementById("share-token-note");
+    if (note && err && err.message) {
+      note.textContent = err.message;
+      note.hidden = false;
+    }
+  }).finally(function() { button.disabled = false; });
+}
+
+function initializeShareModal() {
+  var modal = document.getElementById("share-modal");
+  var close = document.getElementById("share-close");
+  if (close) close.addEventListener("click", closeShareModal);
+  if (modal) modal.addEventListener("click", function(event) {
+    if (event.target === modal) closeShareModal();
+  });
+  document.addEventListener("keydown", function(event) {
+    if (event.key === "Escape" && modal && modal.classList.contains("active")) closeShareModal();
+  });
+  [["share-watch-copy", "share-watch-url"], ["share-embed-copy", "share-embed-code"], ["share-token-copy", "share-token-output"]].forEach(function(pair) {
+    var button = document.getElementById(pair[0]);
+    if (button) button.addEventListener("click", function() { shareCopyField(pair[1], button); });
+  });
+  var generate = document.getElementById("share-token-generate");
+  if (generate) generate.addEventListener("click", shareGenerateToken);
+}
+
 function portFromListen(listen) {
   if (!listen) return "";
   var i = listen.lastIndexOf(":");
@@ -1417,6 +1537,7 @@ function updateStreamRow(row, s) {
   });
   if (!subscriberKeys.length) n.subscribers.textContent = "-";
   n.actions.replaceChildren();
+  appendActionButton(n.actions, "Share", "", "stream-share", key);
   if (s.state === "publishing") appendActionButton(n.actions, "Preview", "btn-play", "stream-preview", key);
   if (s.publisher && canManage("operator")) appendActionButton(n.actions, "Kick", "btn-warn", "stream-kick", key);
   if (canManage("admin")) appendActionButton(n.actions, "Delete", "btn-danger", "stream-delete", key);

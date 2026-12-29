@@ -1,10 +1,6 @@
 package cli
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,42 +9,17 @@ import (
 	"time"
 
 	"github.com/im-pingo/liveforge/config"
+	"github.com/im-pingo/liveforge/pkg/authtoken"
 )
 
 // jwtHeader is the fixed HS256 header accepted by the auth module.
-const jwtHeader = `{"alg":"HS256","typ":"JWT"}`
-
-type tokenClaims struct {
-	Sub    string `json:"sub"`
-	Action string `json:"action"`
-	Exp    int64  `json:"exp"`
-	Iat    int64  `json:"iat"`
-}
+const jwtHeader = authtoken.Header
 
 // MintAuthToken signs an HS256 JWT compatible with the auth module's token
 // mode. The server verifies the signature with the rule's token secret and
 // checks exp, action, and sub (the stream key) when present.
 func MintAuthToken(secret, action, stream string, issuedAt, expiresAt time.Time) (string, error) {
-	if strings.TrimSpace(secret) == "" {
-		return "", fmt.Errorf("token secret is empty")
-	}
-	claims := tokenClaims{
-		Sub:    stream,
-		Action: action,
-		Exp:    expiresAt.Unix(),
-		Iat:    issuedAt.Unix(),
-	}
-	payload, err := json.Marshal(claims)
-	if err != nil {
-		return "", fmt.Errorf("encode token claims: %w", err)
-	}
-	headerPart := base64.RawURLEncoding.EncodeToString([]byte(jwtHeader))
-	payloadPart := base64.RawURLEncoding.EncodeToString(payload)
-	signingInput := headerPart + "." + payloadPart
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(signingInput))
-	sigPart := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return signingInput + "." + sigPart, nil
+	return authtoken.Mint(secret, action, stream, issuedAt, expiresAt)
 }
 
 func authRuleForAction(cfg *config.Config, action string) (config.AuthRuleConfig, error) {

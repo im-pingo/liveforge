@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "liveforge"
+description = "Official Python client for the LiveForge management API, viewer tokens, QoE beacons, and webhook verification"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+dynamic = ["version"]
+
+[tool.setuptools]
+packages = ["liveforge"]
+
+[tool.setuptools.dynamic]
+version = { attr = "liveforge.VERSION" }

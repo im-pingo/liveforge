@@ -792,7 +792,11 @@
       "gb28181": "protocol-specific device/channel endpoints may return direct JSON",
       "webrtc": "SDP success and plain-text errors; WHIP POST returns 201 with Content-Type application/sdp, an opaque Location session URL, and a strong ETag, and 422 for unsupported sending track counts; WHEP POST returns 201 with the same headers, 409 with Retry-After: 2 while the stream is not live or its generation ends during setup, and 415 for a requested codec mismatch; GET and HEAD on WHIP endpoints and session URLs return 204 without content, while GET and HEAD on WHEP endpoints return 200 without content, with Content-Type application/sdp and the WHEP profile Link; OPTIONS returns 200 with Accept-Post or Accept-Patch; PATCH /webrtc/session/{resource} returns 204, 400, 404, 412, 413, 415, or 422; DELETE returns 200 or 404; internal track setup returns 500, and WHEP session status returns JSON diagnostics"
     },
-    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled and a target matching voiceai.outbound.allowlist, bounded by voiceai.outbound.rate_limit per rate_window; 403 outside the allowlist, 429 when rate-limited, over quota, or the gateway is at capacity); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} is the Twilio-compatible Basic-authenticated hang-up endpoint used by voiceai.protocol=twilio backends (self-authenticated without a management token; 404 when twilio.auth_token is unset or the call is unknown); JSON responses use Cache-Control: no-store"
+    "voiceai_calls": "POST /api/v1/voiceai/calls dials a SIP target and bridges the call to the backend (voiceai:call, audited; requires voiceai.outbound.enabled and a target matching voiceai.outbound.allowlist, bounded by voiceai.outbound.rate_limit per rate_window; 403 outside the allowlist, 429 when rate-limited, over quota, or the gateway is at capacity); GET /api/v1/voiceai/calls lists active bridges (server:read); DELETE /api/v1/voiceai/calls/{call_id} stops the bridge and hangs up (voiceai:call, audited); POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid} is the Twilio-compatible Basic-authenticated hang-up endpoint used by voiceai.protocol=twilio backends (self-authenticated without a management token; 404 when twilio.auth_token is unset or the call is unknown); JSON responses use Cache-Control: no-store",
+    "watch_tokens": "POST /api/v1/watch/tokens (streams:read, 4 KiB body) mints an HS256 viewer JWT with sub=stream_key and action=subscribe; ttl_seconds defaults to 3600 when omitted or 0 and must be 30..86400 otherwise; returns 409 unless auth.enabled is true and auth.subscribe.mode is token or token+callback with a non-empty auth.subscribe.token.secret",
+    "player_pages": "GET /watch/{stream_key} (watch page) and GET /embed/{stream_key} (minimal noindex embed page) are served on the API listener without a management principal; invalid stream keys return 400; query token, layer, and protocol override the embedded player config; GET /sdk/{asset} serves only liveforge-player.js, liveforge.js, hls.min.js, and mpegts.min.js",
+    "qoe": "POST /api/v1/qoe is a public 4 KiB beacon for viewer playback events (start, first_frame, rebuffer, error, ended, sample) recorded in a bounded in-memory store (512 streams, 2048 sessions, oldest session evicted while totals remain, 429 beyond the stream limit, reset on restart); GET /api/v1/qoe/summary?stream_key= (server:read) returns per-stream aggregates",
+    "sdk_clients": "sdk/go/liveforge (Go package), sdk/python (stdlib-only liveforge package), and sdk/liveforge.js (UMD LiveForge) provide health, server info, streams, watch token, QoE, watch/embed URL, and X-Signature webhook verification helpers; Streams API stream detail includes simulcast_layers for an active WHIP RID simulcast family"
   },
   "operations": {
     "media_analysis": {
@@ -1176,6 +1180,15 @@
       "doctor": "liveforge doctor -c <config> [--skip-ports] [--json] reports ok/warn/fail/skip for config, auth, console credentials, API authentication, TLS, enabled ports, required ffmpeg binaries, S3 bucket and credentials, and writable directories; any fail exits 1",
       "token": "liveforge token -c <config> --action publish|subscribe --stream <key> [--ttl 1h] signs an HS256 JWT (sub, action, exp, iat) with auth.<action>.token.secret and requires auth.enabled true with a token or token+callback rule",
       "docs": "docs/recipes/cli-setup.md"
+    },
+    "viewer_embed": {
+      "status": "GET /watch/{stream_key} and GET /embed/{stream_key} on the API listener with the embedded liveforge-player-config JSON, plus GET /sdk/{asset} for liveforge-player.js, liveforge.js, hls.min.js, and mpegts.min.js",
+      "player": "sdk/liveforge-player.js (UMD LiveForgePlayer) tries WebRTC WHEP mode=live, then HLS, then HTTP-FLV, with a 15-second timeout per attempt, a WHEP 415 retry without audio, simulcast layer selection, AIGC badge refresh from HLS EXT-X-SESSION-DATA and EXT-X-DATERANGE, muted autoplay defaults, and retry()/destroy()",
+      "viewer_tokens": "POST /api/v1/watch/tokens (streams:read) mints HS256 tokens with sub=stream_key, action=subscribe, exp, iat; ttl_seconds defaults to 3600 and must be 30..86400; 409 unless auth.enabled is true and auth.subscribe.mode is token or token+callback with a non-empty auth.subscribe.token.secret; the player appends ?token= to WHEP, HLS playlist/segment, and FLV requests",
+      "qoe": "public POST /api/v1/qoe beacon (4 KiB body, no management principal, events start, first_frame, rebuffer, error, ended, sample) plus GET /api/v1/qoe/summary?stream_key= (server:read); in-memory store bounded to 512 streams and 2048 sessions, oldest session evicted while totals remain, HTTP 429 beyond the stream limit, reset on restart",
+      "sdks": "sdk/go/liveforge, sdk/python (stdlib-only), and sdk/liveforge.js; all accept the management bearer token, mint viewer tokens, build watch/embed URLs, read and report QoE, and verify X-Signature webhook HMAC-SHA256 signatures",
+      "console": "Streams row Share action opens watch/embed URLs, iframe embed code, and one-hour viewer-token generation",
+      "docs": "docs/recipes/watch-embed-player.md"
     }
   },
   "review_hardening": {
@@ -1329,6 +1342,7 @@
     "docs/recipes/ai-backend-examples.md",
     "docs/recipes/gb28181-voice-broadcast-cascade.md",
     "docs/recipes/webrtc-whip-whep-conformance.md",
-    "docs/recipes/cli-setup.md"
+    "docs/recipes/cli-setup.md",
+    "docs/recipes/watch-embed-player.md"
   ]
 }

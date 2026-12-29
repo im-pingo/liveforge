@@ -99,6 +99,16 @@ func (s *Stream) Simulcast() *SimulcastFamily {
 	return s.simulcast
 }
 
+// LayerRIDs returns the layer rids ordered from highest to lowest bitrate.
+func (f *SimulcastFamily) LayerRIDs() []string {
+	if f == nil {
+		return nil
+	}
+	out := make([]string, len(f.ordered))
+	copy(out, f.ordered)
+	return out
+}
+
 func (f *SimulcastFamily) Active() bool { return !f.closed.Load() }
 
 func (f *SimulcastFamily) Generation() uint64 { return f.generation }
