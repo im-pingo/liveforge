@@ -48,6 +48,42 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build and push example analyze backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/analyze
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-analyze-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-analyze-backend:latest
+          cache-from: type=gha,scope=example-analyze
+          cache-to: type=gha,mode=max,scope=example-analyze
+
+      - name: Build and push example voice backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/voice
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-voice-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-voice-backend:latest
+          cache-from: type=gha,scope=example-voice
+          cache-to: type=gha,mode=max,scope=example-voice
+
+      - name: Build and push example demo publisher image
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/publisher
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-demo-publisher:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-demo-publisher:latest
+          cache-from: type=gha,scope=example-publisher
+          cache-to: type=gha,mode=max,scope=example-publisher
+
       - name: Build release binaries
         run: |
           mkdir -p dist

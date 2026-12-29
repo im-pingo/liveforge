@@ -1,5 +1,7 @@
 # Local-only compose stack: LiveForge plus the reference analysis and voice
-# backends from examples/ai-backends.
+# backends from examples/ai-backends, plus a sample publisher that loops a
+# synthetic H.264/AAC test signal to the RTMP listener so the AI pipeline has
+# live input.
 #
 #   docker compose up -d --build
 #
@@ -41,6 +43,7 @@ services:
     restart: unless-stopped
 
   analyze-backend:
+    image: ${ANALYZE_BACKEND_IMAGE:-liveforge-analyze-backend:local}
     build:
       context: ./analyze
     environment:
@@ -54,6 +57,7 @@ services:
     restart: unless-stopped
 
   voice-backend:
+    image: ${VOICE_BACKEND_IMAGE:-liveforge-voice-backend:local}
     build:
       context: ./voice
     environment:
@@ -63,6 +67,40 @@ services:
       VOICE_COOLDOWN_MS: "${VOICE_COOLDOWN_MS:-1500}"
     ports:
       - "9100:9100"
+    restart: unless-stopped
+
+  # Sample publisher: loops ffmpeg testsrc2 + sine audio to rtmp://liveforge:1935/live/demo.
+  publisher:
+    image: ${PUBLISHER_IMAGE:-liveforge-demo-publisher:local}
+    build:
+      context: ./publisher
+    entrypoint: ["ffmpeg"]
+    command:
+      - -re
+      - -f
+      - lavfi
+      - -i
+      - testsrc2=size=1280x720:rate=25
+      - -f
+      - lavfi
+      - -i
+      - sine=frequency=440:sample_rate=48000
+      - -c:v
+      - libx264
+      - -preset
+      - veryfast
+      - -tune
+      - zerolatency
+      - -g
+      - "50"
+      - -c:a
+      - aac
+      - -f
+      - flv
+      - rtmp://liveforge:1935/live/demo
+    depends_on:
+      liveforge:
+        condition: service_started
     restart: unless-stopped
 
   # Optional Pipecat Twilio serializer bot. It is behind the "pipecat"

@@ -148,6 +148,8 @@ type composeService struct {
 	DependsOn   yaml.Node         `yaml:"depends_on"`
 	Profiles    []string          `yaml:"profiles"`
 	Restart     string            `yaml:"restart"`
+	Entrypoint  []string          `yaml:"entrypoint"`
+	Command     []string          `yaml:"command"`
 }
 
 func loadComposeFile(t *testing.T, path string) composeFile {
@@ -214,13 +216,13 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if compose.Name != "liveforge-ai-backends" {
 		t.Errorf("compose name = %q, want liveforge-ai-backends", compose.Name)
 	}
-	for _, name := range []string{"liveforge", "analyze-backend", "voice-backend", "pipecat-bot"} {
+	for _, name := range []string{"liveforge", "analyze-backend", "voice-backend", "publisher", "pipecat-bot"} {
 		if _, ok := compose.Services[name]; !ok {
 			t.Errorf("compose service %q missing", name)
 		}
 	}
-	if len(compose.Services) != 4 {
-		t.Errorf("compose services = %d, want 4", len(compose.Services))
+	if len(compose.Services) != 5 {
+		t.Errorf("compose services = %d, want 5", len(compose.Services))
 	}
 
 	liveforge := compose.Services["liveforge"]
@@ -267,6 +269,39 @@ func TestAIExampleComposeStack(t *testing.T) {
 		t.Errorf("voice-backend ports = %v, want 9100:9100", voice.Ports)
 	}
 
+	if analyze.Image == "" || voice.Image == "" {
+		t.Errorf("analyze-backend and voice-backend must carry configurable image names, got %q and %q", analyze.Image, voice.Image)
+	}
+
+	publisher := compose.Services["publisher"]
+	if publisher.Build == nil || publisher.Build.Context != "./publisher" {
+		t.Errorf("publisher build = %+v, want context ./publisher", publisher.Build)
+	}
+	if publisher.Image == "" {
+		t.Errorf("publisher image must be configurable")
+	}
+	if len(publisher.Entrypoint) != 1 || publisher.Entrypoint[0] != "ffmpeg" {
+		t.Errorf("publisher entrypoint = %v, want [ffmpeg]", publisher.Entrypoint)
+	}
+	if len(publisher.Command) == 0 || publisher.Command[len(publisher.Command)-1] != "rtmp://liveforge:1935/live/demo" {
+		t.Errorf("publisher command = %v, want final argument rtmp://liveforge:1935/live/demo", publisher.Command)
+	}
+	realTime := false
+	for _, token := range publisher.Command {
+		if token == "-re" {
+			realTime = true
+		}
+	}
+	if !realTime {
+		t.Errorf("publisher command = %v, want -re to pace real-time publishing", publisher.Command)
+	}
+	if publisher.dependsOn(t)["liveforge"] != "service_started" {
+		t.Errorf("publisher depends_on[liveforge] = %q, want service_started", publisher.dependsOn(t)["liveforge"])
+	}
+	if publisher.Restart == "" {
+		t.Errorf("publisher must restart when the RTMP connection drops")
+	}
+
 	pipecat := compose.Services["pipecat-bot"]
 	if len(pipecat.Profiles) != 1 || pipecat.Profiles[0] != "pipecat" {
 		t.Errorf("pipecat-bot profiles = %v, want [pipecat]", pipecat.Profiles)
@@ -311,6 +346,7 @@ func TestAIExampleComposeStack(t *testing.T) {
 		"voice/pipecat_twilio_bot.py",
 		"voice/requirements-pipecat.txt",
 		"liveforge.Dockerfile",
+		"publisher/Dockerfile",
 		".env.example",
 	} {
 		if _, err := os.Stat(filepath.Join(aiExampleDir, file)); err != nil {

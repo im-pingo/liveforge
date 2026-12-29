@@ -2,17 +2,18 @@
 
 `examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library.
 
-The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles and are not published to any registry.
+The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-voice-backend`, and `ghcr.io/im-pingo/liveforge-demo-publisher` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `VOICE_BACKEND_IMAGE`, or `PUBLISHER_IMAGE` with `docker compose up -d --no-build`.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `voice-backend`, and the optional `pipecat-bot` profile |
+| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `voice-backend`, the sample `publisher`, and the optional `pipecat-bot` profile |
 | `liveforge.example.yaml` | LiveForge configuration wired to the example services |
 | `liveforge.Dockerfile` | Optional derivative of the stock LiveForge image with the `ffmpeg` CLI installed |
 | `.env.example` | Copy to `.env`; holds optional OpenAI and Twilio settings |
 | `analyze/analyze_backend.py` | `POST /analyze` analysis job backend with `mock` and `vlm` modes |
+| `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both the `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
 | `voice/pipecat_twilio_bot.py` | Optional Pipecat `TwilioFrameSerializer` bot |
@@ -26,7 +27,7 @@ cp .env.example .env        # optional: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_T
 docker compose up -d --build
 ```
 
-Building needs access to Docker Hub for `python:3.12-slim` and the Go build image used by the repository root Dockerfile. When images cannot be built, validate the compose file and example configuration offline instead:
+The compose stack includes a sample `publisher` that loops a synthetic `testsrc2` + sine stream to `rtmp://liveforge:1935/live/demo`, so the AI pipeline (analysis events, rolling transcript, console AI workspace) has live input immediately after `docker compose up -d --build`. Building needs access to Docker Hub for `python:3.12-slim`, `debian:bookworm-slim`, and the Go build image used by the repository root Dockerfile. When images cannot be built, validate the compose file and example configuration offline instead:
 
 ```bash
 docker compose -f examples/ai-backends/docker-compose.yaml config --quiet
@@ -39,6 +40,7 @@ go test ./config -run TestAIExample -count=1
 | `liveforge` | 1935, 8554, 8080, 8443, 6000, 5060/udp, 8090, 9090 | RTMP, RTSP, HTTP streaming, WebRTC, SRT, SIP (voice AI), API and console, Prometheus metrics |
 | `analyze-backend` | 9000 | `POST /analyze`, `GET /healthz` |
 | `voice-backend` | 9100 | `ws://127.0.0.1:9100/voice` |
+| `publisher` | none | Loops a synthetic H.264/AAC stream to `rtmp://liveforge:1935/live/demo` |
 | `pipecat-bot` (profile `pipecat`) | 9200 | `ws://127.0.0.1:9200/voice`, `GET /healthz` |
 
 ## Example Configuration

@@ -15,12 +15,13 @@ never expose it or the stack to a public network unchanged.
 
 | Path | Purpose |
 | --- | --- |
-| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `voice-backend`, and the optional `pipecat-bot` profile |
+| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `voice-backend`, the sample `publisher`, and the optional `pipecat-bot` profile |
 | `liveforge.example.yaml` | LiveForge configuration wired to the example services |
 | `liveforge.Dockerfile` | Optional derivative of the stock LiveForge image with the `ffmpeg` CLI installed |
 | `.env.example` | Copy to `.env`; holds optional OpenAI and Twilio settings |
 | `analyze/analyze_backend.py` | `POST /analyze` analysis job backend with `mock` and `vlm` modes |
 | `analyze/Dockerfile` | Image for the analysis backend |
+| `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
 | `voice/pipecat_twilio_bot.py` | Optional Pipecat `TwilioFrameSerializer` bot |
@@ -29,8 +30,12 @@ never expose it or the stack to a public network unchanged.
 | `voice/Dockerfile.pipecat` | Image for the Pipecat bot |
 | `tests/` | Standard-library `unittest` suites for both backends |
 
-The example images are built locally from these Dockerfiles; they are not
-published to any registry.
+The example images are built locally from these Dockerfiles by default. When
+a `v*` tag release workflow succeeds, it also publishes
+`ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-voice-backend`,
+and `ghcr.io/im-pingo/liveforge-demo-publisher` tagged with the release version
+and `latest`; select a published image with `ANALYZE_BACKEND_IMAGE`,
+`VOICE_BACKEND_IMAGE`, or `PUBLISHER_IMAGE` and run `docker compose up -d --no-build`.
 
 ## Quick Start
 
@@ -54,6 +59,7 @@ Exposed ports:
 | `analyze-backend` | 9000 | `POST /analyze`, `GET /healthz` |
 | `voice-backend` | 9100 | `ws://127.0.0.1:9100/voice` |
 | `pipecat-bot` (profile `pipecat`) | 9200 | `ws://127.0.0.1:9200/voice`, `GET /healthz` |
+| `publisher` | none | Loops `ffmpeg` testsrc2 + sine audio to `rtmp://liveforge:1935/live/demo` |
 
 Health checks and a test stream:
 
@@ -67,12 +73,15 @@ ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 \
   -f flv rtmp://127.0.0.1:1935/live/demo
 ```
 
-While the stream publishes, the default `mock` analysis backend emits one
-`object` event per raw-video window and one `transcript` event per audio
-window; the transcript module collects them under `live/demo`. Inspect the
-stack through the console (`http://127.0.0.1:8090/console` and the dedicated
-AI operations workspace at `http://127.0.0.1:8090/console/ai`) or with a
-console session cookie:
+The `publisher` service pushes the same kind of test stream to
+`live/demo` automatically (`-re` paced, restarting when the RTMP connection
+drops), so the stack has live input without a manual ffmpeg command. While
+the stream publishes, the default `mock` analysis backend emits one `object`
+event per raw-video window and one `transcript` event per audio window; the
+transcript module collects them under `live/demo`. Inspect the stack through
+the console (`http://127.0.0.1:8090/console` and the dedicated AI operations
+workspace at `http://127.0.0.1:8090/console/ai`) or with a console session
+cookie:
 
 ```bash
 curl -s -c /tmp/lf.cookies -X POST http://127.0.0.1:8090/console/login \

@@ -51,7 +51,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 ## Do not assume
 
 - Do not assume a Docker image or binary exists before a `v*` release workflow completes.
-- The `examples/ai-backends/` Compose stack and its sample configuration are for local development only (no API bearer token, no TLS, `admin/admin` console); the example images are built locally and are not published. The stock LiveForge image ships FFmpeg libraries but no `ffmpeg` CLI; build the `liveforge.Dockerfile` derivative image for snapshots and JPEG analysis frames.
+- The `examples/ai-backends/` Compose stack and its sample configuration are for local development only (no API bearer token, no TLS, `admin/admin` console); the example images are built locally by default, while a successful `v*` release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-voice-backend`, and `ghcr.io/im-pingo/liveforge-demo-publisher` images. The stock LiveForge image ships FFmpeg libraries but no `ffmpeg` CLI; build the `liveforge.Dockerfile` derivative image for snapshots and JPEG analysis frames.
 - Do not claim audio transcoding for a build without the `audiocodec` tag and FFmpeg libraries.
 - The health endpoint remains public when API bearer authentication is configured; other management and GB28181 endpoints require a token or console session.
 - MCP is served at `POST /mcp` (protocol 2026-07-28) on the management API listener and reuses management authentication; it has no separate port and is not a media transport. `liveforge_snapshot` is the only tool that returns media: one bounded JPEG image content item, gated by capture, privacy consent, and quota; every other tool and resource returns management metadata.
