@@ -1,45 +1,55 @@
 # Reference AI Backend Examples
 
-`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library.
+`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library: an analysis backend, a Whisper-compatible speech recognition (ASR) backend, a text-to-speech dubbing backend with a companion-stream publisher, a vertical reframe CLI, and the voice backend.
 
-The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-voice-backend`, and `ghcr.io/im-pingo/liveforge-demo-publisher` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `VOICE_BACKEND_IMAGE`, or `PUBLISHER_IMAGE` with `docker compose up -d --no-build`.
+The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-asr-backend`, `ghcr.io/im-pingo/liveforge-dub-backend`, `ghcr.io/im-pingo/liveforge-dub-publisher`, `ghcr.io/im-pingo/liveforge-voice-backend`, and `ghcr.io/im-pingo/liveforge-demo-publisher` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`, `DUB_PUBLISHER_IMAGE`, `VOICE_BACKEND_IMAGE`, or `PUBLISHER_IMAGE` with `docker compose up -d --no-build`.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `voice-backend`, the sample `publisher`, and the optional `pipecat-bot` profile |
+| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `asr-backend`, `voice-backend`, the sample `publisher`, the optional `multilingual` profile (`dub-backend`, `dub-publisher`), and the optional `pipecat-bot` profile |
 | `liveforge.example.yaml` | LiveForge configuration wired to the example services |
 | `liveforge.Dockerfile` | Optional derivative of the stock LiveForge image with the `ffmpeg` CLI installed |
-| `.env.example` | Copy to `.env`; holds optional OpenAI and Twilio settings |
+| `.env.example` | Copy to `.env`; holds optional OpenAI, Whisper, TTS, and Twilio settings |
 | `analyze/analyze_backend.py` | `POST /analyze` analysis job backend with `mock` and `vlm` modes |
+| `asr/asr_backend.py` | `POST /analyze` speech recognition backend with `mock` and `whisper` modes |
+| `dub/dub_backend.py` | `POST /dub` text-to-speech backend with `mock` and `openai` modes |
+| `dub/dub_publisher.py` | Companion-stream publisher that dubs transcript segments onto `<stream>@dub-<language>` |
+| `reframe/reframe_backend.py` | Vertical reframe CLI for capture and highlight clips (external `ffmpeg` and `ffprobe`) |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both the `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
 | `voice/pipecat_twilio_bot.py` | Optional Pipecat `TwilioFrameSerializer` bot |
-| `tests/` | Standard-library `unittest` suites for both backends |
+| `tests/` | Standard-library `unittest` suites for all backends and the reframe CLI |
 
 ## Quick Start
 
 ```bash
 cd examples/ai-backends
-cp .env.example .env        # optional: set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN
+cp .env.example .env        # optional: set provider keys and Twilio credentials
 docker compose up -d --build
+# Optional multilingual dubbing stack (dub-backend + dub-publisher):
+docker compose --profile multilingual up -d --build
 ```
 
-The compose stack includes a sample `publisher` that loops a synthetic `testsrc2` + sine stream to `rtmp://liveforge:1935/live/demo`, so the AI pipeline (analysis events, rolling transcript, console AI workspace) has live input immediately after `docker compose up -d --build`. Building needs access to Docker Hub for `python:3.12-slim`, `debian:bookworm-slim`, and the Go build image used by the repository root Dockerfile. When images cannot be built, validate the compose file and example configuration offline instead:
+The default stack runs the mock analyze and mock ASR backends, so the transcript store, HLS subtitles, highlight clips, and transcript search work without any API key. The compose stack includes a sample `publisher` that loops a synthetic `testsrc2` + sine stream to `rtmp://liveforge:1935/live/demo`, so the AI pipeline (analysis events, rolling transcript, console AI workspace, highlights) has live input immediately after `docker compose up -d --build`. Building needs access to Docker Hub for `python:3.12-slim`, `debian:bookworm-slim`, and the Go build image used by the repository root Dockerfile. When images cannot be built, validate the compose file and example configuration offline instead:
 
 ```bash
 docker compose -f examples/ai-backends/docker-compose.yaml config --quiet
+docker compose -f examples/ai-backends/docker-compose.yaml --profile multilingual config --quiet
 docker compose -f examples/ai-backends/docker-compose.yaml --profile pipecat config --quiet
 go test ./config -run TestAIExample -count=1
 ```
 
 | Service | Host ports | Purpose |
 | --- | --- | --- |
-| `liveforge` | 1935, 8554, 8080, 8443, 6000, 5060/udp, 8090, 9090 | RTMP, RTSP, HTTP streaming, WebRTC, SRT, SIP (voice AI), API and console, Prometheus metrics |
+| `liveforge` | 1935, 8554, 8080, 8443, 6000, 5060/udp, 8090, 9090, 8070 | RTMP, RTSP, HTTP streaming, WebRTC, SRT, SIP (voice AI), API and console, Prometheus metrics, DVR playback |
 | `analyze-backend` | 9000 | `POST /analyze`, `GET /healthz` |
+| `asr-backend` | 9201 | `POST /analyze`, `GET /healthz` |
 | `voice-backend` | 9100 | `ws://127.0.0.1:9100/voice` |
+| `dub-backend` (profile `multilingual`) | 9300 | `POST /dub`, `GET /healthz` |
+| `dub-publisher` (profile `multilingual`) | none | Publishes `rtmp://liveforge:1935/live/demo@dub-ja` |
 | `publisher` | none | Loops a synthetic H.264/AAC stream to `rtmp://liveforge:1935/live/demo` |
 | `pipecat-bot` (profile `pipecat`) | 9200 | `ws://127.0.0.1:9200/voice`, `GET /healthz` |
 
@@ -48,14 +58,16 @@ go test ./config -run TestAIExample -count=1
 `liveforge.example.yaml` is loaded through `config.Load`, so it passes the same validation as any checked-in configuration. It enables:
 
 - `metrics.otel_genai: true` to record OpenTelemetry GenAI histograms from backend responses that include a `gen_ai` block (the `vlm` analysis backend reports usage).
-- `analyze` in `jobs` mode with a raw-frame default backend at `http://analyze-backend:9000/analyze`, a named `vlm` backend (`fps:1`, `format: jpeg`, video only, 5s interval), and `triggers` for `alarm` and `moderation` events.
+- `analyze` in `jobs` mode with a raw-frame default backend at `http://analyze-backend:9000/analyze`, a named `vlm` backend (`fps:1`, `format: jpeg`, video only, 5s interval), a named `asr` backend (`http://asr-backend:9201/analyze`, audio-only `pcm16k` with VAD), and `triggers` for `alarm` and `moderation` events.
+- `http_stream.subtitles` with the transcript bridge enabled and `http_stream.dubs` (`suffix: "@dub-"`, `max_renditions: 8`) for dubbed HLS audio renditions.
 - `moderation` with one rule (`type: moderation`, label `nsfw`, `min_score: 0.6`, `action: event`).
-- `transcript` built from analysis events, `capture` writing to `/data/captures`, and `aigc` labeling (`implicit_sei` and `publish_params`).
+- `transcript` built from analysis events (search, VTT/SRT/JSON export, retention, and optional S3 archive), `capture` writing to `/data/captures`, and `aigc` labeling (`implicit_sei` and `publish_params`).
+- `highlight` with rewind clips from `analysis`, `moderation`, and `alarm` events (`pre_roll`/`post_roll` 5s, 10s live clips, 30s cooldown, 24h retention) and `dvr` storing `live/*` segments under `/data/dvr` for 10m and serving them on `:8070`.
 - `voiceai` in `twilio` mode (`ws://voice-backend:9100/voice`, 8 kHz) with VAD, barge-in, and the AIGC notice text; `twilio.account_sid` and `twilio.auth_token` expand `${TWILIO_ACCOUNT_SID}` and `${TWILIO_AUTH_TOKEN}` from the environment.
 - `quota` for the `demo` tenant over `live/*` and `privacy` redaction and consent defaults.
 - `sip` with the gateway enabled for inbound voice AI calls.
 
-See the module recipes for the full field reference: [media analysis](analysis-backend.md), [voice AI bridge](voice-ai-bridge.md), [moderation](moderation.md), [rolling transcripts](transcript.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), and [AIGC labeling](aigc-labeling.md).
+See the module recipes for the full field reference: [media analysis](analysis-backend.md), [voice AI bridge](voice-ai-bridge.md), [moderation](moderation.md), [rolling transcripts](transcript.md), [automatic highlights](ai-highlights.md), [HLS subtitles](hls-subtitles.md), [dub audio renditions](dub-audio-renditions.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), and [AIGC labeling](aigc-labeling.md).
 
 ## Analysis Backend
 
@@ -93,6 +105,91 @@ LIVEFORGE_IMAGE=liveforge:ffmpeg-local docker compose up -d
 ```
 
 Once the derivative image is in use and the analyze backend runs in `vlm` mode, alarm and moderation events start bounded `vlm` sessions through `analyze.triggers` (`events: [alarm, moderation]`, `backend: vlm`). The moderation rule matches events with `type: moderation` and label `nsfw`; the built-in VLM prompt asks the model to emit that event for unsafe content.
+
+## ASR Backend
+
+`asr/asr_backend.py` implements the same `analyze` job contract for audio-only `pcm16k` jobs and returns `transcript` events that the transcript module stores, the subtitle bridge copies into HLS subtitle tracks, and the dub publisher can voice.
+
+- `POST /analyze` accepts a bounded analysis job and returns `{"events": [...]}`; each event has `type: "transcript"` and a `data` object with `language`, optional `speaker` and `segment_id`, and `final` (`final: false` is ignored by the transcript module). `GET /healthz` returns `{"status":"ok","mode":...,"model":...}`.
+- `mock` (default) derives deterministic transcript events from the job metadata without a model or network call.
+- `whisper` wraps the decoded PCM frames in a WAV container and posts it as `multipart/form-data` to an OpenAI-compatible `/audio/transcriptions` endpoint (Whisper, or a local whisper.cpp or faster-whisper server that speaks the same API), then turns the verbose JSON segments into bounded transcript events whose offsets are relative to the job window.
+- Error mapping: malformed jobs return `400`, a missing `Content-Length` returns `411`, an oversized body returns `413`, a job that is not an audio-only `pcm16k` window returns `422`, upstream failures return `502`, and upstream timeouts return `504`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `ASR_MODE` | `mock` | `mock` or `whisper` |
+| `ASR_BIND` | `0.0.0.0` | Listen address |
+| `ASR_PORT` | `9200` | Listen port (the compose service uses `9201` because `pipecat-bot` publishes host port 9200) |
+| `ASR_MAX_BODY_BYTES` | `16777216` | Maximum request body size |
+| `WHISPER_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root |
+| `WHISPER_API_KEY` | empty | Bearer token for the upstream API; never logged |
+| `WHISPER_MODEL` | `whisper-1` | Request model name |
+| `WHISPER_LANGUAGE` | empty | Optional language hint, for example `en` or `ja` |
+| `WHISPER_PROMPT` | empty | Optional decoding prompt for names and domain words |
+| `WHISPER_TIMEOUT` | `60` | Upstream timeout in seconds |
+
+Switch the compose stack to Whisper by setting `ASR_MODE=whisper`, `WHISPER_BASE_URL`, `WHISPER_API_KEY`, and optionally `WHISPER_MODEL` and `WHISPER_LANGUAGE` in `.env`, then recreate the service with `docker compose up -d --build asr-backend`.
+
+## Multilingual Dubbing Stack
+
+The `multilingual` compose profile turns transcript segments into a dubbed companion audio stream:
+
+```bash
+docker compose --profile multilingual up -d --build
+```
+
+- `dub/dub_backend.py` implements `POST /dub` with a JSON body `{"text", "language", "voice", "start_ms", "end_ms"}` and replies with a 16-bit PCM mono WAV clip (`audio/wav`, `Cache-Control: no-store`). `mock` (default) synthesizes a deterministic tone whose duration follows the text length; `openai` calls an OpenAI-compatible `POST /audio/speech` endpoint with `response_format: "wav"`. `GET /healthz` reports the mode, model, and voice. Error mapping: malformed requests return `400`, semantic errors `422`, oversized bodies `413`, upstream failures `502`, and timeouts `504`.
+- `dub/dub_publisher.py` polls `GET /api/v1/transcripts/{stream_key}` every second, asks `dub-backend` for each new segment, resamples the WAV to 16 kHz mono PCM, schedules it on the primary stream's media timeline (silence between segments), and pipes the continuous audio to an external `ffmpeg` subprocess that encodes AAC and publishes the companion stream `live/demo@dub-ja` to the RTMP listener. The companion timeline starts at the first segment's `start_ms`; when the primary stream restarts and its transcript timestamps fall back near zero, the publisher restarts the companion from the new timeline.
+- With `http_stream.dubs` enabled (the example configuration sets `suffix: "@dub-"` and `max_renditions: 8`), LiveForge advertises publishing companions as `EXT-X-MEDIA TYPE=AUDIO` entries in `http://127.0.0.1:8080/live/demo/master.m3u8`. See [dub audio renditions](dub-audio-renditions.md).
+
+`dub-backend` environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DUB_MODE` | `mock` | `mock` or `openai` |
+| `DUB_BIND` | `0.0.0.0` | Listen address |
+| `DUB_PORT` | `9300` | Listen port |
+| `DUB_MAX_BODY_BYTES` | `65536` | Maximum request body size |
+| `TTS_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root |
+| `TTS_API_KEY` | empty | Bearer token for the upstream API; never logged |
+| `TTS_MODEL` | `tts-1` | Request model name |
+| `TTS_VOICE` | `alloy` | Default voice when the request omits one |
+| `TTS_TIMEOUT` | `30` | Upstream timeout in seconds |
+
+`dub-publisher` environment:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DUB_SOURCE_KEY` | `live/demo` | Primary stream key whose transcript is dubbed |
+| `DUB_LANGUAGE` | `ja` | Companion language tag |
+| `DUB_API_BASE` | `http://liveforge:8090` | LiveForge API base URL |
+| `DUB_API_TOKEN` | empty | Optional API bearer token; never logged |
+| `DUB_RTMP_BASE` | `rtmp://liveforge:1935` | RTMP base URL |
+| `DUB_SUFFIX` | `@dub-` | Companion suffix (must match `http_stream.dubs.suffix`) |
+| `DUB_BACKEND_URL` | `http://dub-backend:9300` | Dub backend base URL |
+| `DUB_VOICE` | empty | Optional TTS voice override |
+| `DUB_FFMPEG` | `ffmpeg` | ffmpeg binary |
+| `DUB_POLL_INTERVAL` | `1` | Transcript poll interval in seconds |
+| `DUB_SAMPLE_RATE` | `16000` | PCM sample rate fed to ffmpeg |
+| `DUB_CHUNK_MS` | `20` | PCM chunk duration in milliseconds |
+| `DUB_AAC_BITRATE` | `64k` | AAC bitrate |
+| `DUB_QUERY_LIMIT` | `50` | Segments requested per poll |
+| `DUB_START_OFFSET_MS` | `0` | Extra offset added to the first timeline anchor |
+| `DUB_RESET_TOLERANCE_MS` | `30000` | How far behind the timeline a segment may be before it starts a new timeline |
+
+Switch to a real TTS provider by setting `DUB_MODE=openai`, `TTS_BASE_URL`, `TTS_API_KEY`, and optionally `TTS_MODEL`, `TTS_VOICE`, and `DUB_LANGUAGE` in `.env`, then recreate the services with `docker compose --profile multilingual up -d --build`.
+
+## Vertical Reframing CLI
+
+`reframe/reframe_backend.py` turns a capture or highlight clip into a vertical (or any other aspect ratio) rendition with the external `ffmpeg` and `ffprobe` binaries: it probes the source, chooses a focus point (`--focus-x`/`--focus-y`, centered by default, or `--model-focus` through an OpenAI-compatible `/chat/completions` endpoint), crops the largest rectangle of the target aspect around that point, scales it, and encodes H.264/AAC MP4. `--dry-run` prints the plan as JSON without encoding. See [vertical reframing](vertical-reframing.md) for the full option reference and the highlight-clip workflow.
+
+```bash
+python3 examples/ai-backends/reframe/reframe_backend.py \
+  --input highlight.mp4 --output vertical.mp4 --aspect 9:16
+docker build -t liveforge-reframe:local examples/ai-backends/reframe
+docker run --rm -v "$PWD:/work" liveforge-reframe:local \
+  --input /work/highlight.mp4 --output /work/vertical.mp4
+```
 
 ## Voice Backend
 
@@ -148,29 +245,41 @@ curl -s -c /tmp/lf.cookies -X POST http://127.0.0.1:8090/console/login \
   -d 'username=admin&password=admin&redirect=/console/ai'
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/analyze/status
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/transcripts/live/demo
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/search?q=window'
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/live/demo?format=srt'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/highlights
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/highlights/status
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/aigc/status
+curl -s http://127.0.0.1:8080/live/demo/master.m3u8
 ```
 
-While the stream publishes, the default `mock` backend emits one `object` event per raw-video window and one `transcript` event per audio window; the transcript module collects them under `live/demo`. The console AI operations workspace at `http://127.0.0.1:8090/console/ai` shows the same status through the management APIs.
+While the stream publishes, the default `mock` analysis backend emits one `object` event per raw-video window and one `transcript` event per audio window, and the named `asr` backend sends pcm16k audio windows to the mock ASR backend, which also emits `transcript` events. The transcript module collects them under `live/demo`, the subtitle bridge serves them as a WebVTT HLS subtitle track, and the highlight module turns matching analysis events into rewind clips cut from the DVR segments. The console AI operations workspace at `http://127.0.0.1:8090/console/ai` shows the same status through the management APIs.
 
 Self-tests from the repository root:
 
 ```bash
 python3 -m unittest discover -s examples/ai-backends/tests -v
 python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
+  examples/ai-backends/asr/asr_backend.py \
+  examples/ai-backends/dub/dub_backend.py \
+  examples/ai-backends/dub/dub_publisher.py \
+  examples/ai-backends/reframe/reframe_backend.py \
   examples/ai-backends/voice/websocket_mini.py \
   examples/ai-backends/voice/voice_backend.py \
   examples/ai-backends/voice/pipecat_twilio_bot.py
 go test ./config -run TestAIExample -count=1
 ```
 
-The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for both entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
+The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the ASR `mock` and `whisper` modes against a fake transcription upstream, the dub backend `mock` and `openai` modes against a fake speech upstream, the companion publisher scheduler (segment placement, timeline reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and frame extraction, model focus, dry-run plans, exit codes), the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
 
 ## Recovery And Rollback
 
 - A failed `docker compose up` usually means the base images cannot be pulled; fix registry access or validate offline with `docker compose config`.
 - `analyze` jobs failing with `jobs_failed`: check `analyze-backend` logs and `GET /api/v1/analyze/status`; `mock` mode needs no external service, so failures point at networking or configuration.
 - VLM jobs returning `422`: the job had no JPEG frames. Confirm the session or named backend uses `format: jpeg` with `sampling: keyframes` or `fps:N`, and that the LiveForge image has the `ffmpeg` CLI.
+- ASR jobs returning `422`: the `asr` named backend must send audio-only `pcm16k` windows (`video: false`, `audio: true`, `audio_format: pcm16k`). Check `GET /api/v1/analyze/status` for the `asr` backend session and `docker compose logs asr-backend`.
+- No dub rendition in the HLS master playlist: confirm the stack was started with `--profile multilingual`, `http_stream.dubs` is enabled with the same suffix as `DUB_SUFFIX`, the source stream has transcript segments, and `dub-publisher` logs show the companion publishing to `rtmp://liveforge:1935`.
+- Highlights stay `failed`: the rewind clip needs retained DVR segments for the stream (check `dvr` is enabled and `GET /api/v1/highlights/status` `last_error`); without a retained range the module falls back to a live clip, which needs the stream to be publishing.
 - Snapshots or JPEG frames fail with ffmpeg unavailable: rebuild the derivative image (`liveforge:ffmpeg-local`) and recreate the stack with `LIVEFORGE_IMAGE=liveforge:ffmpeg-local`.
 - To roll back, stop the stack with `docker compose down` (add `-v` to remove the `liveforge-data` volume); nothing outside `examples/ai-backends/` is modified.
 
@@ -178,8 +287,8 @@ The Python suites use only the standard library and loopback sockets (Python 3.1
 
 - Local development only: set `api.auth.bearer_token` or named tokens and enable TLS, and change the console credentials, before exposing the API.
 - Never commit a filled `.env`; `.gitignore` excludes it.
-- The analyze backend accepts unauthenticated `POST /analyze` requests. Keep it on a private network or behind an authenticating reverse proxy.
-- `OPENAI_API_KEY` is sent only to `OPENAI_BASE_URL` and is never logged.
+- The analyze, ASR, and dub backends accept unauthenticated `POST` requests. Keep them on a private network or behind an authenticating reverse proxy.
+- `OPENAI_API_KEY`, `WHISPER_API_KEY`, and `TTS_API_KEY` are sent only to their configured base URLs and are never logged (startup logs report `key=set` or `key=unset`).
 - Jobs and voice streams carry media over plain HTTP/WebSocket in this local stack; use TLS (`https://`, `wss://`) and backend `headers` for credentials in production.
 
-Related recipes: [media analysis](analysis-backend.md), [sampling and image frames](analyze-sampling.md), [voice AI bridge](voice-ai-bridge.md), [AI latency metrics](ai-metrics.md), [console AI operations](console-ai-operations.md), and [local Docker deployment](docker-local.md).
+Related recipes: [media analysis](analysis-backend.md), [sampling and image frames](analyze-sampling.md), [voice AI bridge](voice-ai-bridge.md), [AI latency metrics](ai-metrics.md), [automatic highlights](ai-highlights.md), [vertical reframing](vertical-reframing.md), [HLS subtitles](hls-subtitles.md), [dub audio renditions](dub-audio-renditions.md), [console AI operations](console-ai-operations.md), and [local Docker deployment](docker-local.md).

@@ -25,6 +25,19 @@ type clipRequest struct {
 	streamKey string
 	duration  time.Duration
 	rewind    *clipRange
+	// waiter is the in-process caller's context for service requests. When it
+	// ends before the job finishes, the job is cancelled so no unused clip is
+	// produced. HTTP requests return 202 immediately and leave it nil.
+	waiter context.Context
+}
+
+// abandoned returns an error once a service caller has stopped waiting for
+// the clip, so the job fails instead of committing an unused artifact.
+func (r *clipRequest) abandoned() error {
+	if r.waiter != nil && r.waiter.Err() != nil {
+		return fmt.Errorf("clip caller stopped waiting: %w", r.waiter.Err())
+	}
+	return nil
 }
 
 // runClip remuxes a bounded section of a live stream or retained DVR segments
@@ -36,8 +49,16 @@ func (m *Module) runClip(ctx context.Context, req *clipRequest) {
 		m.failArtifact(req.artifact.ID, errDisabled)
 		return
 	}
+	if err := req.abandoned(); err != nil {
+		m.failArtifact(req.artifact.ID, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.ClipTimeout)
 	defer cancel()
+	if req.waiter != nil {
+		stop := context.AfterFunc(req.waiter, cancel)
+		defer stop()
+	}
 
 	var err error
 	if req.rewind != nil {
@@ -288,6 +309,9 @@ func (m *Module) writeClip(ctx context.Context, req *clipRequest, cfg config.Cap
 		return errNoMedia
 	}
 	if err := flush(gop); err != nil && !errors.Is(err, errArtifactTooLarge) {
+		return err
+	}
+	if err := req.abandoned(); err != nil {
 		return err
 	}
 	if err := file.Close(); err != nil {

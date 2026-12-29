@@ -56,7 +56,10 @@ workflow and the test endpoint works even while `notify.http.enabled` is false.
 Supported events: `on_publish`, `on_publish_stop`, `on_subscribe`,
 `on_subscribe_stop`, `on_stream_create`, `on_stream_destroy`,
 `on_publish_alive`, `on_subscribe_alive`, `on_stream_alive`, `on_analysis`,
-`on_alarm`, `on_alarm_enriched`, `on_dtmf`, `on_moderation`, `on_aigc`.
+`on_alarm`, `on_alarm_enriched`, `on_dtmf`, `on_moderation`, `on_aigc`,
+`on_highlight`. `on_highlight` fires when an automatic highlight clip reaches
+`ready` or `failed`; its extra fields include `highlight_id`, `trigger`,
+`state`, `event_type`, `label`, `capture_id`, `content_path`, and `error`.
 
 ## Payload templates and signing
 

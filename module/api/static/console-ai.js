@@ -689,6 +689,129 @@ function eraseAllAIPrivacyConsent() {
   });
 }
 
+/* --- Automatic highlights --- */
+function aiHighlightWindow(item) {
+  if (!item.window_start_ms && !item.window_end_ms) return "-";
+  return aiFormatTranscriptTime(item.window_start_ms || 0) + " - " + aiFormatTranscriptTime(item.window_end_ms || 0);
+}
+
+function renderAIHighlightsStatus(status) {
+  status = status || {};
+  document.getElementById("ai-highlights-enabled").textContent = aiEnabledLabel(status.enabled);
+  document.getElementById("ai-highlights-events").textContent = (status.events && status.events.length) ? status.events.join(", ") : consoleText("all");
+  document.getElementById("ai-highlights-rewind").textContent = consoleText(status.rewind ? "DVR rewind with live fallback" : "Live clip");
+  document.getElementById("ai-highlights-pattern").textContent = status.stream_pattern || "-";
+  document.getElementById("ai-highlights-triggered").textContent = status.triggered || 0;
+  document.getElementById("ai-highlights-ready").textContent = (status.ready || 0) + " / " + (status.failed || 0);
+  document.getElementById("ai-highlights-queue").textContent = (status.queue_depth || 0) + " / " + (status.active_jobs || 0);
+  document.getElementById("ai-highlights-skipped").textContent = (status.skipped || 0) + " / " + (status.dropped || 0);
+  var note = document.getElementById("ai-highlights-note");
+  if (status.last_error) {
+    note.textContent = status.last_error;
+    note.className = "ops-capability show warn";
+  } else {
+    note.textContent = "";
+    note.className = "ops-capability";
+  }
+}
+
+function renderAIHighlights(highlights) {
+  highlights = highlights || [];
+  var tbody = document.getElementById("ai-highlights-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-highlights-empty").style.display = highlights.length ? "none" : "block";
+  highlights.forEach(function(item) {
+    var row = tbody.insertRow();
+    appendTextCell(row, formatDate(item.created_at));
+    appendTextCell(row, item.stream_key || "-", "stream-key");
+    appendTextCell(row, item.trigger || "-");
+    var eventText = item.event_type || "-";
+    if (item.label && item.label !== item.event_type) eventText += " / " + item.label;
+    appendTextCell(row, eventText);
+    appendTextCell(row, item.text || "-");
+    appendTextCell(row, aiHighlightWindow(item), "mono");
+    var stateText = item.state || "-";
+    if (item.truncated) stateText += " (" + consoleText("Truncated") + ")";
+    appendTextCell(row, stateText);
+    var clipCell = row.insertCell();
+    if (item.state === "ready" && item.capture_id) {
+      var link = document.createElement("a");
+      link.className = "btn";
+      link.href = "/api/v1/captures/" + encodeURIComponent(item.capture_id) + "/content";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = consoleText("Open clip");
+      clipCell.appendChild(link);
+    } else if (item.error) {
+      clipCell.textContent = item.error;
+      clipCell.className = "health-bad";
+    } else {
+      clipCell.textContent = "-";
+    }
+  });
+}
+
+function refreshAIHighlights(signal) {
+  var streamKey = (document.getElementById("ai-highlights-stream").value || "").trim();
+  var state = document.getElementById("ai-highlights-state").value || "";
+  var statusRequest = settledRequest(apiFetch("/api/v1/highlights/status", { signal: signal }));
+  var listRequest = settledRequest(apiFetch("/api/v1/highlights", { signal: signal, query: { limit: 20, stream_key: streamKey, state: state } }));
+  return Promise.all([statusRequest, listRequest]).then(function(results) {
+    if (!results[0].error) renderAIHighlightsStatus(results[0].value || {});
+    if (results[1].error) return results[1].error;
+    renderAIHighlights((results[1].value && results[1].value.highlights) || []);
+    return results[0].error || null;
+  });
+}
+
+/* --- Transcript search --- */
+var aiTranscriptSearchSequence = 0;
+
+function renderAITranscriptSearch(query, result) {
+  var results = (result && result.results) || [];
+  var tbody = document.getElementById("ai-transcript-search-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-transcript-search-empty").style.display = results.length ? "none" : "block";
+  results.forEach(function(segment) {
+    var row = tbody.insertRow();
+    appendTextCell(row, segment.stream_key || "-", "stream-key");
+    appendTextCell(row, aiFormatTranscriptTime(segment.start_ms), "mono");
+    appendTextCell(row, aiFormatTranscriptTime(segment.end_ms), "mono");
+    appendTextCell(row, segment.speaker || "-");
+    appendTextCell(row, segment.text || "");
+    appendTextCell(row, segment.language || "-");
+  });
+  var note = document.getElementById("ai-transcript-search-note");
+  if (query && result && result.total) {
+    note.textContent = result.truncated
+      ? consoleFormat("Showing {shown} of {total} matches for {query}.", { shown: results.length, total: result.total, query: query })
+      : consoleFormat("{total} match(es) for {query}.", { total: result.total, query: query });
+    note.className = "ops-capability show";
+  } else if (query) {
+    note.textContent = consoleFormat("No matches for {query}.", { query: query });
+    note.className = "ops-capability show";
+  } else {
+    note.textContent = "";
+    note.className = "ops-capability";
+  }
+}
+
+function searchAITranscripts(event) {
+  if (event) event.preventDefault();
+  var query = (document.getElementById("ai-transcript-search-q").value || "").trim();
+  var sequence = ++aiTranscriptSearchSequence;
+  if (!query) {
+    renderAITranscriptSearch("", { results: [], total: 0 });
+    return Promise.resolve(null);
+  }
+  return settledRequest(apiFetch("/api/v1/transcripts/search", { query: { q: query, limit: 50 } })).then(function(result) {
+    if (sequence !== aiTranscriptSearchSequence) return null;
+    if (result.error) return result.error;
+    renderAITranscriptSearch(query, result.value || {});
+    return null;
+  });
+}
+
 /* --- Workspace refresh and polling --- */
 function registerAIActionHandlers() {
   dynamicActionHandlers["ai-mod-ack"] = function(value) { aiReviewHit(value, "acknowledged"); };
@@ -716,6 +839,7 @@ function refreshAIWorkspace(signal) {
     return Promise.all([
       refreshAIModeration(signal),
       refreshAICaptures(signal),
+      refreshAIHighlights(signal),
       loadAITranscript(signal, false),
       refreshAIAnalyze(signal),
       refreshAIVoice(signal),
@@ -746,6 +870,13 @@ function initializeConsoleAI() {
     aiTranscriptStream = document.getElementById("ai-transcript-stream").value.trim();
     aiTranscriptSequence++;
     loadAITranscript(undefined, true).then(function(error) { if (error) showManagementError("ai", error); });
+  });
+  document.getElementById("ai-highlights-filter").addEventListener("submit", function(event) {
+    event.preventDefault();
+    refreshAIHighlights().then(function(error) { if (error) showManagementError("ai", error); });
+  });
+  document.getElementById("ai-transcript-search-form").addEventListener("submit", function(event) {
+    searchAITranscripts(event).then(function(error) { if (error) showManagementError("ai", error); });
   });
   document.getElementById("ai-analyze-form").addEventListener("submit", startAIAnalyzeSession);
   document.getElementById("ai-voice-dial-form").addEventListener("submit", dialAIVoiceCall);

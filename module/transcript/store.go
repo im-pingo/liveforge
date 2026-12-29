@@ -1,6 +1,7 @@
 package transcript
 
 import (
+	"container/heap"
 	"sort"
 	"strconv"
 	"strings"
@@ -256,6 +257,84 @@ func (s *store) query(streamKey string, sinceMS, untilMS int64, text string, lim
 	}
 	result.Segments = matches
 	return result
+}
+
+// search matches every retained stream and returns up to limit segments,
+// newest first (see newerSegment). total counts every matching segment across
+// streams and truncated reports that matches were dropped by limit. Only the
+// limit newest matches are held while scanning.
+func (s *store) search(text string, limit int, retention time.Duration) ([]core.TranscriptSegment, int, bool) {
+	text = strings.ToLower(strings.TrimSpace(text))
+	if text == "" {
+		return nil, 0, false
+	}
+	if limit <= 0 {
+		limit = defaultSearchLimit
+	}
+	s.mu.Lock()
+	keys := append([]string(nil), s.order...)
+	s.mu.Unlock()
+	now := s.now().UTC()
+	top := make(searchHeap, 0, min(limit, defaultSearchLimit))
+	total := 0
+	for _, key := range keys {
+		s.mu.Lock()
+		track, ok := s.streams[key]
+		s.mu.Unlock()
+		if !ok {
+			continue
+		}
+		track.mu.Lock()
+		track.pruneLocked(now, retention)
+		for _, segment := range track.segments {
+			if !strings.Contains(strings.ToLower(segment.Text), text) {
+				continue
+			}
+			total++
+			if len(top) < limit {
+				heap.Push(&top, segment)
+			} else if newerSegment(segment, top[0]) {
+				top[0] = segment
+				heap.Fix(&top, 0)
+			}
+		}
+		track.mu.Unlock()
+	}
+	matches := []core.TranscriptSegment(top)
+	sort.Slice(matches, func(i, j int) bool { return newerSegment(matches[i], matches[j]) })
+	return matches, total, total > len(matches)
+}
+
+// newerSegment orders search results: latest received first, then the later
+// media position, then stream key and segment ID for a stable order.
+func newerSegment(a, b core.TranscriptSegment) bool {
+	if !a.ReceivedAt.Equal(b.ReceivedAt) {
+		return a.ReceivedAt.After(b.ReceivedAt)
+	}
+	if a.StartMS != b.StartMS {
+		return a.StartMS > b.StartMS
+	}
+	if a.StreamKey != b.StreamKey {
+		return a.StreamKey < b.StreamKey
+	}
+	return a.ID < b.ID
+}
+
+// searchHeap is a min-heap by newerSegment: the root is the oldest retained
+// match, which a newer match replaces once the heap holds limit entries.
+type searchHeap []core.TranscriptSegment
+
+func (h searchHeap) Len() int           { return len(h) }
+func (h searchHeap) Less(i, j int) bool { return newerSegment(h[j], h[i]) }
+func (h searchHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+
+func (h *searchHeap) Push(x any) { *h = append(*h, x.(core.TranscriptSegment)) }
+
+func (h *searchHeap) Pop() any {
+	old := *h
+	last := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return last
 }
 
 func (s *store) count(streamKey string) int {

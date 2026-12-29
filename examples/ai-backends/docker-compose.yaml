@@ -1,9 +1,16 @@
-# Local-only compose stack: LiveForge plus the reference analysis and voice
-# backends from examples/ai-backends, plus a sample publisher that loops a
-# synthetic H.264/AAC test signal to the RTMP listener so the AI pipeline has
-# live input.
+# Local-only compose stack: LiveForge plus the reference analysis, speech
+# recognition, dubbing, and voice backends from examples/ai-backends, plus a
+# sample publisher that loops a synthetic H.264/AAC test signal to the RTMP
+# listener so the AI pipeline has live input.
 #
 #   docker compose up -d --build
+#
+# The default stack runs the mock analyze and ASR backends: mock ASR emits
+# transcript events that fill the transcript store and the HLS subtitle bridge.
+# The optional multilingual dubbing stack (dub-backend + dub-publisher) is
+# behind the "multilingual" profile:
+#
+#   docker compose --profile multilingual up -d --build
 #
 # The LiveForge image is built from the repository root Dockerfile; it is the
 # same image as the repository's docker-compose.yaml. The stock runtime image
@@ -29,6 +36,7 @@ services:
       - "5060:5060/udp"   # SIP (voice AI bridge)
       - "8090:8090"       # API + Web Console
       - "9090:9090"       # Prometheus metrics
+      - "8070:8070"       # DVR playback (also feeds highlight rewind clips)
     environment:
       TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
       TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
@@ -37,6 +45,8 @@ services:
       - liveforge-data:/data
     depends_on:
       analyze-backend:
+        condition: service_healthy
+      asr-backend:
         condition: service_healthy
       voice-backend:
         condition: service_healthy
@@ -67,6 +77,71 @@ services:
       VOICE_COOLDOWN_MS: "${VOICE_COOLDOWN_MS:-1500}"
     ports:
       - "9100:9100"
+    restart: unless-stopped
+
+  # Speech recognition backend for the example "asr" analysis backend: turns
+  # pcm16k audio windows into transcript events that feed the transcript store
+  # and the HLS subtitle bridge. "mock" returns deterministic transcript events
+  # without a model; "whisper" calls an OpenAI-compatible /audio/transcriptions
+  # endpoint. It listens on 9201 because the optional pipecat-bot publishes
+  # host port 9200.
+  asr-backend:
+    image: ${ASR_BACKEND_IMAGE:-liveforge-asr-backend:local}
+    build:
+      context: ./asr
+    environment:
+      ASR_MODE: ${ASR_MODE:-mock}
+      ASR_PORT: "9201"
+      WHISPER_BASE_URL: ${WHISPER_BASE_URL:-https://api.openai.com/v1}
+      WHISPER_API_KEY: ${WHISPER_API_KEY:-}
+      WHISPER_MODEL: ${WHISPER_MODEL:-whisper-1}
+      WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-}
+    ports:
+      - "9201:9201"
+    restart: unless-stopped
+
+  # Optional multilingual dubbing stack, behind the "multilingual" profile:
+  #   docker compose --profile multilingual up -d --build
+  # dub-backend turns transcript segments into speech; dub-publisher polls the
+  # LiveForge transcript API for the source stream, asks dub-backend for each
+  # segment, and pushes a time-aligned audio-only companion stream
+  # (live/demo@dub-ja) that LiveForge exposes as an HLS dub rendition.
+  dub-backend:
+    profiles: ["multilingual"]
+    image: ${DUB_BACKEND_IMAGE:-liveforge-dub-backend:local}
+    build:
+      context: ./dub
+    environment:
+      DUB_MODE: ${DUB_MODE:-mock}
+      DUB_PORT: "9300"
+      TTS_BASE_URL: ${TTS_BASE_URL:-https://api.openai.com/v1}
+      TTS_API_KEY: ${TTS_API_KEY:-}
+      TTS_MODEL: ${TTS_MODEL:-tts-1}
+      TTS_VOICE: ${TTS_VOICE:-alloy}
+    ports:
+      - "9300:9300"
+    restart: unless-stopped
+
+  dub-publisher:
+    profiles: ["multilingual"]
+    image: ${DUB_PUBLISHER_IMAGE:-liveforge-dub-publisher:local}
+    build:
+      context: ./dub
+      dockerfile: Dockerfile.publisher
+    environment:
+      DUB_SOURCE_KEY: live/demo
+      DUB_LANGUAGE: ${DUB_LANGUAGE:-ja}
+      DUB_API_BASE: http://liveforge:8090
+      DUB_API_TOKEN: ${DUB_API_TOKEN:-}
+      DUB_RTMP_BASE: rtmp://liveforge:1935
+      DUB_SUFFIX: "@dub-"
+      DUB_BACKEND_URL: http://dub-backend:9300
+      DUB_VOICE: ${DUB_VOICE:-}
+    depends_on:
+      liveforge:
+        condition: service_started
+      dub-backend:
+        condition: service_healthy
     restart: unless-stopped
 
   # Sample publisher: loops ffmpeg testsrc2 + sine audio to rtmp://liveforge:1935/live/demo.

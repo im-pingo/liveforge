@@ -26,6 +26,8 @@ const (
 	maxSpeakerBytes     = 64
 	defaultQueryLimit   = 200
 	maxQueryLimit       = 1000
+	defaultSearchLimit  = 50
+	maxSearchLimit      = 200
 	maxSearchBytes      = 256
 )
 
@@ -99,6 +101,8 @@ func (m *Module) Init(s *core.Server) error {
 		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/export",
 		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleExport)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/search",
+		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleSearch)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/{stream_key...}",
 		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleQuery)))
 	slog.Info("enabled", "module", "transcript", "pattern", cfg.StreamPattern,

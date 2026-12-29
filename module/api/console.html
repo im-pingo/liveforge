@@ -1862,6 +1862,29 @@ textarea:focus-visible,
       <div class="table-wrap"><table><thead><tr><th>Created</th><th>Kind</th><th>Stream</th><th>State</th><th>Size</th><th>Duration</th><th>Content</th></tr></thead><tbody id="ai-captures-tbody"></tbody></table><div id="ai-captures-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No captures</div></div></div>
     </section>
 
+    <section class="ops-section" id="ai-highlights-section">
+      <div class="ops-section-title">Automatic highlights</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Triggered</div><div class="stat-value accent" id="ai-highlights-triggered">0</div></div>
+        <div class="stat-card"><div class="stat-label">Ready / failed</div><div class="stat-value" id="ai-highlights-ready">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Queued / active</div><div class="stat-value mono" id="ai-highlights-queue">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Skipped / dropped</div><div class="stat-value" id="ai-highlights-skipped">0 / 0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Highlight module</span><span class="ops-field-value" id="ai-highlights-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Trigger events</span><span class="ops-field-value mono" id="ai-highlights-events">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Clip mode</span><span class="ops-field-value" id="ai-highlights-rewind">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Stream pattern</span><span class="ops-field-value mono" id="ai-highlights-pattern">-</span></div>
+      </div>
+      <form id="ai-highlights-filter" class="audit-filters">
+        <input class="ops-input" id="ai-highlights-stream" placeholder="Stream key filter" aria-label="Highlight stream key filter">
+        <select class="ops-input" id="ai-highlights-state" aria-label="Highlight state filter"><option value="">All states</option><option value="pending">pending</option><option value="ready">ready</option><option value="failed">failed</option></select>
+        <button class="btn" type="submit">Load highlights</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Created</th><th>Stream</th><th>Trigger</th><th>Event</th><th>Text</th><th>Window</th><th>State</th><th>Clip</th></tr></thead><tbody id="ai-highlights-tbody"></tbody></table><div id="ai-highlights-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No highlights</div></div></div>
+      <div class="ops-capability" id="ai-highlights-note"></div>
+    </section>
+
     <section class="ops-section" id="ai-transcript-section">
       <div class="ops-section-title">Transcript live view</div>
       <div class="ops-grid">
@@ -1877,6 +1900,13 @@ textarea:focus-visible,
       </form>
       <div class="table-wrap"><table><thead><tr><th>Start</th><th>End</th><th>Speaker</th><th>Text</th><th>Language</th><th>Confidence</th><th>Source</th></tr></thead><tbody id="ai-transcript-tbody"></tbody></table><div id="ai-transcript-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a stream key to view its transcript</div></div></div>
       <div class="ops-capability" id="ai-transcript-note"></div>
+      <div class="ops-section-title">Search transcripts</div>
+      <form id="ai-transcript-search-form" class="audit-filters">
+        <input class="ops-input" id="ai-transcript-search-q" type="search" placeholder="Search text across streams" aria-label="Transcript search query">
+        <button class="btn" type="submit">Search</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Start</th><th>End</th><th>Speaker</th><th>Text</th><th>Language</th></tr></thead><tbody id="ai-transcript-search-tbody"></tbody></table><div id="ai-transcript-search-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a search term to search every retained transcript</div></div></div>
+      <div class="ops-capability" id="ai-transcript-search-note"></div>
     </section>
 
     <section class="ops-section" id="ai-analyze-section">

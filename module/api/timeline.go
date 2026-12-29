@@ -30,11 +30,12 @@ var timelineEventNames = map[core.EventType]string{
 	core.EventAIGC:           "on_aigc",
 	core.EventCapture:        "on_capture",
 	core.EventTranscript:     "on_transcript",
+	core.EventHighlight:      "on_highlight",
 }
 
 // timelineEventOrder lists the accepted event names in a stable order so
 // validation errors and documentation stay deterministic.
-var timelineEventOrder = []string{"on_analysis", "on_moderation", "on_alarm", "on_alarm_enriched", "on_aigc", "on_capture", "on_transcript"}
+var timelineEventOrder = []string{"on_analysis", "on_moderation", "on_alarm", "on_alarm_enriched", "on_aigc", "on_capture", "on_transcript", "on_highlight"}
 
 // timelineEvent is one bounded entry in the unified event timeline.
 type timelineEvent struct {

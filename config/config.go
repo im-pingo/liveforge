@@ -26,6 +26,7 @@ type Config struct {
 	Cluster     ClusterConfig     `yaml:"cluster"`
 	Record      RecordConfig      `yaml:"record"`
 	Capture     CaptureConfig     `yaml:"capture"`
+	Highlight   HighlightConfig   `yaml:"highlight"`
 	Analyze     AnalyzeConfig     `yaml:"analyze"`
 	Moderation  ModerationConfig  `yaml:"moderation"`
 	Transcript  TranscriptConfig  `yaml:"transcript"`
@@ -719,6 +720,31 @@ type CaptureConfig struct {
 	MaxArtifacts        int           `yaml:"max_artifacts"`
 	Retention           time.Duration `yaml:"retention"`
 	MaxArtifactBytes    int64         `yaml:"max_artifact_bytes"`
+}
+
+// HighlightConfig controls automatic highlight clips. The module listens for
+// analysis, moderation, and enriched alarm events and asks the capture module
+// for a clip when a trigger matches. Events that carry a media window prefer a
+// DVR rewind clip and fall back to a live clip when the range is unavailable.
+// LiveForge never runs a model in-process: triggers come from external backends.
+type HighlightConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	Events        []string      `yaml:"events"`
+	AnalysisTypes []string      `yaml:"analysis_types"`
+	Labels        []string      `yaml:"labels"`
+	MinConfidence float64       `yaml:"min_confidence"`
+	PreRoll       time.Duration `yaml:"pre_roll"`
+	PostRoll      time.Duration `yaml:"post_roll"`
+	Duration      time.Duration `yaml:"duration"`
+	MaxClip       time.Duration `yaml:"max_clip"`
+	Rewind        bool          `yaml:"rewind"`
+	Cooldown      time.Duration `yaml:"cooldown"`
+	Workers       int           `yaml:"workers"`
+	QueueSize     int           `yaml:"queue_size"`
+	Timeout       time.Duration `yaml:"timeout"`
+	MaxHighlights int           `yaml:"max_highlights"`
+	Retention     time.Duration `yaml:"retention"`
 }
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.

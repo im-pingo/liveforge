@@ -20,6 +20,9 @@ remuxes encoded video and audio into fMP4 without decoding (clips).
 - The stream must be publishing when a snapshot or live clip is admitted.
   Rewind clips read retained DVR segments, so the stream may be idle or already
   gone; the `dvr` module must be enabled and still hold segments for the stream.
+  The `highlight` module uses the same rewind service to cut clips around
+  analysis, moderation, and alarm events; see
+  [automatic highlights](ai-highlights.md).
 
 ## Configuration
 

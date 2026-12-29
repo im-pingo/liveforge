@@ -164,6 +164,12 @@ duration, or longer than ten minutes) are skipped. Languages beyond
 `max_languages` are ignored while existing languages keep accepting cues. This
 bridge is disabled by default and runs asynchronously on the event bus.
 
+For a runnable producer of `transcript` events, the `examples/ai-backends`
+Compose stack includes an ASR backend (`mock` or Whisper-compatible) that
+turns audio-only `pcm16k` analysis windows into transcript segments; with the
+bridge enabled in `liveforge.example.yaml`, subtitles appear without a
+separate POST. See [AI backend examples](ai-backend-examples.md).
+
 ## Errors and limits
 
 | Status | Meaning |

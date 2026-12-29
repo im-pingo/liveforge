@@ -23,6 +23,7 @@ import (
 	"github.com/im-pingo/liveforge/module/cluster"
 	dvrmod "github.com/im-pingo/liveforge/module/dvr"
 	gb28181mod "github.com/im-pingo/liveforge/module/gb28181"
+	highlightmod "github.com/im-pingo/liveforge/module/highlight"
 	"github.com/im-pingo/liveforge/module/httpstream"
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
 	moderationmod "github.com/im-pingo/liveforge/module/moderation"
@@ -217,6 +218,13 @@ func main() {
 
 	if cfg.Capture.Enabled {
 		s.RegisterModule(capturemod.NewModule())
+	}
+
+	if cfg.Highlight.Enabled {
+		if !cfg.Capture.Enabled {
+			log.Fatal("highlight requires capture to be enabled")
+		}
+		s.RegisterModule(highlightmod.NewModule())
 	}
 
 	// Restream must be registered before API so its status handler is

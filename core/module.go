@@ -52,6 +52,10 @@ const (
 	// EventTranscript fires when transcript segments are appended to a stream.
 	// Extra["segments"] carries the accepted segment count.
 	EventTranscript
+	// EventHighlight fires when an automatically triggered highlight clip
+	// reaches a terminal state. Extra["highlight_id"], Extra["capture_id"],
+	// Extra["trigger"], and Extra["state"] describe the highlight.
+	EventHighlight
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

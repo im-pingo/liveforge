@@ -72,6 +72,13 @@
       {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestServeSubtitlePlaylistAndSegmentLanguage"},
       {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHLSPlaylistEmitsDateRangesForMetadataAndSubtitles"}
     ],
+    "highlights": [
+      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestOnAnalysisTriggersRewindWindow"},
+      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestOnModerationTriggerAndLiveFallback"},
+      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestRunJobRewindSuccess"},
+      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestAPIListGetStatus"},
+      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestHighlightEventEmittedToBus"}
+    ],
     "media_analysis": [
       {"package": "github.com/im-pingo/liveforge/module/analyze", "test": "TestStreamingSessionSendsWindowsAndReceivesEvents"},
       {"package": "github.com/im-pingo/liveforge/module/analyze", "test": "TestManualSessionAPI"},
@@ -80,7 +87,8 @@
     "media_capture": [
       {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestHandleSnapshotUsesCachedKeyframe"},
       {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestHandleCreateClipIncludesPreRoll"},
-      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestAllowCaptureAppliesQuota"}
+      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestAllowCaptureAppliesQuota"},
+      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestRewindClipServiceFromDVRSegments"}
     ],
     "metrics": [{"package": "github.com/im-pingo/liveforge/module/metrics", "test": "TestMetricsStreamDetailLimitBoundsLifetimeLabelsAcrossChurn"}],
     "moderation": [

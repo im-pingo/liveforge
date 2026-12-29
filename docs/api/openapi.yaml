@@ -474,7 +474,7 @@ paths:
       tags: [events]
       operationId: getEventTimeline
       summary: List the unified in-memory event timeline
-      description: Returns the most recent AI and operations events newest first from a bounded 256-entry ring filled by EventBus async hooks. Supported event names are on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, and on_transcript. Payloads are privacy-redacted and capped at 8 KiB; oversized payloads drop extra and set truncated.
+      description: Returns the most recent AI and operations events newest first from a bounded 256-entry ring filled by EventBus async hooks. Supported event names are on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript, and on_highlight. Payloads are privacy-redacted and capped at 8 KiB; oversized payloads drop extra and set truncated.
       x-liveforge-permission: server:read
       parameters:
         - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
@@ -1450,6 +1450,50 @@ paths:
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {description: Capture failed., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights:
+    get:
+      tags: [highlight]
+      operationId: listHighlights
+      summary: List automatic highlight clips
+      description: Returns highlights newest first from a bounded in-memory store. Requires highlight.enabled; returns an empty list when highlight is disabled. Filter by exact stream key and lifecycle state.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: state, in: query, required: false, description: Lifecycle state filter., schema: {type: string, enum: [pending, ready, failed]}}
+        - {name: limit, in: query, required: false, description: Maximum highlights returned, 1-200, default 50., schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Newest-first highlights., content: {application/json: {schema: {type: object, properties: {highlights: {type: array, items: {$ref: '#/components/schemas/Highlight'}}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights/status:
+    get:
+      tags: [highlight]
+      operationId: getHighlightStatus
+      summary: Read highlight module counters
+      description: Returns bounded counters, the active trigger policy shape, and a bounded last error. Highlight is disabled unless highlight.enabled is true.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Highlight counters., content: {application/json: {schema: {$ref: '#/components/schemas/HighlightStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights/{highlightId}:
+    get:
+      tags: [highlight]
+      operationId: getHighlight
+      summary: Read one highlight clip
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: highlightId, in: path, required: true, schema: {type: string, pattern: '^hl_[0-9a-f]{16}$'}}
+      responses:
+        '200': {description: Highlight metadata., content: {application/json: {schema: {$ref: '#/components/schemas/Highlight'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/subtitles/{streamKey}:
     post:
       tags: [subtitles]
@@ -1604,6 +1648,23 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/search:
+    get:
+      tags: [transcript]
+      operationId: searchTranscripts
+      summary: Search retained transcripts across streams
+      description: Requires transcript.enabled. Case-insensitive substring search over every retained transcript, newest first, with retention pruning applied. Each result carries its stream_key.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 256}, description: Non-blank search text, up to 256 bytes.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}, description: Maximum results; values above 200 are capped.}
+      responses:
+        '200': {description: Newest-first search results., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptSearchResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/transcripts/{streamKey}:
     post:
       tags: [transcript]
@@ -1646,7 +1707,7 @@ paths:
       tags: [transcript]
       operationId: listTranscriptSegments
       summary: List retained transcript segments
-      description: Returns the latest matching segments in chronological order. format=vtt renders a WebVTT document rebased to the earliest returned segment.
+      description: Returns the latest matching segments in chronological order. format=vtt renders a WebVTT document and format=srt renders SubRip text, both rebased to the earliest returned segment.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1654,14 +1715,16 @@ paths:
         - {name: until_ms, in: query, schema: {type: integer, format: int64, minimum: 0}, description: Only segments starting before this media time.}
         - {name: q, in: query, schema: {type: string, maxLength: 256}, description: Case-insensitive text filter.}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}, description: Maximum segments; the latest matches are returned.}
-        - {name: format, in: query, schema: {type: string, enum: [json, vtt], default: json}}
+        - {name: format, in: query, schema: {type: string, enum: [json, vtt, srt], default: json}}
       responses:
         '200':
-          description: Transcript segments or a WebVTT document.
+          description: Transcript segments, a WebVTT document, or a SubRip document.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TranscriptResult'}
             text/vtt:
+              schema: {type: string}
+            application/x-subrip:
               schema: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -2913,7 +2976,7 @@ components:
     TimelineEvent:
       type: object
       required: [seq, time, event]
-      properties: {seq: {type: integer, format: int64, description: Monotonic process-local sequence.}, time: {type: string, format: date-time}, event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript]}, stream_key: {type: string}, protocol: {type: string}, extra: {type: object, description: Redacted event payload, omitted when truncated.}, truncated: {type: boolean}}
+      properties: {seq: {type: integer, format: int64, description: Monotonic process-local sequence.}, time: {type: string, format: date-time}, event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript, on_highlight]}, stream_key: {type: string}, protocol: {type: string}, extra: {type: object, description: Redacted event payload, omitted when truncated.}, truncated: {type: boolean}}
     EventTimeline:
       type: object
       required: [events, count, limit]
@@ -3410,6 +3473,47 @@ components:
         rejected: {type: integer, format: int64}
         quota_rejects: {type: integer, format: int64}
         last_error: {type: string, description: Bounded failure diagnostic.}
+    Highlight:
+      type: object
+      description: One automatic highlight clip. Window bounds are the requested media DTS window of a rewind clip and are omitted for live clips, including a rewind that fell back to a live clip.
+      properties:
+        id: {type: string, pattern: '^hl_[0-9a-f]{16}$'}
+        stream_key: {type: string}
+        state: {type: string, enum: [pending, ready, failed]}
+        trigger: {type: string, enum: [analysis, moderation, alarm]}
+        event_type: {type: string}
+        label: {type: string}
+        text: {type: string, description: Bounded trigger text.}
+        confidence: {type: number}
+        window_start_ms: {type: integer, format: int64}
+        window_end_ms: {type: integer, format: int64}
+        capture_id: {type: string, pattern: '^cap_[0-9a-f]{16}$'}
+        content_path: {type: string}
+        size_bytes: {type: integer, format: int64}
+        duration_ms: {type: integer, format: int64}
+        truncated: {type: boolean, description: Present and true when a ready clip covers only part of the requested window.}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        error: {type: string, description: Bounded failure reason.}
+    HighlightStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        events: {type: array, items: {type: string}}
+        rewind: {type: boolean}
+        workers: {type: integer}
+        queue_size: {type: integer}
+        queue_depth: {type: integer}
+        active_jobs: {type: integer, format: int64}
+        retained: {type: integer}
+        triggered: {type: integer, format: int64}
+        ready: {type: integer, format: int64}
+        failed: {type: integer, format: int64}
+        dropped: {type: integer, format: int64}
+        skipped: {type: integer, format: int64}
+        live_fallbacks: {type: integer, format: int64, description: Rewind jobs that recorded a live clip because the DVR did not retain the window.}
+        last_error: {type: string, description: Bounded failure diagnostic.}
     SubtitleCue:
       type: object
       required: [start_ms, end_ms, text]
@@ -3498,6 +3602,14 @@ components:
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
         total: {type: integer}
         truncated: {type: boolean}
+    TranscriptSearchResult:
+      type: object
+      properties:
+        query: {type: string}
+        total: {type: integer}
+        count: {type: integer}
+        truncated: {type: boolean}
+        results: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
     TranscriptExport:
       type: object
       description: One stream's retained transcript in export form.

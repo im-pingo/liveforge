@@ -99,6 +99,9 @@
     "transcript": {
       "$ref": "#/$defs/transcript"
     },
+    "highlight": {
+      "$ref": "#/$defs/highlight"
+    },
     "alarm_enrich": {
       "$ref": "#/$defs/alarm_enrich"
     },
@@ -3194,6 +3197,127 @@
         },
         "persist": {
           "$ref": "#/$defs/persist"
+        }
+      }
+    },
+    "highlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Automatic highlight clips derived from analysis, moderation, and alarm events. Each trigger requests a rewind clip from retained DVR segments when rewind is true, falling back to a live clip otherwise. Requires capture.enabled.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "analysis",
+              "moderation",
+              "alarm"
+            ]
+          },
+          "description": "Event sources that can trigger a highlight.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "analysis_types": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": "Optional analysis event type allow list; empty accepts every type.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "labels": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": "Optional label allow list for moderation and alarm triggers; empty accepts every label.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "min_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Minimum trigger confidence; zero accepts every confidence.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "pre_roll": {
+          "$ref": "#/$defs/duration",
+          "description": "Media time added before the matched window; 0 to 1m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "post_roll": {
+          "$ref": "#/$defs/duration",
+          "description": "Media time added after the matched window; 0 to 1m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Live clip duration when rewind is disabled or unavailable; at least 1s and not above max_clip.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_clip": {
+          "$ref": "#/$defs/duration",
+          "description": "Largest highlight clip; 1s to 10m. Longer rewind ranges are trimmed from the start.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "rewind": {
+          "type": "boolean",
+          "description": "Request a rewind clip from retained DVR segments; falls back to a live clip when DVR is unavailable.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration",
+          "description": "Per-stream minimum interval between triggered highlights; 0 to 1h.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Concurrent highlight clip jobs. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "description": "Queued highlight jobs before new triggers are dropped. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Wall-clock ceiling for one highlight clip job; 1s to 10m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_highlights": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Retained highlight records; the oldest record is evicted first. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum age of a highlight record before cleanup removes it; 1m to 720h.",
+          "x-liveforge-reload": "hot_reload"
         }
       }
     },

@@ -386,6 +386,30 @@ capture:
     max_artifacts: 256
     retention: 24h
     max_artifact_bytes: 268435456
+highlight:
+    # Automatic highlight clips derived from analysis, moderation, and alarm
+    # events. Each trigger requests a rewind clip from retained DVR segments
+    # when dvr is enabled and falls back to a live clip otherwise. Requires
+    # capture.enabled. List: GET /api/v1/highlights. See docs/recipes/ai-highlights.md.
+    enabled: false
+    stream_pattern: "*"
+    events: [analysis, moderation, alarm]
+    # Optional allow lists for analysis event types and moderation/alarm
+    # labels; empty accepts every value.
+    analysis_types: []
+    labels: []
+    min_confidence: 0
+    pre_roll: 5s
+    post_roll: 5s
+    duration: 10s
+    max_clip: 60s
+    rewind: true
+    cooldown: 30s
+    workers: 2
+    queue_size: 16
+    timeout: 2m
+    max_highlights: 256
+    retention: 24h
 analyze:
     # Out-of-process media analysis. LiveForge taps encoded frames and posts
     # bounded jobs to the configured HTTP backend; it never decodes media or

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -479,4 +480,24 @@ func TestResolveRewindRange(t *testing.T) {
 			t.Fatalf("err = %v, want errClipRangeUnavailable", err)
 		}
 	})
+}
+
+func TestClipPointSubSaturates(t *testing.T) {
+	if got := (clipPoint{dts: math.MaxInt64}).sub(clipPoint{dts: 0}); got != time.Duration(math.MaxInt64) {
+		t.Fatalf("forward overflow = %d", got)
+	}
+	if got := (clipPoint{dts: 0}).sub(clipPoint{dts: math.MaxInt64}); got != time.Duration(math.MinInt64) {
+		t.Fatalf("backward overflow = %d", got)
+	}
+	if got := (clipPoint{dts: 1500}).sub(clipPoint{dts: 500}); got != time.Second {
+		t.Fatalf("sub = %s", got)
+	}
+}
+
+func TestClipRangeOverflowRejectedOverHTTP(t *testing.T) {
+	module, _, _ := newCaptureTest(t, nil)
+	recorder := postClip(t, module, "live/rewind", `{"from":0,"to":9223372036854775807}`)
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "must not exceed") {
+		t.Fatalf("status = %d body = %s", recorder.Code, recorder.Body.String())
+	}
 }

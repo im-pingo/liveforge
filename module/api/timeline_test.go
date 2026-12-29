@@ -185,3 +185,19 @@ func TestEventTimelineRouteRegistered(t *testing.T) {
 		t.Fatalf("timeline permission = %q, want server:read", permission)
 	}
 }
+
+func TestTimelineAcceptsHighlightEvent(t *testing.T) {
+	if name := timelineEventNames[core.EventHighlight]; name != "on_highlight" {
+		t.Fatalf("highlight event name = %q, want on_highlight", name)
+	}
+	if timelineEventOrder[len(timelineEventOrder)-1] != "on_highlight" {
+		t.Fatalf("event order = %v", timelineEventOrder)
+	}
+	h := &Handlers{timeline: newEventTimeline(8, 1024)}
+	h.timeline.add("on_highlight", "live/a", "highlight", map[string]any{"highlight_id": "hl_1", "state": "ready"}, time.Now())
+	w := httptest.NewRecorder()
+	h.handleEventTimeline(w, httptest.NewRequest(http.MethodGet, "/api/v1/events/timeline?event=on_highlight", nil))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"on_highlight"`) || !strings.Contains(w.Body.String(), `"hl_1"`) {
+		t.Fatalf("status = %d body = %s", w.Code, w.Body.String())
+	}
+}

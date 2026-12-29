@@ -42,7 +42,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Cluster relay operations](recipes/cluster-relay-operations.md) | Forward, origin pull, peer exchange, scheduler |
 | [Multi-destination restream](recipes/restream.md) | Platform presets, URL templates, backup failover, dub targeting, status |
 | [Webhook notifications](recipes/notifications.md) | JSON/Slack/Feishu/DingTalk/WeCom templates, signing, test API |
-| [Console AI operations](recipes/console-ai-operations.md) | Moderation review, captures, transcripts, sessions, calls, quotas, consent |
+| [Console AI operations](recipes/console-ai-operations.md) | Moderation review, captures, highlights, transcript search, sessions, calls, quotas, consent |
 
 ### Build and integrate
 
@@ -51,7 +51,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Watch, embed, player, and SDKs](recipes/watch-embed-player.md) | `/watch`, `/embed`, `liveforge-player.js`, viewer tokens, QoE, Go/Python/JS SDKs |
 | [Browser camera publishing](recipes/browser-camera-publishing.md) | WHIP, SIP, and GB28181 capture from `/console/publish` |
 | [MCP control plane](recipes/mcp-control-plane.md) | Agent tools, resources, subscriptions, prompts, OAuth metadata |
-| [Reference AI backend examples](recipes/ai-backend-examples.md) | Local Compose stack with analyze, voice, and demo publisher |
+| [Reference AI backend examples](recipes/ai-backend-examples.md) | Local Compose stack with analyze, ASR, voice, multilingual dubbing, reframing CLI, and demo publisher |
 | [WHIP/WHEP conformance](recipes/webrtc-whip-whep-conformance.md) | RFC 9725 and draft-ietf-wish-whep-05 behavior |
 | [WHIP Simulcast](recipes/whip-simulcast.md) | RID layers and WHEP layer selection |
 | [WHIP H.265 + Opus playback](recipes/whip-h265-opus-playback.md) | HEVC/Opus bridging across outputs |
@@ -66,7 +66,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Domain | Recipes |
 | --- | --- |
 | Analysis | [analysis-backend](recipes/analysis-backend.md), [analyze-streaming](recipes/analyze-streaming.md), [analyze-sampling](recipes/analyze-sampling.md) |
-| Evidence | [media-capture](recipes/media-capture.md), [artifact-storage](recipes/artifact-storage.md), [replay library](recipes/replay-library.md) |
+| Evidence | [media-capture](recipes/media-capture.md), [AI highlights](recipes/ai-highlights.md), [vertical reframing](recipes/vertical-reframing.md), [artifact-storage](recipes/artifact-storage.md), [replay library](recipes/replay-library.md) |
 | Text and moderation | [transcript](recipes/transcript.md), [moderation](recipes/moderation.md), [pre-air-moderation](recipes/pre-air-moderation.md), [privacy-controls](recipes/privacy-controls.md), [aigc-labeling](recipes/aigc-labeling.md) |
 | Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md) |
 | Viewer delivery | [HLS subtitles](recipes/hls-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |

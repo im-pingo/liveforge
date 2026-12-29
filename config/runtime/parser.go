@@ -282,6 +282,12 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
+	case strings.HasPrefix(path, "highlight."):
+		if path == "highlight.enabled" || path == "highlight.queue_size" || path == "highlight.workers" ||
+			path == "highlight.max_highlights" {
+			return ChangeRestart
+		}
+		return ChangeHot
 	case strings.HasPrefix(path, "analyze."):
 		if path == "analyze.enabled" || path == "analyze.queue_size" || path == "analyze.workers" {
 			return ChangeRestart

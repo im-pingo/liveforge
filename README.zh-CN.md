@@ -60,11 +60,11 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 |-|---------|-------------|
 | 🔀 | **任意协议互转** | RTMP 推入、WebRTC 拉取；WebRTC 推入、HLS 拉取——任意组合都可用 |
 | 🎵 | **按需音频转码** | 跨协议自动桥接编解码（AAC ↔ Opus ↔ G.711 ↔ MP3），由 FFmpeg/libav 提供 |
-| 🧠 | **外置 AI 平面** | 可选的分析、审核、转写、截图、告警增强和 SIP 语音 AI——全部在进程外运行、有界、由 MCP 管理，并受隐私授权约束 |
+| 🧠 | **外置 AI 平面** | 可选的分析、审核、转写、截图、自动高光、告警增强和 SIP 语音 AI——全部在进程外运行、有界、由 MCP 管理，并受隐私授权约束 |
 | 📡 | **GB28181 视频监控** | 完整的 SIP 信令栈、设备注册、实时点播、回放、PTZ 控制、告警处理，以及内置设备模拟器 |
 | 🌐 | **多协议集群** | 通过 RTMP / SRT / RTSP / RTP / GB28181 进行源站-边缘级联，支持 HTTP 调度回调动态拓扑 |
 | ⚡ | **LL-HLS** | 低延迟 HLS：fMP4 部分分片、阻塞式播放列表刷新（`_HLS_msn`/`_HLS_part`）与增量播放列表更新 |
-| 🖥️ | **Web 控制台** | 按权限显示的标签页：Streams、GB28181、AI Operations、Config、Cluster、SIP Calls、Storage 和 Security；Recent Audit 位于 Security 内，不是单独的标签页；按 Workspace、AI、Operations、System 分组；英文与简体中文界面、深色/浅色主题；Streams 提供稳定的行与四项指标的内联趋势；`/console/publish` 是 WHIP/SIP/GB28181 推流工作区；AI Operations 标签页覆盖审核队列（含截图/切片证据）、转写、分析会话、语音通话、配额与隐私授权 |
+| 🖥️ | **Web 控制台** | 按权限显示的标签页：Streams、GB28181、AI Operations、Config、Cluster、SIP Calls、Storage 和 Security；Recent Audit 位于 Security 内，不是单独的标签页；按 Workspace、AI、Operations、System 分组；英文与简体中文界面、深色/浅色主题；Streams 提供稳定的行与四项指标的内联趋势；`/console/publish` 是 WHIP/SIP/GB28181 推流工作区；AI Operations 标签页覆盖审核队列（含截图/切片证据）、自动高光、转写实时视图与跨流搜索、分析会话、语音通话、配额与隐私授权 |
 | 🎬 | **观看与嵌入页** | 可分享的 `/watch/{stream}` 与 `/embed/{stream}` 页面，内置官方 `liveforge-player.js`（WebRTC → HLS → FLV 回退、simulcast 层选择、AIGC 标识、QoE 上报）、观众 Token，以及 Go、Python、JavaScript SDK |
 | 🛡️ | **生产可用** | 慢消费者保护（EWMA 丢帧）、GCC 拥塞控制、按 IP 限流、Prometheus 指标 |
 
@@ -82,7 +82,7 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 
 - **Streams**：流状态、编解码、码率、FPS 与按需音频转码任务；选中一行可查看该流最近 60 秒的趋势图（码率、视频/音频 FPS、GOP 时长、观众数、观众延迟、AI 事件）和事件时间线；分享对话框提供观看/嵌入地址与观众 Token。
 - **发布工作区（`/console/publish`）**：用浏览器摄像头和麦克风通过 WHIP、SIP 或 GB28181 推流，带本地预览和发送统计。
-- **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、转写实时视图、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
+- **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、自动高光（状态计数、按流/状态筛选、触发信息与切片链接）、转写实时视图与跨流搜索、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
 - **Config**：查看脱敏后的配置与 Schema，校验并应用运行时配置（带版本检查，过期返回 409），支持 file、HTTP/HTTPS、Consul、Redis 配置源。
 - **Security**：安全态势、带命名角色的 API Token 与审计事件；**Storage**：录像与 DVR 的在线预览、下载和删除，以及已完成录像的回放分享链接（选择有效期、复制链接、撤销）。
 
@@ -93,10 +93,11 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点和控制面；模型、ASR、视觉、LLM 与 TTS 都在进程外运行。每项 AI 功能都是可选的、有界的，默认关闭。因此一个 Go 二进制就能完成媒体分析、内容审核、语音转写、证据截图、告警增强和语音代理桥接，而不把模型运行时放进进程或媒体路径。
 
 - **分析（analyze）**：把编码帧按窗口以 HTTP 任务或 WebSocket 会话发送给外置后端；支持采样、按流会话、集群去重与事件触发的会话。
-- **截图与证据（capture）**：按需截图（外部 ffmpeg 解一帧关键帧）和短切片（进程内封装为 fMP4）；产物可存本地或 S3。
+- **截图与证据（capture）**：按需截图（外部 ffmpeg 解一帧关键帧）和短切片（进程内封装为 fMP4）；带 `from`/`to` 的切片从保留的 DVR 片段回剪；产物可存本地或 S3。
+- **自动高光（highlight）**：监听分析、审核与告警事件，按配置的窗口向 capture 回剪服务请求 DVR 回剪切片（不可用时回退为直播切片），结果通过 `GET /api/v1/highlights` 与 `on_highlight` Webhook 暴露。详见 [AI 高光](docs/recipes/ai-highlights.md)（英文）。
 - **回放库与分享链接（record）**：录像和 DVR 可通过 `record.storage`/`dvr.storage` 使用共享的 `storage.s3` 存储；`GET /api/v1/replays` 列出已完成录像及活跃分享数，`POST /api/v1/replays/shares` 在启用 `record.share` 时生成带 HMAC 签名、限时的分享链接，`DELETE /api/v1/replays/shares/{id}` 撤销；公开的 `GET /replay/{token}` 与 `GET /replay/{token}/media` 无需管理凭据即可播放，未知令牌返回 404，过期或已撤销返回 410。详见[回放库与分享链接](docs/recipes/replay-library.md)（英文）。
 - **审核（moderation）**：根据分析后端返回的事件执行规则动作——`event`、`kick`、`mute`、`cut`、`slate`；支持持久化审核命中与播前延迟审核。
-- **转写与观众侧文本（transcript）**：滚动转写、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
+- **转写与观众侧文本（transcript）**：滚动转写（支持 WebVTT 与 SRT 导出、跨流全文搜索 `GET /api/v1/transcripts/search`、保留期与 S3 归档）、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
 - **配额、隐私与 AIGC 标识**：租户配额与成本指标、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数）。
 - **多目的地转推（restream）**：把推流原样转发到外部 RTMP、RTMPS、SRT 目的地，支持平台预设（YouTube、Twitch、Facebook）、URL 模板、备用地址故障切换和配音流定向；租户 `max_restream_destinations` 限制每条流的目的地数量。详见 [restream](docs/recipes/restream.md)。
@@ -108,7 +109,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 
 ### 发布镜像（Docker）
 
-发布工作流在 `v*` 标签完成后把带版本号的镜像推送到 `ghcr.io/im-pingo/liveforge`（以及可选的 analyze/voice/demo-publisher 镜像）。把 GHCR 包设为 Public 后可匿名拉取，或先执行 `docker login ghcr.io`。使用具体版本而不是 `latest`。首次发布前可使用 [`docs/recipes/docker-local.md`](docs/recipes/docker-local.md) 在本地 Compose 构建。
+发布工作流在 `v*` 标签完成后把带版本号的镜像推送到 `ghcr.io/im-pingo/liveforge`（以及可选的 analyze/asr/voice/dub/dub-publisher/demo-publisher 示例镜像）。把 GHCR 包设为 Public 后可匿名拉取，或先执行 `docker login ghcr.io`。使用具体版本而不是 `latest`。首次发布前可使用 [`docs/recipes/docker-local.md`](docs/recipes/docker-local.md) 在本地 Compose 构建。
 
 使用自定义配置：
 

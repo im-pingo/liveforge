@@ -59,6 +59,13 @@ Only publishing companions are advertised. A companion that exists but is not
 publishing (or a disabled dubs section) leaves the master playlist unchanged.
 With no companions, the master playlist advertises no audio group at all.
 
+For a runnable end-to-end publisher, the `examples/ai-backends` Compose stack
+provides `dub-backend` (TTS, `mock` or OpenAI-compatible) and `dub-publisher`,
+which polls the LiveForge transcript API, schedules each dubbed segment on the
+primary stream's timeline, and publishes the companion stream with an external
+`ffmpeg`. Enable it with `docker compose --profile multilingual up -d --build`;
+see [AI backend examples](ai-backend-examples.md).
+
 ## Playback
 
 Once one or more companions are publishing, the master playlist gains an

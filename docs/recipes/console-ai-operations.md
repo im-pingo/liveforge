@@ -2,7 +2,7 @@
 
 AI Operations is a main navigation tab of the authenticated console document (the `AI` group between Workspace and Operations, `tab-ai` / `view-ai`). It is part of the canonical eight-tab view contract (Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab). `GET /console/ai` still opens the same console document with the AI tab selected.
 
-The tab brings the AI module control planes into one view: moderation review with capture evidence, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
+The tab brings the AI module control planes into one view: moderation review with capture evidence, transcript live view and cross-stream search, automatic highlights, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
 
 ## Access And Login
 
@@ -28,6 +28,10 @@ The checked-in sample configuration is for local development only: it disables T
 | Capture content | `GET /api/v1/captures/{capture_id}/content` | `streams:read` |
 | Transcript status | `GET /api/v1/transcripts/status` | `server:read` |
 | Transcript live view | `GET /api/v1/transcripts/{stream_key}?limit=100` | `streams:read` |
+| Transcript search | `GET /api/v1/transcripts/search?q=&limit=50` | `streams:read` |
+| Highlight status | `GET /api/v1/highlights/status` | `server:read` |
+| Highlight list | `GET /api/v1/highlights?stream_key=&state=&limit=20` | `streams:read` |
+| Highlight clip content | `GET /api/v1/captures/{capture_id}/content` | `streams:read` |
 | Analysis status | `GET /api/v1/analyze/status` | authenticated management access |
 | Analysis sessions | `GET /api/v1/analyze/sessions` | `server:read` |
 | Start analysis session | `POST /api/v1/analyze/sessions` | `analyze:write` |
@@ -48,7 +52,7 @@ All controls call the same-origin console session endpoint through the shared `a
 
 ### Viewer vs operator
 
-Viewers can read every status panel, list moderation hits, view captures and transcript segments, list analysis sessions and voice calls, and load one consent record. Operator controls (`Start session`, `Dial outbound call`, `Save consent`, `Erase all consent records`) carry `data-permission="operator"` and disabled state for viewers, and the row actions shown below are not rendered for them:
+Viewers can read every status panel, list moderation hits, view captures and transcript segments, search transcripts, list highlights, list analysis sessions and voice calls, and load one consent record. The highlight and transcript search panels have no operator-only controls. Operator controls (`Start session`, `Dial outbound call`, `Save consent`, `Erase all consent records`) carry `data-permission="operator"` and disabled state for viewers, and the row actions shown below are not rendered for them:
 
 - Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Mute`, `Cut`, `Slate`, `Snapshot`, `Clip`, `Erase`.
 - Analysis sessions: `Stop` for sessions that are not `stopped`, `completed`, or `expired`.
@@ -75,6 +79,19 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - Enter a stream key and submit `Show transcript` to fetch the latest 100 segments `(Start, End, Speaker, Text, Language, Confidence, Source)`.
 - With `Follow live` checked, the selected stream's transcript is re-fetched on every poll. Unchecked, the visible transcript stays fixed until the next manual submit.
 - When the server truncates a response, the note shows `Showing N of M segments for {stream_key}.`
+
+### Transcript search
+
+- Enter a search term and submit `Search transcripts` to query `GET /api/v1/transcripts/search?q=<term>&limit=50`. The search is a case-insensitive substring match across every retained stream transcript.
+- Results list stream, start, end, speaker, text, and language, newest first. The note shows `Showing N of M matches for "{query}".` when the server truncated the result set, and the empty state prompts for a search term before any query has run.
+- Search runs only on submit, not on the 3-second poll, so the result list stays stable while reading.
+
+### Automatic highlights
+
+- Status cards show triggered count, ready/failed counts, queued/active jobs, and skipped/dropped triggers; fields show whether the module is enabled, its trigger events, the clip mode (`DVR rewind with live fallback` or `Live clip`), and the stream pattern.
+- The filter form sends `stream_key` (exact) and `state` (`pending`, `ready`, `failed`) with `limit=20` to `GET /api/v1/highlights`. Rows show created time, stream, trigger, event type/label, text, the requested window, state, and the clip link.
+- A `ready` highlight exposes an `Open clip` link to its authenticated capture content (`content_path`); a `failed` highlight shows its bounded error. Highlights refresh on every poll, on `Load highlights`, and on filter submit.
+- `503` from the status or list request means the module is disabled or unavailable; the panel shows the error banner and the empty state.
 
 ### Analysis sessions
 
@@ -119,6 +136,9 @@ curl -s -b /tmp/lf.cookies -X POST http://127.0.0.1:8090/api/v1/moderation/revie
 curl -s -b /tmp/lf.cookies -X POST http://127.0.0.1:8090/api/v1/captures/clips/live/test \
   -H 'Content-Type: application/json' -d '{"from":1000,"to":4000}'
 curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/live/test?limit=100'
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/search?q=budget&limit=50'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/highlights/status
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/highlights?limit=20'
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/quota/status
 ```
 
@@ -134,4 +154,4 @@ When the metrics module is enabled, the same operations feed `liveforge_analyze_
 - Consent: `Withdraw` restores the configured default decision for that stream; saving a new record overrides the default again.
 - If a module is disabled in configuration, its panel renders an unavailable/disabled status and write actions fail; enable the module and reload the runtime configuration to restore the controller.
 
-Related recipes: [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).
+Related recipes: [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [automatic highlights](ai-highlights.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).

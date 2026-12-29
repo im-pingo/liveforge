@@ -90,6 +90,15 @@ func Validate(cfg *Config) error {
 	if err := ValidateCaptureStorage(cfg.Capture, cfg.Storage.S3); err != nil {
 		return err
 	}
+	if cfg.Highlight.Enabled && !cfg.Capture.Enabled {
+		return fmt.Errorf("highlight requires capture to be enabled")
+	}
+	if cfg.Highlight.Enabled && cfg.Highlight.MaxClip > cfg.Capture.MaxClipDuration {
+		return fmt.Errorf("highlight.max_clip must not exceed capture.max_clip_duration")
+	}
+	if err := ValidateHighlightConfig(cfg.Highlight); err != nil {
+		return err
+	}
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
 		return err
 	}
@@ -379,6 +388,80 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	}
 	if err := ValidatePersistConfig("transcript.persist", cfg.Persist); err != nil {
 		return err
+	}
+	return nil
+}
+
+// ValidateHighlightConfig checks the automatic highlight clip module. Disabled
+// highlight accepts any staged values.
+func ValidateHighlightConfig(cfg HighlightConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("highlight.stream_pattern must not be blank")
+	}
+	if len(cfg.Events) > 8 {
+		return fmt.Errorf("highlight.events must not exceed 8 entries")
+	}
+	for i, event := range cfg.Events {
+		switch strings.ToLower(strings.TrimSpace(event)) {
+		case "analysis", "moderation", "alarm":
+		default:
+			return fmt.Errorf("highlight.events[%d] must be analysis, moderation, or alarm", i)
+		}
+	}
+	if len(cfg.AnalysisTypes) > 32 {
+		return fmt.Errorf("highlight.analysis_types must not exceed 32 entries")
+	}
+	for i, value := range cfg.AnalysisTypes {
+		if strings.TrimSpace(value) == "" || len(value) > 64 {
+			return fmt.Errorf("highlight.analysis_types[%d] must be a non-blank value of at most 64 bytes", i)
+		}
+	}
+	if len(cfg.Labels) > 64 {
+		return fmt.Errorf("highlight.labels must not exceed 64 entries")
+	}
+	for i, value := range cfg.Labels {
+		if strings.TrimSpace(value) == "" || len(value) > 128 {
+			return fmt.Errorf("highlight.labels[%d] must be a non-blank value of at most 128 bytes", i)
+		}
+	}
+	if cfg.MinConfidence < 0 || cfg.MinConfidence > 1 {
+		return fmt.Errorf("highlight.min_confidence must be between 0 and 1")
+	}
+	if cfg.PreRoll < 0 || cfg.PreRoll > time.Minute {
+		return fmt.Errorf("highlight.pre_roll must be between 0 and 1m")
+	}
+	if cfg.PostRoll < 0 || cfg.PostRoll > time.Minute {
+		return fmt.Errorf("highlight.post_roll must be between 0 and 1m")
+	}
+	if cfg.MaxClip < time.Second || cfg.MaxClip > 10*time.Minute {
+		return fmt.Errorf("highlight.max_clip must be between 1s and 10m")
+	}
+	if cfg.Duration < time.Second || cfg.Duration > cfg.MaxClip {
+		return fmt.Errorf("highlight.duration must be at least 1s and must not exceed highlight.max_clip")
+	}
+	if cfg.Cooldown < 0 || cfg.Cooldown > time.Hour {
+		return fmt.Errorf("highlight.cooldown must be between 0 and 1h")
+	}
+	if cfg.Workers < 1 || cfg.Workers > 16 {
+		return fmt.Errorf("highlight.workers must be between 1 and 16")
+	}
+	if cfg.QueueSize < 1 || cfg.QueueSize > 1024 {
+		return fmt.Errorf("highlight.queue_size must be between 1 and 1024")
+	}
+	if cfg.Timeout < time.Second || cfg.Timeout > 10*time.Minute {
+		return fmt.Errorf("highlight.timeout must be between 1s and 10m")
+	}
+	if cfg.Timeout <= cfg.Duration {
+		return fmt.Errorf("highlight.timeout must exceed highlight.duration so a live clip can finish")
+	}
+	if cfg.MaxHighlights < 1 || cfg.MaxHighlights > 10000 {
+		return fmt.Errorf("highlight.max_highlights must be between 1 and 10000")
+	}
+	if cfg.Retention < time.Minute || cfg.Retention > 30*24*time.Hour {
+		return fmt.Errorf("highlight.retention must be between 1m and 720h")
 	}
 	return nil
 }

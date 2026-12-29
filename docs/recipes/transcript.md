@@ -10,7 +10,8 @@ ingest endpoint. The module stores text only.
 | Endpoint | Permission | Purpose |
 | --- | --- | --- |
 | `POST /api/v1/transcripts/{stream_key}` | `transcripts:write` | Append transcript segments |
-| `GET /api/v1/transcripts/{stream_key}` | `streams:read` | Read retained segments as JSON, or WebVTT with `format=vtt` |
+| `GET /api/v1/transcripts/{stream_key}` | `streams:read` | Read retained segments as JSON, WebVTT with `format=vtt`, or SubRip with `format=srt` |
+| `GET /api/v1/transcripts/search` | `streams:read` | Full-text substring search across every retained stream transcript |
 | `DELETE /api/v1/transcripts/{stream_key}` | `transcripts:write` | Clear one stream's transcript |
 | `GET /api/v1/transcripts/export` | `transcripts:write` | Export every retained transcript as JSON or `ndjson` |
 | `DELETE /api/v1/transcripts?confirm=erase_all` | `transcripts:write` | Erase every transcript from memory and durable storage |
@@ -105,9 +106,47 @@ curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
   in chronological order; `truncated` reports that older matches were omitted.
 - `format=vtt` renders a WebVTT document with cue times rebased to the earliest
   returned segment, so the file starts at `00:00:00.000`.
+- `format=srt` renders a SubRip document with the same rebased cue times
+  (`HH:MM:SS,mmm` timestamps).
 
-The `liveforge_get_transcript` MCP tool exposes the same query to agents when
-the module is registered.
+Cross-stream full-text search:
+
+```bash
+curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  "http://127.0.0.1:8090/api/v1/transcripts/search?q=budget&limit=50"
+```
+
+- `q` (required, up to 256 bytes) is a case-insensitive substring matched
+  against every retained stream transcript.
+- `limit` (default 50, capped at 200) bounds the number of matches. Results
+  are ordered newest first by receive time, then by later media position, and
+  each carries its `stream_key`. Only the `limit` newest matches are held
+  while scanning, so a broad query stays bounded in memory.
+- The response is `{query, total, count, truncated, results}`: `total` counts
+  all matches, `count` is the number of returned segments, and `truncated`
+  reports that `limit` omitted older matches. Expired segments are pruned by
+  `retention` before matching, so search never returns segments the per-stream
+  query would hide.
+
+`status`, `export`, and `search` are reserved path names: a single-segment
+stream key with one of those names cannot be read through
+`GET /api/v1/transcripts/{stream_key}`, so use multi-segment keys such as
+`live/search`.
+
+The `liveforge_get_transcript` MCP tool exposes the per-stream query to agents
+when the module is registered.
+
+## Export and archive
+
+`format=vtt` and `format=srt` give players and editors caption files;
+`GET /api/v1/transcripts/export?format=json|ndjson` gives every retained
+stream in one document. For long-term retention beyond the in-memory
+`retention` window, enable `transcript.persist` with `storage: s3`: each
+stream is stored as one JSON document under the shared `storage.s3` backend
+in the `transcript` namespace, pruned by `persist.retention`, and restored on
+startup. See [artifact storage](artifact-storage.md) for the S3 settings and
+[AI data persistence](ai-data-persistence.md) for how transcripts, moderation
+hits, and privacy records share the document store.
 
 ## Lifecycle and persistence
 
@@ -167,5 +206,9 @@ per line. The bounded per-stream query endpoint remains the day-to-day view.
 - Only events with `type: "transcript"` are stored; other analysis results
   continue to flow to `moderation` and `on_analysis`.
 - The HLS WebVTT subtitle rendition remains a separate ingest path
-  (`POST /api/v1/subtitles/{stream_key}`); see
-  [HLS WebVTT subtitles](hls-subtitles.md).
+  (`POST /api/v1/subtitles/{stream_key}`); the optional subtitle bridge
+  (`http_stream.subtitles.bridge`) copies finalized transcript segments into
+  those tracks automatically. See [HLS WebVTT subtitles](hls-subtitles.md).
+- The example ASR backend in `examples/ai-backends/asr` produces `transcript`
+  events from audio-only `pcm16k` analysis jobs; see
+  [AI backend examples](ai-backend-examples.md).
