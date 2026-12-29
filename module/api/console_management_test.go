@@ -1599,7 +1599,7 @@ func TestConsoleProtocolLabMediaAndCacheRendering(t *testing.T) {
 		if probe.CacheHeader != "GOP Cache" || !strings.Contains(probe.CacheText, "#7") || !strings.Contains(probe.CacheText, "26 fr") || !strings.Contains(probe.CacheText, "1.2 s") || !strings.Contains(probe.CacheText, "V25 / A1") || probe.AudioOnlyText != "Not applicable (audio-only)" || probe.GOPBar {
 			t.Errorf("cache rendering = header %q text %q", probe.CacheHeader, probe.CacheText)
 		}
-		if !probe.SameRow || !probe.DetailAfter || probe.ChartCount != 4 || !strings.Contains(probe.SampleCount, "/ 60") || !probe.TrendPath {
+		if !probe.SameRow || !probe.DetailAfter || probe.ChartCount != 7 || !strings.Contains(probe.SampleCount, "/ 60") || !probe.TrendPath {
 			t.Errorf("stream detail rendering = %#v", probe)
 		}
 		if probe.SIPAudioRTP != "50 tx / 2 rx" || probe.SIPVideoRTP != "25 tx / 1 rx" {
@@ -1628,7 +1628,12 @@ func TestConsoleTrendRetainsSamplesAcrossGOPRotation(t *testing.T) {
 			var originalFetch = apiFetch;
 			var originalRows = streamRows;
 			try {
-				apiFetch = function() { return Promise.resolve(responses.shift()); };
+				apiFetch = function(path) {
+					if (String(path).indexOf("/api/v1/streams/") === 0) return Promise.resolve(responses.shift());
+					if (String(path).indexOf("/api/v1/qoe/summary") === 0) return Promise.resolve({total_reports:0, streams:[]});
+					if (String(path).indexOf("/api/v1/events/timeline") === 0) return Promise.resolve({events:[], count:0, limit:100});
+					return Promise.reject(new Error("unexpected path " + path));
+				};
 				streamRows = Object.create(null);
 				renderStreams([{key:"live/trend", state:"publishing", publisher:"pub", video_codec:"H264", audio_codec:"Opus", subscribers:{}, stats:{}}]);
 				selectStream("live/trend");
@@ -1654,6 +1659,88 @@ func TestConsoleTrendRetainsSamplesAcrossGOPRotation(t *testing.T) {
 		}
 		if !strings.Contains(probe.Samples, "2 / 60") || !probe.Path {
 			t.Fatalf("trend samples after GOP rotation = %#v", probe)
+		}
+	})
+}
+
+func TestConsoleStreamDetailTimelineAndAuxiliaryCharts(t *testing.T) {
+	withConsoleBrowser(t, func(browserCtx context.Context) {
+		var probe struct {
+			Charts            int      `json:"charts"`
+			SubscribersPath   bool     `json:"subscribersPath"`
+			SubscribersNow    string   `json:"subscribersNow"`
+			LatencyPath       bool     `json:"latencyPath"`
+			LatencyNow        string   `json:"latencyNow"`
+			AIEventsNow       string   `json:"aiEventsNow"`
+			TimelineCount     string   `json:"timelineCount"`
+			TimelineItems     []string `json:"timelineItems"`
+			EmptyTimelineText string   `json:"emptyTimelineText"`
+		}
+		expression := `(async function() {
+			var originalFetch = apiFetch;
+			var originalRows = streamRows;
+			var streamDetail = {key:"live/detail", publisher:"pub", gop_generation:1, gop_duration_ms:800, subscribers:{hls:2, flv:1}, stats:{video_frames:10, audio_frames:20, bitrate_kbps:500, fps:25}};
+			var timelineEvents = [
+				{seq:3, time:"2026-12-29T10:00:03Z", event:"on_moderation", stream_key:"live/detail", extra:{hit_id:"9", action:"mute"}},
+				{seq:2, time:"2026-12-29T10:00:02Z", event:"on_analysis", truncated:true},
+				{seq:1, time:"2026-12-29T10:00:01Z", event:"on_alarm", extra:{device:"cam-1"}}
+			];
+			var emptyTimeline = false;
+			var result = {};
+			try {
+				apiFetch = function(path) {
+					path = String(path);
+					if (path.indexOf("/api/v1/streams/") === 0) return Promise.resolve(streamDetail);
+					if (path.indexOf("/api/v1/qoe/summary") === 0) return Promise.resolve({total_reports:4, streams:[{stream_key:"live/detail", latency_ms_avg:118}]});
+					if (path.indexOf("/api/v1/events/timeline") === 0) return Promise.resolve({events: emptyTimeline ? [] : timelineEvents, count: emptyTimeline ? 0 : timelineEvents.length, limit:100});
+					return Promise.reject(new Error("unexpected path " + path));
+				};
+				streamRows = Object.create(null);
+				renderStreams([{key:"live/detail", state:"publishing", publisher:"pub", video_codec:"H264", audio_codec:"AAC", subscribers:{hls:2, flv:1}, stats:{}}]);
+				selectStream("live/detail");
+				await new Promise(function(resolve) { setTimeout(resolve, 80); });
+				var cardCurrent = function(metric, key) {
+					var node = document.querySelector('#stream-detail-row .trend-card[data-metric="' + metric + '"] [data-current="' + key + '"]');
+					return node ? node.textContent : "";
+				};
+				result.charts = document.querySelectorAll("#stream-detail-row svg").length;
+				result.subscribersPath = !!document.querySelector('#stream-detail-row [data-path="subscribers"][d]');
+				result.subscribersNow = cardCurrent("subscribers", "subscribers");
+				result.latencyPath = !!document.querySelector('#stream-detail-row [data-path="latency"][d]');
+				result.latencyNow = cardCurrent("viewer-latency", "latency");
+				result.aiEventsNow = cardCurrent("ai-events", "aiEvents");
+				result.timelineCount = document.getElementById("stream-timeline-count").textContent;
+				result.timelineItems = Array.from(document.querySelectorAll("#stream-timeline-list .timeline-item")).map(function(item) { return item.textContent; });
+				stopStreamTrendPolling();
+				closeStreamDetail();
+				emptyTimeline = true;
+				selectStream("live/detail");
+				await new Promise(function(resolve) { setTimeout(resolve, 80); });
+				result.emptyTimelineText = document.getElementById("stream-timeline-list").textContent;
+				return result;
+			} finally {
+				stopStreamTrendPolling();
+				closeStreamDetail();
+				streamRows = originalRows;
+				apiFetch = originalFetch;
+			}
+		})()`
+		if err := chromedp.Run(browserCtx, chromedp.Evaluate(expression, &probe, func(params *runtime.EvaluateParams) *runtime.EvaluateParams {
+			return params.WithAwaitPromise(true)
+		})); err != nil {
+			t.Fatalf("exercise stream detail timeline: %v", err)
+		}
+		if probe.Charts != 7 || !probe.SubscribersPath || probe.SubscribersNow != "3" || !probe.LatencyPath || probe.LatencyNow != "118 ms" || probe.AIEventsNow != "2" {
+			t.Fatalf("stream detail auxiliary charts = %#v", probe)
+		}
+		if probe.TimelineCount != "3 events" || len(probe.TimelineItems) != 3 {
+			t.Fatalf("stream detail timeline = %#v", probe)
+		}
+		if !strings.Contains(probe.TimelineItems[0], "on_moderation") || !strings.Contains(probe.TimelineItems[0], "hit_id=9") || !strings.Contains(probe.TimelineItems[1], "Truncated payload") || !strings.Contains(probe.TimelineItems[2], "device=cam-1") {
+			t.Fatalf("stream detail timeline items = %#v", probe.TimelineItems)
+		}
+		if probe.EmptyTimelineText != "No timeline events" {
+			t.Fatalf("empty timeline text = %q", probe.EmptyTimelineText)
 		}
 	})
 }

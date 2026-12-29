@@ -1097,6 +1097,24 @@ button, input, select, textarea { font: inherit; }
 .trend-card[data-metric="audio-fps"] .trend-path { stroke: var(--amber); }
 .trend-card[data-metric="gop-duration"] .trend-area { fill: var(--coral); }
 .trend-card[data-metric="gop-duration"] .trend-path { stroke: var(--coral); }
+.trend-card[data-metric="subscribers"] .trend-area { fill: var(--blue); }
+.trend-card[data-metric="subscribers"] .trend-path { stroke: var(--blue); }
+.trend-card[data-metric="viewer-latency"] .trend-area { fill: var(--mint); }
+.trend-card[data-metric="viewer-latency"] .trend-path { stroke: var(--mint); }
+.trend-card[data-metric="ai-events"] .trend-area { fill: var(--amber); }
+.trend-card[data-metric="ai-events"] .trend-path { stroke: var(--amber); }
+.trend-button:nth-of-type(6) .swatch { background: var(--blue); }
+.trend-button:nth-of-type(7) .swatch { background: var(--mint); }
+.trend-button:nth-of-type(8) .swatch { background: var(--amber); }
+.detail-timeline { padding: 0 17px 17px; }
+.detail-timeline-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.detail-timeline-head strong { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 240px; overflow-y: auto; }
+.timeline-item { display: grid; grid-template-columns: 78px 132px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 5px 8px; background: var(--ink); border: 1px solid var(--line); border-radius: 5px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.timeline-time { color: var(--dim); }
+.timeline-event { color: var(--mint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-summary { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-empty { color: var(--dim); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; }
 .trend-range { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .trend-summary { display: flex; gap: 16px; padding: 0 17px 15px; color: var(--dim); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .trend-summary strong { color: var(--text); font-weight: 500; }
