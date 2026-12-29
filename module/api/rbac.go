@@ -73,6 +73,7 @@ var rolePermissions = map[string]map[string]bool{
 		"voiceai:call":      true,
 		"privacy:manage":    true,
 		"aigc:write":        true,
+		"recordings:share":  true,
 	},
 	"admin": {"*": true},
 }
@@ -132,6 +133,11 @@ func permissionForRequest(r *http.Request) string {
 		return "gb28181:read"
 	case strings.HasPrefix(p, "/api/v1/recordings") || strings.HasPrefix(p, "/api/v1/dvr"):
 		return "recordings:read"
+	case strings.HasPrefix(p, "/api/v1/replays"):
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			return "recordings:read"
+		}
+		return "recordings:share"
 	case strings.HasPrefix(p, "/api/v1/cluster"):
 		return "cluster:read"
 	case strings.HasPrefix(p, "/api/v1/audit"):
@@ -352,7 +358,7 @@ func handleSecuredLogin(w http.ResponseWriter, r *http.Request, cfg config.Conso
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "recordings:share", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write":
 		return true
 	default:
 		return false

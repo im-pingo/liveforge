@@ -56,7 +56,9 @@ api:
       - {name: recording-admin, token: "${ADMIN_TOKEN}", role: admin}
 ```
 
-`record.enabled`, `record.path`, `dvr.enabled`, `dvr.listen`, and `dvr.path` require a restart. Recording format, stream pattern, segmentation, DVR window, segment duration, and cleanup interval are hot-reload candidates. Formats are `flv`, `fmp4`, `mp4`, `ts`, and `hls`.
+`record.enabled`, `record.storage`, `record.path`, `dvr.enabled`, `dvr.storage`, `dvr.listen`, and `dvr.path` require a restart. Recording format, stream pattern, segmentation, `record.share.*`, DVR window, segment duration, and cleanup interval are hot-reload candidates. Formats are `flv`, `fmp4`, `mp4`, `ts`, and `hls`.
+
+`record.storage` and `dvr.storage` accept `local` (default) or `s3`. With `s3`, completed recordings and rotated DVR segments are uploaded to `storage.s3` while `record.path` and `dvr.path` remain the local staging root. Replay share links (`record.share.enabled`, `record.share.secret`, `record.share.default_ttl`, `record.share.max_ttl`) are documented in `docs/recipes/replay-library.md`.
 
 `record.stream_pattern` is matched against the complete stream key. Ordinary
 GB28181 inbound streams use `{gb28181.stream_prefix}/{channel_id}` (the

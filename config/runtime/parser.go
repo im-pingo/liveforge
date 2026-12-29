@@ -278,7 +278,7 @@ func classifyPath(path string) ChangeClass {
 	case strings.HasPrefix(path, "notify."):
 		return ChangeRestart
 	case strings.HasPrefix(path, "record."):
-		if path == "record.enabled" || path == "record.path" {
+		if path == "record.enabled" || path == "record.path" || path == "record.storage" {
 			return ChangeRestart
 		}
 		return ChangeHot
@@ -298,7 +298,7 @@ func classifyPath(path string) ChangeClass {
 		}
 		return ChangeHot
 	case strings.HasPrefix(path, "dvr."):
-		if path == "dvr.enabled" || path == "dvr.listen" || path == "dvr.path" {
+		if path == "dvr.enabled" || path == "dvr.listen" || path == "dvr.path" || path == "dvr.storage" {
 			return ChangeRestart
 		}
 		return ChangeHot

@@ -75,6 +75,15 @@ func Validate(cfg *Config) error {
 	if err := ValidateRecordConfig(cfg.Record); err != nil {
 		return err
 	}
+	if err := ValidateRecordStorage(cfg.Record, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if err := ValidateRecordShare(cfg.Record.Share); err != nil {
+		return err
+	}
+	if err := ValidateDVRStorage(cfg.DVR, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if err := ValidateCaptureConfig(cfg.Capture); err != nil {
 		return err
 	}
@@ -879,6 +888,79 @@ func ValidateRecordConfig(cfg RecordConfig) error {
 		return fmt.Errorf("record.segment.max_size: %w", err)
 	}
 	return nil
+}
+
+// ValidateRecordStorage checks the selected recording backend. Disabled
+// recording accepts any value so a staged configuration stays loadable.
+func ValidateRecordStorage(cfg RecordConfig, s3 S3Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Storage)) {
+	case "", "local":
+		return nil
+	case "s3":
+		if err := ValidateS3Config(s3); err != nil {
+			return fmt.Errorf("record.storage: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("record.storage must be local or s3")
+	}
+}
+
+// Replay share link TTL bounds. A zero configured value falls back to the
+// default, which is one day for links and seven days for the maximum.
+const (
+	MinRecordShareTTL        = 30 * time.Second
+	DefaultRecordShareTTL    = 24 * time.Hour
+	DefaultRecordShareMaxTTL = 7 * 24 * time.Hour
+	MaxRecordShareTTL        = 365 * 24 * time.Hour
+)
+
+// ValidateRecordShare checks the public replay share link settings. Disabled
+// sharing accepts any values so a staged configuration stays loadable.
+func ValidateRecordShare(cfg RecordShareConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.Secret) == "" {
+		return fmt.Errorf("record.share.secret must not be blank when replay sharing is enabled")
+	}
+	maxTTL := cfg.MaxTTL
+	if maxTTL == 0 {
+		maxTTL = DefaultRecordShareMaxTTL
+	}
+	if maxTTL < MinRecordShareTTL || maxTTL > MaxRecordShareTTL {
+		return fmt.Errorf("record.share.max_ttl must be between %s and %s", MinRecordShareTTL, MaxRecordShareTTL)
+	}
+	defaultTTL := cfg.DefaultTTL
+	if defaultTTL == 0 {
+		defaultTTL = DefaultRecordShareTTL
+	}
+	if defaultTTL < MinRecordShareTTL || defaultTTL > maxTTL {
+		return fmt.Errorf("record.share.default_ttl must be between %s and record.share.max_ttl", MinRecordShareTTL)
+	}
+	return nil
+}
+
+// ValidateDVRStorage checks the selected DVR segment backend. Disabled DVR
+// accepts any value so a staged configuration stays loadable.
+func ValidateDVRStorage(cfg DVRConfig, s3 S3Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Storage)) {
+	case "", "local":
+		return nil
+	case "s3":
+		if err := ValidateS3Config(s3); err != nil {
+			return fmt.Errorf("dvr.storage: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("dvr.storage must be local or s3")
+	}
 }
 
 // NormalizeS3Config applies the shared defaults for the S3 backend.

@@ -269,7 +269,7 @@ aigc:
   implicit_sei: true
 ```
 
-FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts and voice recordings.
+FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts, recording and DVR files, and voice recordings.
 
 ### Extensibility
 
@@ -475,6 +475,7 @@ The optional `webrtc.metadata_channel` forwards the same events over a client-cr
 - **HTTP connection timeouts** — API, WebRTC signaling, and metrics listeners bound header parsing to 5 seconds and idle keep-alive connections to 2 minutes; existing write deadlines remain unchanged
 - **Slow consumer protection** — EWMA-based lag detection with progressive frame dropping
 - **GCC congestion control** — Send-side bandwidth estimation for WebRTC WHEP with adaptive bitrate pacing
+- **Replay library and share links** — Completed recordings are listed through `GET /api/v1/replays` with active share counts and the share policy; `POST /api/v1/replays/shares` creates an HMAC-signed, time-limited link when `record.share.enabled` is set with a non-empty `record.share.secret`, `GET /api/v1/replays/shares` lists links, and `DELETE /api/v1/replays/shares/{id}` revokes them (operator/admin, audited). Public `GET /replay/{token}` serves a noindex player page and `GET /replay/{token}/media` streams inline with HTTP Range support without a management credential; unknown tokens return 404 and expired or revoked links return 410. `record.storage` and `dvr.storage` can select the shared `storage.s3` backend for recordings and DVR segments. See [replay library](docs/recipes/replay-library.md).
 - **Generation-bound startup** — SIP, GB28181, recording, DVR, and cluster egress capture one publisher snapshot, replay only the required current headers/GOP once, then continue from its live cursor. DVR carries that validated snapshot through retained-index/storage recovery and rechecks the generation immediately before session installation; replacement during setup discards the candidate. DVR shutdown starts its absolute drain deadline before waiting for setup ownership, so blocked setup cannot extend the configured shutdown bound. SIP inbound INVITEs run synchronous publish authorization before RTP allocation and emit matching start/stop lifecycle events after activation, so recording and DVR follow the call. Publisher replacement cancels old readers, pure-audio streams never replay retained history, and sequence-header-only recordings are failed rather than published as successful media
 - **Publisher ownership isolation** — Each non-empty publisher ID can create only one generation during a `Stream` object's lifetime. Reusing A after an intervening B is rejected before stream state changes, so delayed A frames, activity, and cleanup cannot affect the active owner; a newly created `Stream` starts a separate identity lifetime. Once stream destruction starts, late cleanup cannot return it to an attachable state or reopen its closed ring
 - **Hot GOP-bound reload** — Tightening frame, duration, or byte bounds keeps the shortest keyframe-led playable prefix allowed by all active bounds and may seal it immediately. Duration uses the full unordered min/max DTS span without rewriting media order. With GOP caching enabled, at least one frame or byte bound must remain positive; zero disables only that bound. Relaxation lets only the active retained GOP admit future interleaved frames until the remaining bounds; older GOPs stay trimmed, omitted frames are not restored, and the next keyframe starts a new complete GOP
@@ -663,7 +664,7 @@ The tabs, in order, are Streams, GB28181, AI Operations, Config, Cluster, SIP Ca
 - Multi-protocol preview player (HTTP-FLV, WS-FLV, HTTP-TS, FMP4, HLS, DASH, WebRTC realtime, and WebRTC Live)
 - HLS subtitle tracks in the preview player: Preview reads `GET /api/v1/subtitles/{stream_key}`, plays the `master.m3u8` playlist when languages exist, and offers a subtitle selector (`Subtitles off` by default) backed by hls.js subtitle tracks or native `video.textTracks`
 - WHIP, SIP, and GB28181 camera/microphone publishing with local preview and outbound stats
-- Permission-aware stream kick/delete, stream Share dialog (watch and embed URLs, iframe embed code, and one-hour viewer-token generation), and runtime config refresh
+- Permission-aware stream kick/delete, stream Share dialog (watch and embed URLs, iframe embed code, and one-hour viewer-token generation), completed-recording Share dialog (time-limited replay links with lifetime selection, copy, and revoke), and runtime config refresh
 - Cluster relay/peer status and SIP call dial/detail/hangup
 - Recording metadata/download/inline-play/delete, DVR session/storage status and online HLS preview, security posture, and bounded audit events
 - Recording `stream_pattern` matches the complete stream key. Ordinary GB28181 inbound keys are `{gb28181.stream_prefix}/{channel_id}`, so use `gb28181/*` (or `*`) to include them. Recording paths support `${HOME}` in trusted config and `~/...`; they are resolved before storage creation and the resolved root is exposed in recording status. Named-user tilde paths are rejected, and a zero-codec generation-bound session waits for GB28181 media headers before consuming codec-discovered frames; declared-codec publishers can start before sequence headers arrive.
@@ -709,8 +710,8 @@ Key sections:
 | `audio_codec` | Enable/disable on-demand audio transcoding |
 | `api` | REST API and web console (default `:8090`) |
 | `auth` | JWT and HTTP callback authentication |
-| `record` | FLV/FMP4/MP4/TS/HLS recording, segmentation, completion callback |
-| `dvr` | Time-shift segments, retention window, storage and session status |
+| `record` | FLV/FMP4/MP4/TS/HLS recording, local or S3 storage, segmentation, completion callback, replay library and share links |
+| `dvr` | Time-shift segments, local or S3 storage, retention window, storage and session status |
 | `notify` | HTTP webhook and WebSocket notifications |
 | `cluster` | Multi-protocol forwarding and origin pull with scheduler |
 | `metrics` | Prometheus metrics endpoint (default `:9090`) |
@@ -879,7 +880,7 @@ A release attaches the Linux (amd64/arm64) and macOS (amd64/arm64) binaries, `SH
 
 For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
 
-Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [restream](docs/recipes/restream.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
+Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [replay library and share links](docs/recipes/replay-library.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [restream](docs/recipes/restream.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
 
 Community: [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md), and [issue templates](.github/ISSUE_TEMPLATE).
 

@@ -649,11 +649,22 @@ type OriginConfig struct {
 // RecordConfig holds recording settings.
 type RecordConfig struct {
 	Enabled        bool               `yaml:"enabled"`
+	Storage        string             `yaml:"storage"`
 	StreamPattern  string             `yaml:"stream_pattern"`
 	Format         string             `yaml:"format"`
 	Path           string             `yaml:"path"`
 	Segment        SegmentConfig      `yaml:"segment"`
 	OnFileComplete FileCompleteConfig `yaml:"on_file_complete"`
+	Share          RecordShareConfig  `yaml:"share"`
+}
+
+// RecordShareConfig controls public replay share links for completed
+// recordings. Links are signed with Secret and expire after the requested TTL.
+type RecordShareConfig struct {
+	Enabled    bool          `yaml:"enabled"`
+	Secret     string        `yaml:"secret"`
+	DefaultTTL time.Duration `yaml:"default_ttl"`
+	MaxTTL     time.Duration `yaml:"max_ttl"`
 }
 
 // SegmentConfig holds recording segmentation settings.
@@ -1003,6 +1014,7 @@ type VoiceAITransferConfig struct {
 // DVRConfig holds DVR/time-shift playback settings.
 type DVRConfig struct {
 	Enabled         bool          `yaml:"enabled"`
+	Storage         string        `yaml:"storage"`
 	Listen          string        `yaml:"listen"`
 	StreamPattern   string        `yaml:"stream_pattern"`
 	Path            string        `yaml:"path"`

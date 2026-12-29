@@ -36,6 +36,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Authentication and TLS](recipes/auth-and-tls.md) | Publish/subscribe auth, API tokens, TLS |
 | [RBAC and audit](recipes/rbac-audit.md) | Named tokens, roles, console sessions, audit trail |
 | [Recording and DVR management](recipes/recording-dvr-management.md) | Recording formats, retention, download, time-shift |
+| [Replay library and share links](recipes/replay-library.md) | S3 recording/DVR storage, replay library, signed share links, public `/replay` routes |
 | [SIP Gateway management](recipes/sipgateway-management.md) | Inbound/outbound calls and call control |
 | [SIP and GB28181 protocol test lab](recipes/protocol-test-lab.md) | Local fake-device checks |
 | [Cluster relay operations](recipes/cluster-relay-operations.md) | Forward, origin pull, peer exchange, scheduler |
@@ -65,7 +66,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Domain | Recipes |
 | --- | --- |
 | Analysis | [analysis-backend](recipes/analysis-backend.md), [analyze-streaming](recipes/analyze-streaming.md), [analyze-sampling](recipes/analyze-sampling.md) |
-| Evidence | [media-capture](recipes/media-capture.md), [artifact-storage](recipes/artifact-storage.md) |
+| Evidence | [media-capture](recipes/media-capture.md), [artifact-storage](recipes/artifact-storage.md), [replay library](recipes/replay-library.md) |
 | Text and moderation | [transcript](recipes/transcript.md), [moderation](recipes/moderation.md), [pre-air-moderation](recipes/pre-air-moderation.md), [privacy-controls](recipes/privacy-controls.md), [aigc-labeling](recipes/aigc-labeling.md) |
 | Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md) |
 | Viewer delivery | [HLS subtitles](recipes/hls-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |

@@ -84,7 +84,7 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 - **发布工作区（`/console/publish`）**：用浏览器摄像头和麦克风通过 WHIP、SIP 或 GB28181 推流，带本地预览和发送统计。
 - **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、转写实时视图、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
 - **Config**：查看脱敏后的配置与 Schema，校验并应用运行时配置（带版本检查，过期返回 409），支持 file、HTTP/HTTPS、Consul、Redis 配置源。
-- **Security**：安全态势、带命名角色的 API Token 与审计事件；**Storage**：录像与 DVR 的在线预览、下载和删除。
+- **Security**：安全态势、带命名角色的 API Token 与审计事件；**Storage**：录像与 DVR 的在线预览、下载和删除，以及已完成录像的回放分享链接（选择有效期、复制链接、撤销）。
 
 完整说明见[控制台指南](docs/zh-CN/console.md)。
 
@@ -94,6 +94,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 
 - **分析（analyze）**：把编码帧按窗口以 HTTP 任务或 WebSocket 会话发送给外置后端；支持采样、按流会话、集群去重与事件触发的会话。
 - **截图与证据（capture）**：按需截图（外部 ffmpeg 解一帧关键帧）和短切片（进程内封装为 fMP4）；产物可存本地或 S3。
+- **回放库与分享链接（record）**：录像和 DVR 可通过 `record.storage`/`dvr.storage` 使用共享的 `storage.s3` 存储；`GET /api/v1/replays` 列出已完成录像及活跃分享数，`POST /api/v1/replays/shares` 在启用 `record.share` 时生成带 HMAC 签名、限时的分享链接，`DELETE /api/v1/replays/shares/{id}` 撤销；公开的 `GET /replay/{token}` 与 `GET /replay/{token}/media` 无需管理凭据即可播放，未知令牌返回 404，过期或已撤销返回 410。详见[回放库与分享链接](docs/recipes/replay-library.md)（英文）。
 - **审核（moderation）**：根据分析后端返回的事件执行规则动作——`event`、`kick`、`mute`、`cut`、`slate`；支持持久化审核命中与播前延迟审核。
 - **转写与观众侧文本（transcript）**：滚动转写、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
@@ -184,7 +185,7 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 - [完整中文文档](docs/zh-CN/README.md)（快速上手 / 指南 / 操作手册 / 参考 / 概念）
 - [英文文档索引](docs/README.md)
 - 指南：[部署](docs/zh-CN/deployment.md)、[控制台](docs/zh-CN/console.md)、[配置](docs/zh-CN/configuration.md)、[AI 运维](docs/zh-CN/ai-operations.md)、[从 SRS/MediaMTX 迁移](docs/zh-CN/migrate-from-srs-mediamtx.md)、[常见问题与故障排查](docs/zh-CN/faq.md)
-- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
+- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
 - 参考：[REST API（OpenAPI 3.1）](docs/api/openapi.yaml)、[配置 Schema](docs/config/config.schema.json)、[示例配置](configs/liveforge.yaml)
 - 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)
 

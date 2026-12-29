@@ -37,6 +37,7 @@ document.getElementById("gb-self-test").addEventListener("click", runGB28181Self
 applyManagementPermissions();
 bootstrapManagementRole();
 initializeShareModal();
+initializeReplayShareModal();
 initializeOnboarding();
 initializeConsoleAI();
 switchTab(location.pathname === "/console/ai" ? "ai" : "streams");

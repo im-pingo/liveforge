@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"path"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +30,7 @@ type Module struct {
 	closeDone chan struct{}
 	closeBy   time.Time
 	closeErr  error
+	shares    *ShareStore
 }
 
 type recordRuntime struct {
@@ -51,12 +54,23 @@ func (m *Module) Name() string { return "record" }
 func (m *Module) Init(s *core.Server) error {
 	m.server = s
 	cfg := s.Config().Record
-	storage, template, err := newStorageForConfig(cfg)
+	storage, template, err := newStorageForConfig(cfg, s.Config().Storage.S3)
 	if err != nil {
 		return err
 	}
+	root, _, err := resolveRecordPattern(cfg)
+	if err != nil {
+		_ = closeRecordStorage(storage)
+		return err
+	}
+	shareRoot, err := filepath.Abs(root)
+	if err != nil {
+		_ = closeRecordStorage(storage)
+		return fmt.Errorf("record share root: %w", err)
+	}
+	m.shares = NewShareStore(filepath.Join(shareRoot, shareRegistryName))
 	m.runtime.Store(&recordRuntime{cfg: cfg, storage: storage, template: template})
-	slog.Info("enabled", "module", "record", "pattern", cfg.StreamPattern, "format", cfg.Format, "path", cfg.Path)
+	slog.Info("enabled", "module", "record", "pattern", cfg.StreamPattern, "format", cfg.Format, "path", cfg.Path, "storage", recordStorageName(cfg), "share_enabled", cfg.Share.Enabled)
 	return nil
 }
 
@@ -78,20 +92,28 @@ func (m *Module) PrepareReload(s *core.Server) (func(), error) {
 	if current := m.runtime.Load(); current != nil {
 		cfg.Enabled = current.cfg.Enabled
 		cfg.Path = current.cfg.Path
+		cfg.Storage = current.cfg.Storage
 		next := &recordRuntime{cfg: cfg, storage: current.storage, template: current.template}
 		return func() {
-			if storage, ok := current.storage.(*LocalStorage); ok {
-				storage.listIndex.invalidate()
+			if invalidator, ok := current.storage.(interface{ invalidateList() }); ok {
+				invalidator.invalidateList()
 			}
 			m.runtime.Store(next)
 		}, nil
 	}
-	storage, template, err := newStorageForConfig(cfg)
+	storage, template, err := newStorageForConfig(cfg, s.Config().Storage.S3)
 	if err != nil {
 		return nil, err
 	}
 	next := &recordRuntime{cfg: cfg, storage: storage, template: template}
 	return func() { m.runtime.Store(next) }, nil
+}
+
+func recordStorageName(cfg config.RecordConfig) string {
+	if strings.EqualFold(strings.TrimSpace(cfg.Storage), "s3") {
+		return "s3"
+	}
+	return "local"
 }
 
 // Policy returns a copy of the active recording policy.
@@ -324,8 +346,22 @@ func (m *Module) DeleteRecording(ctx context.Context, id string) error {
 	err := runtime.storage.Delete(ctx, id)
 	if err == nil {
 		m.metrics.deleted.Add(1)
+		m.dropRecordingShares(id)
 	}
 	return err
+}
+
+func (m *Module) dropRecordingShares(id string) {
+	if m.shares == nil {
+		return
+	}
+	cleanID, err := cleanRecordingID(id)
+	if err != nil {
+		return
+	}
+	if err := m.shares.removeRecording(cleanID); err != nil {
+		slog.Warn("failed to remove replay shares for deleted recording", "module", "record", "recording", cleanID, "error", err)
+	}
 }
 
 // RecordingStatus exposes bounded session history, storage health and metrics.

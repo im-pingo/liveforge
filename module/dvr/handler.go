@@ -198,7 +198,7 @@ func (m *Module) handleSegment(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, info, err := session.openIndexedSegment(seg)
+	file, modTime, err := session.openIndexedSegment(r.Context(), seg)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -206,7 +206,7 @@ func (m *Module) handleSegment(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	http.ServeContent(w, r, seg.Filename, info.ModTime(), file)
+	http.ServeContent(w, r, seg.Filename, modTime, file)
 }
 
 func (m *Module) authorizePlayback(w http.ResponseWriter, r *http.Request, streamKey string) bool {

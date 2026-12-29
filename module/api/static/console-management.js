@@ -51,6 +51,7 @@ function createDynamicActionHandlers() {
     "recording-play": function(value) { playRecording(value, recordingFormats[value]); },
     "recording-download": function(value) { downloadRecording(value); },
     "recording-delete": function(value) { deleteRecording(value); },
+    "recording-share": function(value) { openReplayShare(value); },
     "dvr-detail": function(value) { loadDVRSession(value); },
     "dvr-play": function(value) { playDVR(value); },
     "gb-toggle-device": function(value) { toggleDevice(value); },
@@ -298,6 +299,7 @@ function renderRecordings(items, allowPlayback) {
     if (item.state === "completed" && allowPlayback !== false) {
       appendActionButton(actions, "Play", "btn-play", "recording-play", item.id);
       appendActionButton(actions, "Download", "", "recording-download", item.id);
+      if (canManage("operator")) appendActionButton(actions, "Share", "", "recording-share", item.id);
     }
     if (canManage("admin")) appendActionButton(actions, "Delete", "btn-danger", "recording-delete", item.id);
     actionCell.appendChild(actions);
@@ -435,6 +437,207 @@ function deleteRecording(recordingID) {
       .then(function() { showToast("Recording deleted"); refreshActiveView(); })
       .catch(function(err) { showManagementError("storage", err); });
   });
+}
+
+/* Replay sharing */
+var replayShareRecordingID = "";
+var replayShareOptions = [1800, 3600, 21600, 86400, 604800, 2592000];
+var replayShareTimers = {};
+
+function replayShareURL(pageURL) {
+  if (!pageURL) return "";
+  if (/^https?:\/\//i.test(pageURL)) return pageURL;
+  return shareStreamOrigin() + pageURL;
+}
+
+function replayShareTTLLabel(seconds) {
+  var units = [[86400, "day", "days"], [3600, "hour", "hours"], [60, "minute", "minutes"], [1, "second", "seconds"]];
+  for (var i = 0; i < units.length; i++) {
+    if (seconds % units[i][0] === 0) {
+      var count = seconds / units[i][0];
+      return count + " " + (count === 1 ? units[i][1] : units[i][2]);
+    }
+  }
+  return seconds + " seconds";
+}
+
+function replayShareStateLabel(state) {
+  var value = String(state || "");
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "-";
+}
+
+function showReplayShareNote(message) {
+  var note = document.getElementById("replay-share-note");
+  if (!note) return;
+  note.textContent = message ? consoleText(message) : "";
+  note.hidden = !message;
+}
+
+function renderReplayShareTTL(policy) {
+  var select = document.getElementById("replay-share-ttl");
+  if (!select) return;
+  select.replaceChildren();
+  var maxTTL = Number(policy && policy.max_ttl_seconds) || 0;
+  var defaultTTL = Number(policy && policy.default_ttl_seconds) || 0;
+  var candidates = replayShareOptions.filter(function(seconds) { return maxTTL <= 0 || seconds <= maxTTL; });
+  if (!candidates.length && maxTTL > 0) candidates = [maxTTL];
+  if (defaultTTL > 0 && (maxTTL <= 0 || defaultTTL <= maxTTL) && candidates.indexOf(defaultTTL) < 0) {
+    candidates.push(defaultTTL);
+    candidates.sort(function(a, b) { return a - b; });
+  }
+  var selected = 0;
+  candidates.forEach(function(seconds, index) {
+    var option = document.createElement("option");
+    option.value = String(seconds);
+    option.textContent = consoleText(replayShareTTLLabel(seconds));
+    if (defaultTTL > 0 && seconds === defaultTTL) selected = index;
+    select.appendChild(option);
+  });
+  if (candidates.length) select.selectedIndex = selected;
+  select.disabled = !(policy && policy.enabled) || !candidates.length;
+  var create = document.getElementById("replay-share-create");
+  if (create) create.disabled = select.disabled;
+  var note = document.getElementById("replay-share-note");
+  if (note && policy && !policy.enabled) {
+    note.textContent = consoleText("Replay sharing is disabled. Enable record.share.enabled and set record.share.secret.");
+    note.hidden = false;
+  } else if (note && policy && policy.enabled && (!note.textContent || note.textContent === consoleText("Replay sharing is disabled. Enable record.share.enabled and set record.share.secret."))) {
+    note.hidden = true;
+  }
+}
+
+function renderReplayShares(data) {
+  data = data || {};
+  renderReplayShareTTL(data.share || {});
+  var list = document.getElementById("replay-share-list");
+  if (!list) return;
+  list.replaceChildren();
+  var shares = data.shares || [];
+  if (!shares.length) {
+    var empty = document.createElement("p");
+    empty.className = "replay-share-empty";
+    empty.textContent = consoleText("No replay links");
+    list.appendChild(empty);
+    return;
+  }
+  shares.forEach(function(share) {
+    var item = document.createElement("div");
+    item.className = "replay-share-item";
+    var meta = document.createElement("div");
+    meta.className = "replay-share-meta";
+    var title = document.createElement("strong");
+    title.textContent = share.id || "";
+    var expires = document.createElement("span");
+    expires.textContent = consoleText("Expires") + " " + formatDate(share.expires_at);
+    var state = document.createElement("span");
+    state.textContent = consoleText(replayShareStateLabel(share.state));
+    meta.appendChild(title);
+    meta.appendChild(expires);
+    meta.appendChild(state);
+    item.appendChild(meta);
+    if (share.state === "active" && canManage("operator")) {
+      var revoke = document.createElement("button");
+      revoke.className = "btn btn-danger";
+      revoke.type = "button";
+      revoke.textContent = consoleText("Revoke");
+      revoke.addEventListener("click", function() { revokeReplayShare(share.id); });
+      item.appendChild(revoke);
+    }
+    list.appendChild(item);
+  });
+}
+
+function loadReplayShares(recordingID) {
+  return apiFetch("/api/v1/replays/shares", { query: { recording_id: recordingID } })
+    .then(function(data) {
+      if (replayShareRecordingID !== recordingID) return;
+      renderReplayShares(data);
+    })
+    .catch(function(err) {
+      if (replayShareRecordingID !== recordingID) return;
+      showReplayShareNote(managementErrorMessage(err));
+    });
+}
+
+function openReplayShare(recordingID) {
+  replayShareRecordingID = String(recordingID || "");
+  var target = document.getElementById("replay-share-recording");
+  if (target) target.textContent = replayShareRecordingID;
+  var output = document.getElementById("replay-share-output");
+  if (output) output.hidden = true;
+  var url = document.getElementById("replay-share-url");
+  if (url) url.value = "";
+  showReplayShareNote("");
+  var list = document.getElementById("replay-share-list");
+  if (list) list.replaceChildren();
+  var modal = document.getElementById("replay-share-modal");
+  if (modal) modal.classList.add("active");
+  var close = document.getElementById("replay-share-close");
+  if (close) close.focus();
+  loadReplayShares(replayShareRecordingID);
+}
+
+function closeReplayShareModal() {
+  var modal = document.getElementById("replay-share-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function createReplayShare() {
+  var button = document.getElementById("replay-share-create");
+  var select = document.getElementById("replay-share-ttl");
+  var recordingID = replayShareRecordingID;
+  if (!button || !select || !recordingID) return;
+  button.disabled = true;
+  showReplayShareNote("");
+  apiFetch("/api/v1/replays/shares", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recording_id: recordingID, ttl_seconds: Number(select.value) || 0 })
+  }).then(function(data) {
+    if (replayShareRecordingID !== recordingID || !data) return;
+    var output = document.getElementById("replay-share-output");
+    var url = document.getElementById("replay-share-url");
+    if (url) url.value = replayShareURL(data.page_url || "");
+    if (output) output.hidden = !data.page_url;
+    showToast("Replay link created");
+    return loadReplayShares(recordingID);
+  }).catch(function(err) {
+    if (replayShareRecordingID !== recordingID) return;
+    showReplayShareNote(managementErrorMessage(err));
+  }).finally(function() {
+    button.disabled = !(select && !select.disabled);
+  });
+}
+
+function revokeReplayShare(shareID) {
+  var recordingID = replayShareRecordingID;
+  if (!shareID) return;
+  apiFetch("/api/v1/replays/shares/" + encodeURIComponent(shareID), { method: "DELETE" })
+    .then(function() {
+      showToast("Replay link revoked");
+      if (replayShareRecordingID !== recordingID) return;
+      return loadReplayShares(recordingID);
+    })
+    .catch(function(err) {
+      if (replayShareRecordingID !== recordingID) return;
+      showReplayShareNote(managementErrorMessage(err));
+    });
+}
+
+function initializeReplayShareModal() {
+  var modal = document.getElementById("replay-share-modal");
+  var close = document.getElementById("replay-share-close");
+  if (close) close.addEventListener("click", closeReplayShareModal);
+  if (modal) modal.addEventListener("click", function(event) {
+    if (event.target === modal) closeReplayShareModal();
+  });
+  document.addEventListener("keydown", function(event) {
+    if (event.key === "Escape" && modal && modal.classList.contains("active")) closeReplayShareModal();
+  });
+  var create = document.getElementById("replay-share-create");
+  if (create) create.addEventListener("click", createReplayShare);
+  var copy = document.getElementById("replay-share-copy");
+  if (copy) copy.addEventListener("click", function() { shareCopyField("replay-share-url", copy); });
 }
 
 function loadDVRSession(streamKey) {

@@ -1926,6 +1926,119 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/replays:
+    get:
+      tags: [recording]
+      operationId: listReplays
+      summary: List completed recordings in the replay library
+      description: Completed recordings with their active replay share counts and the effective share policy. When the recording module is absent the response is an empty list with sharing disabled.
+      x-liveforge-permission: recordings:read
+      parameters:
+        - {$ref: '#/components/parameters/ListLimit'}
+        - {$ref: '#/components/parameters/ListOffset'}
+        - {name: q, in: query, schema: {type: string}, description: Case-sensitive recording ID or stream-key substring.}
+      responses:
+        '200': {description: Replay library, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayLibraryResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/replays/shares:
+    get:
+      tags: [recording]
+      operationId: listReplayShares
+      summary: List replay share links
+      description: Lists share links newest first, optionally filtered by recording_id. Link tokens are included so the console can copy them.
+      x-liveforge-permission: recordings:read
+      parameters:
+        - {$ref: '#/components/parameters/ListLimit'}
+        - {$ref: '#/components/parameters/ListOffset'}
+        - {name: recording_id, in: query, schema: {type: string}, description: Exact recording ID filter.}
+      responses:
+        '200': {description: Replay share links, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareListResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [recording]
+      operationId: createReplayShare
+      summary: Create a time-limited replay share link
+      description: Requires record.share.enabled true with a non-empty record.share.secret; otherwise returns 409. Only completed recordings can be shared; active or failed recordings return 409. ttl_seconds defaults to record.share.default_ttl and must be between 30 and record.share.max_ttl. Request bodies over 4 KiB return 413. Share creation is audited.
+      x-liveforge-permission: recordings:share
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReplayShareRequest'}
+      responses:
+        '201': {description: Created share link, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {description: Request body exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/replays/shares/{shareId}:
+    parameters:
+      - {name: shareId, in: path, required: true, schema: {type: string}, description: Replay share identifier.}
+    delete:
+      tags: [recording]
+      operationId: revokeReplayShare
+      summary: Revoke a replay share link
+      description: Idempotently marks the link revoked; revoked links return 410 on the public replay routes. Revocation is audited.
+      x-liveforge-permission: recordings:share
+      responses:
+        '200': {description: Revoked share link, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /replay/{token}:
+    parameters:
+      - {$ref: '#/components/parameters/ReplayToken'}
+    get:
+      tags: [recording]
+      operationId: getReplayPage
+      summary: Public replay watch page
+      description: Public HTML page for a valid replay share token; no management credential is required. Responses carry Cache-Control private, no-store and X-Robots-Tag noindex, nofollow. Unknown or tampered tokens return 404, expired or revoked links return 410, and links to recordings that are not completed return 409.
+      security: []
+      responses:
+        '200': {description: Replay page, content: {text/html: {schema: {type: string}}}}
+        '404': {description: Replay link not found, content: {text/plain: {schema: {type: string}}}}
+        '409': {description: Replay is not ready, content: {text/plain: {schema: {type: string}}}}
+        '410': {description: Replay link expired or revoked, content: {text/plain: {schema: {type: string}}}}
+        '500': {description: Replay could not be opened, content: {text/plain: {schema: {type: string}}}}
+  /replay/{token}/media:
+    parameters:
+      - {$ref: '#/components/parameters/ReplayToken'}
+    get:
+      tags: [recording]
+      operationId: getReplayMedia
+      summary: Public replay media stream
+      description: Streams the shared recording inline with a media MIME type and HTTP Range support; set download=1 for an attachment disposition. No management credential is required. The media response acquires the global connection budget before opening the recording and applies a 10-second write deadline; exhaustion returns 503. Unknown or tampered tokens return 404, expired or revoked links return 410, and recordings that are not completed return 409.
+      security: []
+      parameters:
+        - {name: download, in: query, schema: {type: string, enum: ['1', 'true']}, description: Send Content-Disposition attachment instead of inline.}
+      responses:
+        '200': {description: Complete replay media, content: {video/mp4: {schema: {type: string, format: binary}}, video/x-flv: {schema: {type: string, format: binary}}, video/mp2t: {schema: {type: string, format: binary}}, application/vnd.apple.mpegurl: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}
+        '206': {description: Requested media byte range, content: {video/mp4: {schema: {type: string, format: binary}}, video/x-flv: {schema: {type: string, format: binary}}, video/mp2t: {schema: {type: string, format: binary}}, application/vnd.apple.mpegurl: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}
+        '304': {description: Not modified}
+        '404': {description: Replay link not found, content: {text/plain: {schema: {type: string}}}}
+        '409': {description: Replay is not ready, content: {text/plain: {schema: {type: string}}}}
+        '410': {description: Replay link expired or revoked, content: {text/plain: {schema: {type: string}}}}
+        '416': {description: Requested range is not satisfiable}
+        '500': {description: Replay could not be opened, content: {text/plain: {schema: {type: string}}}}
+        '503': {description: Maximum connections reached or the requested module is unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
   /dvr/{app}/{key}.m3u8:
     servers:
       - url: http://127.0.0.1:8070
@@ -2559,6 +2672,12 @@ components:
     streamBearerAuth: {type: http, scheme: bearer, bearerFormat: publish or subscribe token}
     streamToken: {type: apiKey, in: query, name: token}
   parameters:
+    ReplayToken:
+      name: token
+      in: path
+      required: true
+      description: Signed replay share token issued by POST /api/v1/replays/shares.
+      schema: {type: string}
     ConfigIfMatch:
       name: If-Match
       in: header
@@ -2873,6 +2992,33 @@ components:
     DVRMetrics: {type: object, properties: {segments_written: {type: integer}, segment_bytes: {type: integer}, write_retries: {type: integer}, write_failures: {type: integer}, cleanup_deleted: {type: integer}, cleanup_bytes: {type: integer}, cleanup_failures: {type: integer}}}
     DVRStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, properties: {enabled: {type: boolean}, sessions: {type: array, items: {$ref: '#/components/schemas/DVRSession'}}, storage: {$ref: '#/components/schemas/DVRStorageHealth'}, metrics: {$ref: '#/components/schemas/DVRMetrics'}}}}}]}
     DVRSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/DVRSession'}}}]}
+    ReplaySharePolicy: {type: object, properties: {enabled: {type: boolean}, default_ttl_seconds: {type: integer, format: int64}, max_ttl_seconds: {type: integer, format: int64}}}
+    ReplayLibraryItem: {allOf: [{$ref: '#/components/schemas/Recording'}, {type: object, properties: {active_shares: {type: integer}}}]}
+    ReplayLibrary: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/ReplayLibraryItem'}}, share: {$ref: '#/components/schemas/ReplaySharePolicy'}}}
+    ReplayLibraryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayLibrary'}}}]}
+    ReplayShareRequest:
+      type: object
+      required: [recording_id]
+      properties:
+        recording_id: {type: string, description: Completed recording ID to share.}
+        ttl_seconds: {type: integer, minimum: 0, description: Link lifetime in seconds; 0 or omitted uses record.share.default_ttl. Otherwise it must be between 30 and record.share.max_ttl.}
+    ReplayShare:
+      type: object
+      required: [id, recording_id, state, created_at, expires_at]
+      properties:
+        id: {type: string}
+        recording_id: {type: string}
+        token: {type: string, description: "Signed link token used in the public replay routes; omitted from public responses."}
+        state: {type: string, enum: [active, expired, revoked]}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        created_by: {type: string}
+        page_url: {type: string, description: Relative public replay page URL.}
+        media_url: {type: string, description: Relative public replay media URL.}
+    ReplayShareResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayShare'}}}]}
+    ReplayShareList: {type: object, properties: {shares: {type: array, items: {$ref: '#/components/schemas/ReplayShare'}}, share: {$ref: '#/components/schemas/ReplaySharePolicy'}}}
+    ReplayShareListResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayShareList'}}}]}
     GBError: {type: object, required: [error], properties: {error: {type: string}}}
     GBStatus: {type: object, required: [status], properties: {status: {type: string}}}
     GBChannel: {type: object, properties: {channel_id: {type: string}, name: {type: string}, manufacturer: {type: string}, status: {type: string}, ptz_type: {type: integer}, latitude: {type: number}, longitude: {type: number}}}

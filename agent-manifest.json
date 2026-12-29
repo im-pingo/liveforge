@@ -834,7 +834,8 @@
     "qoe": "POST /api/v1/qoe is a public 4 KiB beacon for viewer playback events (start, first_frame, rebuffer, error, ended, sample) recorded in a bounded in-memory store (512 streams, 2048 sessions, oldest session evicted while totals remain, 429 beyond the stream limit, reset on restart); GET /api/v1/qoe/summary?stream_key= (server:read) returns per-stream aggregates",
     "event_timeline": "GET /api/v1/events/timeline (server:read; Cache-Control: no-store) returns the newest entries first from a bounded 256-entry in-memory ring of AI and operations events (on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript) populated by EventBus async hooks; filters are stream_key (exact), event (one supported name), and limit (1-500, default 100); invalid limit or event returns 400; payloads are privacy-redacted and capped at 8 KiB, with oversized payloads dropping extra and setting truncated; the ring resets on restart",
     "sdk_clients": "sdk/go/liveforge (Go package), sdk/python (stdlib-only liveforge package), and sdk/liveforge.js (UMD LiveForge) provide health, server info, streams, watch token, QoE, watch/embed URL, and X-Signature webhook verification helpers; Streams API stream detail includes simulcast_layers for an active WHIP RID simulcast family",
-    "restream_status": "GET /api/v1/restream/status returns enabled, stream_pattern, max_destinations_per_stream, rejected_streams, configured destinations (name, preset, protocol, redacted endpoint, stream_pattern, dub, enabled, backup_count, failover_after, active_pushes, connected_pushes, consecutive_failures, reconnects, bounded last_error, last_success_at, last_failure_at), and active pushes (destination, stream_key, protocol, redacted endpoint, state connecting|connected|reconnecting, target_index, started_at, connected_at, reconnects, bounded last_error), truncated at 256 pushes with truncated=true; server:read; Cache-Control: no-store"
+    "restream_status": "GET /api/v1/restream/status returns enabled, stream_pattern, max_destinations_per_stream, rejected_streams, configured destinations (name, preset, protocol, redacted endpoint, stream_pattern, dub, enabled, backup_count, failover_after, active_pushes, connected_pushes, consecutive_failures, reconnects, bounded last_error, last_success_at, last_failure_at), and active pushes (destination, stream_key, protocol, redacted endpoint, state connecting|connected|reconnecting, target_index, started_at, connected_at, reconnects, bounded last_error), truncated at 256 pushes with truncated=true; server:read; Cache-Control: no-store",
+    "replay_library": "GET /api/v1/replays (recordings:read) returns items (completed Recording fields plus active_shares) and share policy {enabled, default_ttl_seconds, max_ttl_seconds}; GET /api/v1/replays/shares (recordings:read) lists shares with token, page_url, media_url, state active|expired|revoked, created_at, expires_at, revoked_at, created_by, optional recording_id filter; POST /api/v1/replays/shares (recordings:share) accepts recording_id and ttl_seconds and returns 201; DELETE /api/v1/replays/shares/{id} (recordings:share) revokes; missing record module returns an empty list with sharing disabled and 503 for mutations; replay share routes are in openapi.yaml"
   },
   "operations": {
     "media_analysis": {
@@ -1103,7 +1104,12 @@
         "recordings": "authenticated management API session; browser-native MP4/fMP4 and mpegts.js FLV/TS",
         "dvr": "HLS on the separate dvr.listen media listener; Console does not persist or append bearer tokens"
       },
-      "docs": "docs/recipes/recording-dvr-management.md"
+      "docs": "docs/recipes/recording-dvr-management.md",
+      "storage": "record.storage and dvr.storage accept local (default) or s3; s3 uploads completed recordings and rotated DVR segments to the shared storage.s3 bucket and prefix while record.path and dvr.path remain the local staging root (recording staging uses the hidden .spool directory); both are restart settings and status reports backend and health including an S3 .liveforge-health probe",
+      "replay_library": "GET /api/v1/replays (recordings:read) lists completed recordings with active_shares counts and the effective share policy (enabled, default_ttl_seconds, max_ttl_seconds); q filters by recording ID or stream key; pagination uses limit/offset",
+      "share_links": "POST /api/v1/replays/shares (recordings:share, 4 KiB body) creates a signed time-limited link for a completed recording; record.share.enabled with a non-empty record.share.secret is required or the request returns 409; ttl_seconds defaults to record.share.default_ttl and must be between 30 and record.share.max_ttl; GET /api/v1/replays/shares lists links newest first with an optional recording_id filter; DELETE /api/v1/replays/shares/{id} revokes idempotently; creation and revocation are audited; the registry is .liveforge-shares.json under the recording root, hidden from recording scans and rejected as a recording ID, retains expired/revoked entries for 30 days, and is pruned when a recording is deleted; rotating record.share.secret invalidates every existing token",
+      "public_replay": "GET /replay/{token} serves a noindex HTML replay page and GET /replay/{token}/media streams the recording inline with media MIME type and HTTP Range support (download=1 for attachment); both require no management credential, set Cache-Control private, no-store and X-Robots-Tag noindex, nofollow, return 404 for unknown or tampered tokens, 410 for expired or revoked links, 409 for recordings that are not completed, and 503 when the connection budget is exhausted",
+      "share_docs": "docs/recipes/replay-library.md"
     },
     "sipgateway": {
       "status": "available",
@@ -1421,6 +1427,7 @@
     "docs/recipes/cli-setup.md",
     "docs/recipes/watch-embed-player.md",
     "docs/recipes/notifications.md",
-    "docs/recipes/restream.md"
+    "docs/recipes/restream.md",
+    "docs/recipes/replay-library.md"
   ]
 }

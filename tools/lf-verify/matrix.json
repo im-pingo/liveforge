@@ -102,7 +102,9 @@
     ],
     "recording": [
       {"package": "github.com/im-pingo/liveforge/module/record", "test": "TestFMP4RecordSessionEndToEnd"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestRecordingManagementHandlers"}
+      {"package": "github.com/im-pingo/liveforge/module/record", "test": "TestModuleShareReplayLifecycle"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestRecordingManagementHandlers"},
+      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestReplayShareAPIAndPublicRoutes"}
     ],
     "rtsp_multitrack_setup": [
       {"package": "github.com/im-pingo/liveforge/module/rtsp", "test": "TestHandleMultiTrackPublishCompletesRecord"},

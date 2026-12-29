@@ -343,6 +343,9 @@ cluster:
         max_event_bytes: 8192
 record:
     enabled: true
+    # local writes recordings under path; s3 uploads completed files to
+    # storage.s3 and uses path only for local staging. Restart setting.
+    storage: local
     stream_pattern: "*"
     format: fmp4
     path: "~/record/{date}/{stream_key}_{time}.{ext}"
@@ -352,6 +355,15 @@ record:
         max_size: 512MB
     on_file_complete:
         url: ""
+    # Public replay share links (GET /replay/{token}) for completed
+    # recordings. Links are signed with secret; rotating the secret revokes
+    # every existing link. The secret is read from the environment in trusted
+    # deployments; never commit a real value.
+    share:
+        enabled: false
+        secret: ""
+        default_ttl: 24h
+        max_ttl: 168h
 capture:
     # On-demand snapshot and short-clip API. Snapshots decode one keyframe
     # with an external ffmpeg process; clips remux encoded frames into
@@ -657,6 +669,9 @@ aigc:
     publish_params: true
 dvr:
     enabled: false
+    # local keeps segments under path; s3 uploads segments to storage.s3 and
+    # stages them under path before upload. Restart setting.
+    storage: local
     listen: ":8070"
     stream_pattern: "live/*"
     path: "./dvr/{stream_key}"

@@ -77,17 +77,21 @@ func TestNewStorageForConfigExpandsUserHome(t *testing.T) {
 	storage, template, err := newStorageForConfig(config.RecordConfig{
 		Format: "fmp4",
 		Path:   "~/record/{date}/{stream_key}_{time}.{ext}",
-	})
+	}, config.S3Config{})
 	if err != nil {
 		t.Fatalf("newStorageForConfig returned error: %v", err)
 	}
-	defer storage.Close()
+	defer closeRecordStorage(storage)
 	wantRoot, err := filepath.EvalSymlinks(filepath.Join(home, "record"))
 	if err != nil {
 		t.Fatalf("resolve expected root: %v", err)
 	}
-	if storage.Root() != wantRoot {
-		t.Fatalf("storage root = %q, want %q", storage.Root(), wantRoot)
+	local, ok := storage.(*LocalStorage)
+	if !ok {
+		t.Fatalf("storage = %T, want *LocalStorage", storage)
+	}
+	if local.Root() != wantRoot {
+		t.Fatalf("storage root = %q, want %q", local.Root(), wantRoot)
 	}
 	if template != filepath.ToSlash(filepath.Join("{date}", "{stream_key}_{time}.{ext}")) {
 		t.Fatalf("storage template = %q", template)
@@ -499,23 +503,27 @@ func TestStorageTemplateUsesConfiguredFormat(t *testing.T) {
 		{format: "fmp4", ext: ".mp4"},
 		{format: "ts", ext: ".ts"},
 	} {
-		storage, template, err := newStorageForConfig(config.RecordConfig{Format: test.format, Path: filepath.Join(t.TempDir(), "{stream_key}", "{date}_{time}"+test.ext)})
+		storage, template, err := newStorageForConfig(config.RecordConfig{Format: test.format, Path: filepath.Join(t.TempDir(), "{stream_key}", "{date}_{time}"+test.ext)}, config.S3Config{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if storage.Root() == "" || filepath.Ext(template) != test.ext {
-			t.Fatalf("format=%q root=%q template=%q", test.format, storage.Root(), template)
+		if filepath.Ext(template) != test.ext {
+			t.Fatalf("format=%q template=%q", test.format, template)
 		}
+		if local, ok := storage.(*LocalStorage); !ok || local.Root() == "" {
+			t.Fatalf("format=%q storage=%T root empty", test.format, storage)
+		}
+		_ = closeRecordStorage(storage)
 	}
 }
 
 func TestStorageTemplateDefaultsToMP4WhenFormatIsUnset(t *testing.T) {
 	t.Chdir(t.TempDir())
-	storage, template, err := newStorageForConfig(config.RecordConfig{})
+	storage, template, err := newStorageForConfig(config.RecordConfig{}, config.S3Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer storage.Close()
+	defer closeRecordStorage(storage)
 	if filepath.Ext(template) != ".mp4" {
 		t.Fatalf("default recording template = %q, want .mp4", template)
 	}
@@ -539,11 +547,11 @@ func TestNewFileWriterValidatesFormatAndMaxSize(t *testing.T) {
 }
 
 func TestHLSRecordFormatUsesTSStorageSemantics(t *testing.T) {
-	storage, template, err := newStorageForConfig(config.RecordConfig{Format: "hls"})
+	storage, template, err := newStorageForConfig(config.RecordConfig{Format: "hls"}, config.S3Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer storage.Close()
+	defer closeRecordStorage(storage)
 	if filepath.Ext(template) != ".ts" {
 		t.Fatalf("hls recording template = %q, want .ts", template)
 	}

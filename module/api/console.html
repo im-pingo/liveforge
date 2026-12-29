@@ -282,6 +282,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .share-row textarea { min-height: 64px; resize: vertical; }
 .share-note { font-size: 12px; color: var(--text2); margin: 8px 0 0; }
 .share-field .btn { padding: 8px 12px; font-size: 12px; }
+.share-row select { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
+.replay-share-list { display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; }
+.replay-share-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.replay-share-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.replay-share-meta span { color: var(--text2); overflow-wrap: anywhere; }
+.replay-share-empty { font-size: 12px; color: var(--text2); margin: 0; }
 
 /* Player modal */
 .player-overlay {
@@ -1991,6 +1997,36 @@ textarea:focus-visible,
     </div>
     <div class="modal-actions">
       <button class="btn" type="button" id="share-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Replay share modal -->
+<div class="modal-overlay" id="replay-share-modal" role="dialog" aria-modal="true" aria-labelledby="replay-share-title">
+  <div class="modal share-modal">
+    <h3 id="replay-share-title">Share replay</h3>
+    <p>Create a time-limited public link to <strong id="replay-share-recording"></strong>.</p>
+    <div class="share-field">
+      <label for="replay-share-ttl">Link lifetime</label>
+      <div class="share-row">
+        <select id="replay-share-ttl"></select>
+        <button class="btn" type="button" id="replay-share-create">Create link</button>
+      </div>
+      <p class="share-note" id="replay-share-note" hidden></p>
+    </div>
+    <div class="share-field" id="replay-share-output" hidden>
+      <label for="replay-share-url">Replay link</label>
+      <div class="share-row">
+        <input id="replay-share-url" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="replay-share-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <label>Existing links</label>
+      <div class="replay-share-list" id="replay-share-list"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="replay-share-close">Close</button>
     </div>
   </div>
 </div>

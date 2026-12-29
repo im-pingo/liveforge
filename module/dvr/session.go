@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/internal/localfs"
+	"github.com/im-pingo/liveforge/internal/objectstore"
 	"github.com/im-pingo/liveforge/pkg/audiocodec"
 	"github.com/im-pingo/liveforge/pkg/avframe"
 	"github.com/im-pingo/liveforge/pkg/muxer/ts"
@@ -64,6 +65,10 @@ type Session struct {
 	lastError   atomic.Pointer[string]
 	metrics     *DVRMetrics
 	wrapSegment func(segmentFile) segmentFile
+
+	objects   dvrObjectBackend
+	uploadSem chan struct{}
+	uploadWG  sync.WaitGroup
 }
 
 // startupSnapshot returns the session's immutable startup view.
@@ -131,11 +136,22 @@ func newSessionWithStorage(streamKey string, stream *core.Stream, snapshot core.
 	if metrics == nil {
 		metrics = &DVRMetrics{}
 	}
+	var objects dvrObjectBackend
+	if provider, ok := storage.(dvrObjectProvider); ok {
+		objects = provider.dvrObjects()
+	}
+	var remote []objectstore.Info
+	var remoteErr error
+	if objects != nil {
+		listCtx, cancelList := context.WithTimeout(context.Background(), dvrObjectListTimeout)
+		remote, remoteErr = objects.listSegments(listCtx, streamKey)
+		cancelList()
+	}
 	idx := existingIndex
 	recoveredPartials := 0
 	if idx == nil {
 		var err error
-		idx, startSeq, recoveredPartials, err = rebuildSegmentIndex(dir, segDir, cfg.SegmentDuration, startSeq)
+		idx, startSeq, recoveredPartials, err = rebuildSegmentIndex(dir, segDir, cfg.SegmentDuration, startSeq, remote)
 		if err != nil {
 			if existingDir == nil {
 				_ = dir.Close()
@@ -159,12 +175,34 @@ func newSessionWithStorage(streamKey string, stream *core.Stream, snapshot core.
 		finished:    make(chan struct{}),
 		startedAt:   time.Now().UTC(),
 		metrics:     metrics,
+		objects:     objects,
+	}
+	if objects != nil {
+		session.uploadSem = make(chan struct{}, dvrSegmentUploadConcurrency)
 	}
 	if recoveredPartials > 0 {
 		metrics.writeFailures.Add(uint64(recoveredPartials))
 		session.setLastError(fmt.Errorf("dvr: recovered %d crash partial segment(s)", recoveredPartials))
 	}
+	if remoteErr != nil {
+		session.setLastError(remoteErr)
+	}
+	if objects != nil && idx != nil {
+		session.resumePendingUploads()
+	}
 	return session, nil
+}
+
+// resumePendingUploads re-queues local segments that never reached the object
+// store before a restart. Local files are removed only after a successful
+// upload, so any remaining local segment is pending.
+func (s *Session) resumePendingUploads() {
+	for _, segment := range s.index.Segments() {
+		if _, err := s.dir.Stat(segment.Filename); err != nil {
+			continue
+		}
+		s.enqueueUpload(segment.Filename)
+	}
 }
 
 // Run starts the DVR segment writing loop. Blocks until Stop or stream closes.
@@ -402,6 +440,7 @@ func dvrFrameAccepted(frame *avframe.AVFrame, videoCodec, audioCodec avframe.Cod
 func (s *Session) finish() {
 	s.finishOnce.Do(func() {
 		s.closeSegment(false)
+		s.uploadWG.Wait()
 		s.lifecycle.Store(sessionStopped)
 		if s.storage != nil {
 			_ = s.closeStorage()
@@ -592,6 +631,9 @@ func (s *Session) closeSegment(failed bool) {
 	if size > 0 {
 		s.metrics.segmentBytes.Add(uint64(size))
 	}
+	if s.objects != nil {
+		s.enqueueUpload(filename)
+	}
 
 	s.segSeqNum++
 	s.resetSegment()
@@ -691,18 +733,107 @@ func (s *Session) Index() *SegmentIndex {
 	return s.index
 }
 
-func (s *Session) openIndexedSegment(segment Segment) (*os.File, os.FileInfo, error) {
-	return s.dir.Open(segment.Filename)
+// openIndexedSegment opens a retained segment for playback. When an object
+// store backend is configured, the remote copy is preferred and the local
+// staging file is used as a fallback for segments still pending upload.
+func (s *Session) openIndexedSegment(ctx context.Context, segment Segment) (objectstore.ReadSeekCloser, time.Time, error) {
+	var remoteErr error
+	if s.objects != nil {
+		openCtx, cancel := context.WithTimeout(ctx, dvrObjectOpTimeout)
+		reader, modTime, err := s.objects.openSegment(openCtx, s.streamKey, segment.Filename)
+		cancel()
+		if err == nil {
+			return reader, modTime, nil
+		}
+		remoteErr = err
+	}
+	file, info, err := s.dir.Open(segment.Filename)
+	if err != nil {
+		if remoteErr != nil {
+			return nil, time.Time{}, errors.Join(remoteErr, err)
+		}
+		return nil, time.Time{}, err
+	}
+	return file, info.ModTime(), nil
 }
 
 func (s *Session) cleanBefore(cutoff time.Time) CleanupResult {
 	return s.index.CleanBeforeWithRemover(cutoff, func(segment Segment) error {
-		err := s.dir.Remove(segment.Filename)
-		if errors.Is(err, localfs.ErrNotFound) {
-			return nil
+		var errs []error
+		if s.objects != nil {
+			removeCtx, cancel := context.WithTimeout(context.Background(), dvrObjectOpTimeout)
+			if err := s.objects.removeSegment(removeCtx, s.streamKey, segment.Filename); err != nil {
+				errs = append(errs, err)
+			}
+			cancel()
 		}
-		return err
+		if err := s.dir.Remove(segment.Filename); err != nil && !errors.Is(err, localfs.ErrNotFound) {
+			errs = append(errs, err)
+		}
+		return errors.Join(errs...)
 	})
+}
+
+const (
+	dvrSegmentUploadConcurrency = 2
+	dvrSegmentUploadTimeout     = 2 * time.Minute
+)
+
+func (s *Session) enqueueUpload(filename string) {
+	if s.objects == nil {
+		return
+	}
+	s.uploadWG.Add(1)
+	go func() {
+		defer s.uploadWG.Done()
+		s.uploadSem <- struct{}{}
+		defer func() { <-s.uploadSem }()
+		s.uploadSegment(filename)
+	}()
+}
+
+func (s *Session) uploadSegment(filename string) {
+	seq := parseSeqNum(filename)
+	if seq < 0 {
+		return
+	}
+	if _, ok := s.index.SegmentBySeqNum(seq); !ok {
+		return
+	}
+	file, info, err := s.dir.Open(filename)
+	if err != nil {
+		if !errors.Is(err, localfs.ErrNotFound) {
+			s.recordUploadError(fmt.Errorf("dvr: open segment %s for upload: %w", filename, err))
+		}
+		return
+	}
+	uploadCtx, cancel := context.WithTimeout(context.Background(), dvrSegmentUploadTimeout)
+	uploadErr := s.objects.putSegment(uploadCtx, s.streamKey, filename, file, info.Size())
+	cancel()
+	_ = file.Close()
+	if uploadErr != nil {
+		s.recordUploadError(uploadErr)
+		return
+	}
+	if _, ok := s.index.SegmentBySeqNum(seq); !ok {
+		// The segment expired while it was uploading; do not leave the
+		// uploaded copy behind.
+		removeCtx, cancelRemove := context.WithTimeout(context.Background(), dvrObjectOpTimeout)
+		_ = s.objects.removeSegment(removeCtx, s.streamKey, filename)
+		cancelRemove()
+		return
+	}
+	if err := s.dir.Remove(filename); err != nil && !errors.Is(err, localfs.ErrNotFound) {
+		s.recordUploadError(fmt.Errorf("dvr: remove uploaded segment %s: %w", filename, err))
+	}
+}
+
+func (s *Session) recordUploadError(err error) {
+	if err == nil {
+		return
+	}
+	s.setLastError(err)
+	s.metrics.uploadFailures.Add(1)
 }
 
 func (s *Session) closeStorage() error {
@@ -729,7 +860,7 @@ func validStreamKey(streamKey string) bool {
 	return util.ValidStreamKey(streamKey)
 }
 
-func rebuildSegmentIndex(dir *localfs.Dir, segDir string, segmentDuration time.Duration, minimumNext int) (*SegmentIndex, int, int, error) {
+func rebuildSegmentIndex(dir *localfs.Dir, segDir string, segmentDuration time.Duration, minimumNext int, remote []objectstore.Info) (*SegmentIndex, int, int, error) {
 	entries, err := dir.List(context.Background())
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("dvr: scan retained segments: %w", err)
@@ -750,11 +881,53 @@ func rebuildSegmentIndex(dir *localfs.Dir, segDir string, segmentDuration time.D
 		}
 	}
 	segments, next := buildRetainedSegments(entries, segDir, segmentDuration, minimumNext)
+	segments, next = mergeRemoteSegments(segments, next, remote, segDir, segmentDuration)
 	idx := NewSegmentIndex()
 	for _, segment := range segments {
 		idx.Add(segment)
 	}
 	return idx, next, recovered, nil
+}
+
+// mergeRemoteSegments adds object-store segments that are not present on the
+// local staging directory. Local entries win when both copies exist.
+func mergeRemoteSegments(local []Segment, next int, remote []objectstore.Info, segDir string, segmentDuration time.Duration) ([]Segment, int) {
+	if len(remote) == 0 {
+		return local, next
+	}
+	duration := segmentDuration.Seconds()
+	if duration <= 0 {
+		duration = 6
+	}
+	seen := make(map[int]struct{}, len(local))
+	for _, segment := range local {
+		seen[segment.SeqNum] = struct{}{}
+	}
+	merged := append([]Segment(nil), local...)
+	for _, info := range remote {
+		filename := path.Base(info.Key)
+		seq := parseSeqNum(filename)
+		if seq < 0 {
+			continue
+		}
+		if _, duplicate := seen[seq]; duplicate {
+			continue
+		}
+		seen[seq] = struct{}{}
+		merged = append(merged, Segment{
+			SeqNum:    seq,
+			StartTime: info.ModTime,
+			Duration:  duration,
+			Filename:  filename,
+			Size:      info.Size,
+			DiskPath:  filepath.Join(segDir, filename),
+		})
+		if seq >= next {
+			next = seq + 1
+		}
+	}
+	sort.Slice(merged, func(i, j int) bool { return merged[i].SeqNum < merged[j].SeqNum })
+	return merged, next
 }
 
 func buildRetainedSegments(entries []localfs.Entry, segDir string, segmentDuration time.Duration, minimumNext int) ([]Segment, int) {

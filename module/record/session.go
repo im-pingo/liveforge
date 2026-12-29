@@ -38,7 +38,7 @@ type RecordSession struct {
 
 // NewRecordSession creates a recording session for the given stream.
 func NewRecordSession(streamKey string, stream *core.Stream, cfg config.RecordConfig) (*RecordSession, error) {
-	storage, template, err := newStorageForConfig(cfg)
+	storage, template, err := newStorageForConfig(cfg, config.S3Config{})
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func NewRecordSession(streamKey string, stream *core.Stream, cfg config.RecordCo
 	}
 	writer, err := newFileWriterWithAIGCSource(streamKey, cfg, storage, template, nil, aigcSource)
 	if err != nil {
-		_ = storage.Close()
+		_ = closeRecordStorage(storage)
 		return nil, err
 	}
 	writer.ownsStorage = true
