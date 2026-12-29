@@ -796,6 +796,7 @@
     "watch_tokens": "POST /api/v1/watch/tokens (streams:read, 4 KiB body) mints an HS256 viewer JWT with sub=stream_key and action=subscribe; ttl_seconds defaults to 3600 when omitted or 0 and must be 30..86400 otherwise; returns 409 unless auth.enabled is true and auth.subscribe.mode is token or token+callback with a non-empty auth.subscribe.token.secret",
     "player_pages": "GET /watch/{stream_key} (watch page) and GET /embed/{stream_key} (minimal noindex embed page) are served on the API listener without a management principal; invalid stream keys return 400; query token, layer, and protocol override the embedded player config; GET /sdk/{asset} serves only liveforge-player.js, liveforge.js, hls.min.js, and mpegts.min.js",
     "qoe": "POST /api/v1/qoe is a public 4 KiB beacon for viewer playback events (start, first_frame, rebuffer, error, ended, sample) recorded in a bounded in-memory store (512 streams, 2048 sessions, oldest session evicted while totals remain, 429 beyond the stream limit, reset on restart); GET /api/v1/qoe/summary?stream_key= (server:read) returns per-stream aggregates",
+    "event_timeline": "GET /api/v1/events/timeline (server:read; Cache-Control: no-store) returns the newest entries first from a bounded 256-entry in-memory ring of AI and operations events (on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript) populated by EventBus async hooks; filters are stream_key (exact), event (one supported name), and limit (1-500, default 100); invalid limit or event returns 400; payloads are privacy-redacted and capped at 8 KiB, with oversized payloads dropping extra and setting truncated; the ring resets on restart",
     "sdk_clients": "sdk/go/liveforge (Go package), sdk/python (stdlib-only liveforge package), and sdk/liveforge.js (UMD LiveForge) provide health, server info, streams, watch token, QoE, watch/embed URL, and X-Signature webhook verification helpers; Streams API stream detail includes simulcast_layers for an active WHIP RID simulcast family"
   },
   "operations": {
@@ -1201,6 +1202,15 @@
       "sdks": "sdk/go/liveforge, sdk/python (stdlib-only), and sdk/liveforge.js; all accept the management bearer token, mint viewer tokens, build watch/embed URLs, read and report QoE, and verify X-Signature webhook HMAC-SHA256 signatures",
       "console": "Streams row Share action opens watch/embed URLs, iframe embed code, and one-hour viewer-token generation",
       "docs": "docs/recipes/watch-embed-player.md"
+    },
+    "event_timeline": {
+      "status": "GET /api/v1/events/timeline (server:read) lists the unified AI and operations event timeline newest first",
+      "source": "EventBus HookAsync subscriptions in module/api/timeline.go (Priority 95, Consumer api-timeline) for EventAnalysisResult, EventModeration, EventAlarm, EventAlarmEnriched, EventAIGC, EventCapture, and EventTranscript",
+      "events": "on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript; each entry has seq, time, event, optional stream_key and protocol, redacted extra, and truncated",
+      "filters": "stream_key (exact), event (one supported name), limit (1-500, default 100); invalid query values return 400",
+      "bounds": "256-entry ring with 8 KiB payload cap; oversized or unmarshalable payloads drop extra and set truncated; resets on restart",
+      "privacy": "extra is passed through the privacy module TextRedactor when one is registered",
+      "console": "stream detail renders the stream timeline and AI event count from this endpoint"
     }
   },
   "review_hardening": {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/im-pingo/liveforge/core"
@@ -16,21 +17,27 @@ import (
 // Handlers holds the API handler methods. It only depends on *core.Server,
 // so it can be registered on any http.ServeMux (httpstream, standalone API, etc.).
 type Handlers struct {
-	server *core.Server
-	audit  *AuditStore
-	qoe    *QoEStore
+	server       *core.Server
+	audit        *AuditStore
+	qoe          *QoEStore
+	timeline     *eventTimeline
+	redactor     core.TextRedactor
+	redactorOnce sync.Once
 }
 
 // NewHandlers creates API handlers backed by the given server.
 func NewHandlers(s *core.Server) *Handlers {
-	return &Handlers{server: s, audit: NewAuditStore(s.Config().API.Audit.MaxEntries), qoe: NewQoEStore()}
+	return newHandlersWithAudit(s, nil)
 }
 
 func newHandlersWithAudit(s *core.Server, audit *AuditStore) *Handlers {
 	if audit == nil {
 		audit = NewAuditStore(s.Config().API.Audit.MaxEntries)
 	}
-	return &Handlers{server: s, audit: audit, qoe: NewQoEStore()}
+	h := &Handlers{server: s, audit: audit, qoe: NewQoEStore()}
+	h.timeline = newEventTimeline(timelineCapacity, timelineMaxExtraBytes)
+	h.registerTimelineHooks()
+	return h
 }
 
 // apiResponse is the standard API response envelope.

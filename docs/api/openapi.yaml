@@ -44,6 +44,7 @@ tags:
   - {name: server}
   - {name: streams}
   - {name: qoe, description: Viewer playback quality beacons and aggregates.}
+  - {name: events, description: Unified in-memory AI and operations event timeline.}
   - {name: security}
   - {name: sipgateway}
   - {name: cluster}
@@ -463,6 +464,23 @@ paths:
         - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
       responses:
         '200': {description: QoE aggregates sorted by stream key, content: {application/json: {schema: {$ref: '#/components/schemas/QoESummaryResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/events/timeline:
+    get:
+      tags: [events]
+      operationId: getEventTimeline
+      summary: List the unified in-memory event timeline
+      description: Returns the most recent AI and operations events newest first from a bounded 256-entry ring filled by EventBus async hooks. Supported event names are on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, and on_transcript. Payloads are privacy-redacted and capped at 8 KiB; oversized payloads drop extra and set truncated.
+      x-liveforge-permission: server:read
+      parameters:
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: event, in: query, required: false, description: Restrict to one supported event name., schema: {type: string}}
+        - {name: limit, in: query, required: false, description: Maximum entries returned, 1-500, default 100., schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        '200': {description: Timeline entries newest first, content: {application/json: {schema: {$ref: '#/components/schemas/EventTimelineResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -2725,6 +2743,18 @@ components:
         total_reports: {type: integer, format: int64, description: Accepted beacons since process start.}
         streams: {type: array, items: {$ref: '#/components/schemas/QoEStreamSummary'}}
     QoESummaryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/QoESummary'}}}]}
+    TimelineEvent:
+      type: object
+      required: [seq, time, event]
+      properties: {seq: {type: integer, format: int64, description: Monotonic process-local sequence.}, time: {type: string, format: date-time}, event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript]}, stream_key: {type: string}, protocol: {type: string}, extra: {type: object, description: Redacted event payload, omitted when truncated.}, truncated: {type: boolean}}
+    EventTimeline:
+      type: object
+      required: [events, count, limit]
+      properties:
+        events: {type: array, items: {$ref: '#/components/schemas/TimelineEvent'}}
+        count: {type: integer}
+        limit: {type: integer}
+    EventTimelineResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/EventTimeline'}}}]}
     AuditEntry:
       type: object
       required: [time, request_id, principal, role, action, resource, result]

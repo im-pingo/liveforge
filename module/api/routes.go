@@ -56,6 +56,7 @@ func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	mux.HandleFunc("POST /api/v1/watch/tokens", h.handleWatchToken)
 	mux.HandleFunc("POST /api/v1/qoe", h.handleQoEReport)
 	mux.HandleFunc("GET /api/v1/qoe/summary", h.handleQoESummary)
+	mux.HandleFunc("GET /api/v1/events/timeline", h.handleEventTimeline)
 	mux.HandleFunc("GET /watch/{key...}", h.handleWatchPage)
 	mux.HandleFunc("GET /embed/{key...}", h.handleEmbedPage)
 	mux.Handle("GET /sdk/", sdkHandler())
