@@ -30,7 +30,7 @@ Ports are configurable; a module only listens when its `enabled` flag is true.
 | Profile | Adds |
 | --- | --- |
 | `minimal` | RTMP, HTTP streaming (LL-HLS), WebSocket, API/console, metrics, token auth |
-| `ai` | WebRTC, subtitle and metadata bridges, analyze, moderation, transcript, capture, AIGC labeling |
+| `ai` | WebRTC, subtitle and metadata bridges, analyze, moderation, transcript, capture, viewer chat, AIGC labeling |
 | `live-commerce` | `ai` modules plus SRT, HLS dubs, recording, DVR |
 | `surveillance` | SIP + GB28181, capture, alarm enrichment, analyze, moderation, recording, AIGC labeling |
 

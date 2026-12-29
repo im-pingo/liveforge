@@ -10,26 +10,76 @@
   html, body { margin: 0; padding: 0; }
   body { min-height: 100vh; background: #0b0f14; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; display: flex; justify-content: center; align-items: flex-start; }
   .watch-shell { width: 100%; max-width: 1120px; padding: 24px 16px 40px; }
+  .watch-shell.with-chat { max-width: 1440px; }
   .watch-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; }
   .watch-brand { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #7d8590; white-space: nowrap; }
   .watch-head h1 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  .watch-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .with-chat .watch-layout { grid-template-columns: minmax(0, 1fr) 340px; }
   #liveforge-player { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; overflow: hidden; }
   .watch-foot { margin-top: 12px; font-size: 13px; color: #7d8590; display: flex; gap: 16px; flex-wrap: wrap; }
   .watch-foot a { color: #58a6ff; text-decoration: none; }
   .watch-foot a:hover { text-decoration: underline; }
+  .watch-chat { display: flex; flex-direction: column; min-height: 420px; max-height: calc(100vh - 96px); background: #11161d; border: 1px solid #1f2731; border-radius: 12px; overflow: hidden; }
+  .chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #1f2731; }
+  .chat-title { font-weight: 600; font-size: 14px; }
+  .chat-meta { flex: 1; font-size: 12px; color: #7d8590; }
+  .chat-like { border: 1px solid #2d3743; background: #182029; color: #e6edf3; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+  .chat-like:focus-visible, .chat-form button:focus-visible, .chat-form input:focus-visible { outline: 2px solid #58a6ff; outline-offset: 2px; }
+  .chat-product { display: flex; gap: 10px; align-items: center; margin: 10px 12px 0; padding: 10px; border-radius: 10px; background: #182029; border: 1px solid #2d3743; }
+  .chat-product[hidden] { display: none; }
+  .chat-product img { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; }
+  .chat-product-title { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .chat-product-price { font-size: 12px; color: #7ee2b8; }
+  .chat-product a { color: #58a6ff; font-size: 12px; }
+  .chat-messages { list-style: none; margin: 0; padding: 10px 12px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.4; }
+  .chat-messages li { overflow-wrap: anywhere; }
+  .chat-author { font-weight: 600; margin-right: 6px; color: #9ecbff; }
+  .chat-messages li.kind-bot .chat-author { color: #7ee2b8; }
+  .chat-messages li.kind-system { color: #f2cc60; font-style: italic; }
+  .chat-status { margin: 0; padding: 0 12px; min-height: 18px; font-size: 12px; color: #f0883e; }
+  .chat-form { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 6px; padding: 10px 12px; border-top: 1px solid #1f2731; }
+  .chat-form input { min-width: 0; background: #0b0f14; color: #e6edf3; border: 1px solid #2d3743; border-radius: 8px; padding: 7px 9px; font-size: 13px; }
+  .chat-form button { background: #238636; color: #fff; border: 0; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+  .chat-form button:disabled, .chat-form input:disabled { opacity: .5; cursor: not-allowed; }
+  @media (max-width: 900px) {
+    .with-chat .watch-layout { grid-template-columns: minmax(0, 1fr); }
+    .watch-chat { max-height: 70vh; }
+  }
 </style>
 </head>
 <body class="lf-watch-page">
-<main class="watch-shell">
+<main class="watch-shell{{if .Chat}} with-chat{{end}}">
   <header class="watch-head">
     <span class="watch-brand">LiveForge</span>
     <h1>{{.StreamKey}}</h1>
   </header>
-  <div id="liveforge-player" class="lf-player-root" data-mode="watch"></div>
-  <footer class="watch-foot">
-    <span>Powered by LiveForgePlayer</span>
-    <a href="{{.EmbedPath}}">Embed this stream</a>
-  </footer>
+  <div class="watch-layout">
+    <div class="watch-stage">
+      <div id="liveforge-player" class="lf-player-root" data-mode="watch"></div>
+      <footer class="watch-foot">
+        <span>Powered by LiveForgePlayer</span>
+        <a href="{{.EmbedPath}}">Embed this stream</a>
+      </footer>
+    </div>
+    {{- if .Chat}}
+    <section id="liveforge-chat" class="watch-chat" aria-label="Live chat" data-signed="{{.ChatSigned}}">
+      <div class="chat-head">
+        <span class="chat-title">Live chat</span>
+        <span class="chat-meta" id="chat-viewers"></span>
+        <button type="button" id="chat-like" class="chat-like" aria-label="Send a like">Like <span id="chat-likes">0</span></button>
+      </div>
+      <div id="chat-product" class="chat-product" hidden></div>
+      <ol id="chat-messages" class="chat-messages" aria-live="polite"></ol>
+      <p id="chat-status" class="chat-status" role="status"></p>
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input id="chat-name" maxlength="32" placeholder="Name" aria-label="Display name">
+        <input id="chat-text" maxlength="500" placeholder="Say something" aria-label="Chat message">
+        <button type="submit">Send</button>
+      </form>
+    </section>
+    {{- end}}
+  </div>
 </main>
 <script id="liveforge-player-config" type="application/json">{{.ConfigJSON}}</script>
 <script src="/sdk/hls.min.js"></script>
@@ -45,5 +95,158 @@
   window.liveforgePlayer = LiveForgePlayer.create(document.getElementById("liveforge-player"), config);
 })();
 </script>
+{{- if .Chat}}
+<script src="/sdk/liveforge.js"></script>
+<script>
+(function () {
+  var panel = document.getElementById("liveforge-chat");
+  if (!panel || !window.LiveForge) return;
+  var config = JSON.parse(document.getElementById("liveforge-player-config").textContent);
+  var params = new URLSearchParams(window.location.search);
+  var list = document.getElementById("chat-messages");
+  var status = document.getElementById("chat-status");
+  var form = document.getElementById("chat-form");
+  var nameInput = document.getElementById("chat-name");
+  var textInput = document.getElementById("chat-text");
+  var likeButton = document.getElementById("chat-like");
+  var likes = document.getElementById("chat-likes");
+  var viewers = document.getElementById("chat-viewers");
+  var product = document.getElementById("chat-product");
+  var token = params.get("chat_token") || "";
+  var client = null;
+  var retries = 0;
+  var storedName = "";
+  try { storedName = window.localStorage.getItem("liveforge.chat.name") || ""; } catch (ignore) {}
+  nameInput.value = params.get("name") || storedName;
+
+  function setEnabled(enabled) {
+    [nameInput, textInput, likeButton, form.querySelector("button[type=submit]")].forEach(function (el) { el.disabled = !enabled; });
+  }
+
+  function safeURL(value) {
+    return /^https?:\/\//i.test(String(value || "")) ? String(value) : "";
+  }
+
+  function appendMessage(message) {
+    var item = document.createElement("li");
+    item.className = "kind-" + (message.kind || "chat");
+    item.setAttribute("data-id", message.id || "");
+    if (message.kind !== "system") {
+      var author = document.createElement("span");
+      author.className = "chat-author";
+      author.textContent = message.name || "viewer";
+      item.appendChild(author);
+    }
+    item.appendChild(document.createTextNode(message.text || ""));
+    list.appendChild(item);
+    while (list.children.length > 200) list.removeChild(list.firstChild);
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function showProduct(card) {
+    product.replaceChildren();
+    if (!card) {
+      product.hidden = true;
+      return;
+    }
+    var image = safeURL(card.image_url);
+    if (image) {
+      var img = document.createElement("img");
+      img.src = image;
+      img.alt = "";
+      product.appendChild(img);
+    }
+    var body = document.createElement("div");
+    var title = document.createElement("div");
+    title.className = "chat-product-title";
+    title.textContent = card.title || "";
+    body.appendChild(title);
+    if (card.price) {
+      var price = document.createElement("div");
+      price.className = "chat-product-price";
+      price.textContent = card.price;
+      body.appendChild(price);
+    }
+    var link = safeURL(card.url);
+    if (link) {
+      var anchor = document.createElement("a");
+      anchor.href = link;
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
+      anchor.textContent = "View product";
+      body.appendChild(anchor);
+    }
+    product.appendChild(body);
+    product.hidden = false;
+  }
+
+  function connect() {
+    client = LiveForge.chat({
+      streamKey: config.streamKey,
+      token: token,
+      name: nameInput.value.trim(),
+      onWelcome: function (frame, chat) {
+        retries = 0;
+        status.textContent = "";
+        setEnabled(true);
+        list.replaceChildren();
+        chat.messages.forEach(appendMessage);
+        showProduct(chat.product);
+        likes.textContent = String(chat.likes);
+        viewers.textContent = frame.viewers + " watching";
+        if (!nameInput.value) nameInput.value = chat.name;
+      },
+      onMessage: appendMessage,
+      onDelete: function (id) {
+        Array.prototype.forEach.call(list.children, function (item) {
+          if (item.getAttribute("data-id") === id) list.removeChild(item);
+        });
+      },
+      onProduct: showProduct,
+      onLikes: function (total) { likes.textContent = String(total); },
+      onError: function (err) { status.textContent = err.message; },
+      onClose: function () {
+        setEnabled(false);
+        retries += 1;
+        var delay = Math.min(30000, 1000 * Math.pow(2, Math.min(retries, 5)));
+        status.textContent = "Chat disconnected. Reconnecting...";
+        window.setTimeout(connect, delay);
+      }
+    });
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var text = textInput.value.trim();
+    if (!client || !text) return;
+    try {
+      client.send(text);
+      textInput.value = "";
+      status.textContent = "";
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  });
+  likeButton.addEventListener("click", function () {
+    try { if (client) client.like(1); } catch (err) { status.textContent = err.message; }
+  });
+  nameInput.addEventListener("change", function () {
+    try { window.localStorage.setItem("liveforge.chat.name", nameInput.value.trim()); } catch (ignore) {}
+    if (!client) return;
+    var previous = client;
+    previous.handlers.onClose = null;
+    previous.close();
+    connect();
+  });
+
+  setEnabled(false);
+  if (panel.getAttribute("data-signed") === "true" && !token) {
+    status.textContent = "Chat needs an invitation link with a chat_token.";
+    return;
+  }
+  connect();
+})();
+</script>
+{{- end}}
 </body>
 </html>

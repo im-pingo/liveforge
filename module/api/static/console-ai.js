@@ -812,6 +812,131 @@ function searchAITranscripts(event) {
   });
 }
 
+/* --- Viewer chat --- */
+function renderAIChatStatus(status) {
+  status = status || {};
+  document.getElementById("ai-chat-enabled").textContent = aiEnabledLabel(status.enabled);
+  document.getElementById("ai-chat-access").textContent = status.access || "-";
+  document.getElementById("ai-chat-moderation").textContent = aiEnabledLabel(status.moderation);
+  document.getElementById("ai-chat-pattern").textContent = status.stream_pattern || "-";
+  document.getElementById("ai-chat-rooms").textContent = (status.rooms || 0) + " / " + (status.clients || 0);
+  document.getElementById("ai-chat-accepted").textContent = (status.accepted || 0) + " / " + (status.rejected || 0);
+  document.getElementById("ai-chat-filtered").textContent = (status.blocked || 0) + " / " + (status.redacted || 0);
+  document.getElementById("ai-chat-bot").textContent = (status.bot_messages || 0) + " / " + (status.deleted || 0);
+  var note = document.getElementById("ai-chat-note");
+  if (status.last_error) {
+    note.textContent = status.last_error;
+    note.className = "ops-capability show warn";
+  } else {
+    note.textContent = "";
+    note.className = "ops-capability";
+  }
+}
+
+function renderAIChatRoom(view) {
+  view = view || {};
+  document.getElementById("ai-chat-room-viewers").textContent = view.viewers || 0;
+  document.getElementById("ai-chat-room-likes").textContent = view.likes || 0;
+  var product = view.product;
+  document.getElementById("ai-chat-room-product").textContent = product
+    ? (product.title || "-") + (product.price ? " (" + product.price + ")" : "")
+    : "-";
+  var messages = view.messages || [];
+  var tbody = document.getElementById("ai-chat-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-chat-empty").style.display = messages.length ? "none" : "block";
+  messages.forEach(function(message) {
+    var row = tbody.insertRow();
+    appendTextCell(row, formatDate(message.created_at));
+    appendTextCell(row, message.kind || "-");
+    appendTextCell(row, message.name || "-");
+    appendTextCell(row, message.text || "");
+    var actionCell = row.insertCell();
+    var actions = document.createElement("div");
+    actions.className = "ai-cell-actions";
+    if (canManage("operator") && message.id) appendActionButton(actions, "Delete", "btn-danger", "ai-chat-delete", message.id);
+    actionCell.appendChild(actions);
+  });
+}
+
+function refreshAIChat(signal) {
+  var streamKey = (document.getElementById("ai-chat-stream").value || "").trim();
+  var statusRequest = settledRequest(apiFetch("/api/v1/chat/status", { signal: signal }));
+  var roomRequest = streamKey
+    ? settledRequest(apiFetch("/api/v1/chat/streams/" + aiStreamPath(streamKey), { signal: signal, query: { limit: 100 } }))
+    : Promise.resolve({ value: null });
+  return Promise.all([statusRequest, roomRequest]).then(function(results) {
+    if (!results[0].error) renderAIChatStatus(results[0].value || {});
+    if (results[1].error) return results[1].error;
+    if (results[1].value) renderAIChatRoom(results[1].value);
+    return results[0].error || null;
+  });
+}
+
+function postAIChatMessage(event) {
+  if (event) event.preventDefault();
+  if (!canManage("operator")) return;
+  var streamKey = (document.getElementById("ai-chat-stream").value || "").trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  var text = (document.getElementById("ai-chat-post-text").value || "").trim();
+  if (!text) { showToast("Enter a message"); return; }
+  var request = {
+    kind: document.getElementById("ai-chat-post-kind").value,
+    text: text
+  };
+  var name = (document.getElementById("ai-chat-post-name").value || "").trim();
+  if (name) request.name = name;
+  apiFetch("/api/v1/chat/streams/" + aiStreamPath(streamKey), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(request)
+  }).then(function() {
+    document.getElementById("ai-chat-post-text").value = "";
+    showToast("Chat message posted");
+    return refreshAIChat();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function deleteAIChatMessage(messageID) {
+  if (!canManage("operator")) return;
+  showModal("Delete chat message", "Delete chat message " + messageID + "?", function() {
+    return apiFetch("/api/v1/chat/messages/" + encodeURIComponent(messageID), { method: "DELETE" })
+      .then(function() { showToast("Chat message deleted"); return refreshAIChat(); })
+      .catch(function(err) { showManagementError("ai", err); });
+  });
+}
+
+function pinAIChatProduct(event) {
+  if (event) event.preventDefault();
+  if (!canManage("operator")) return;
+  var streamKey = (document.getElementById("ai-chat-stream").value || "").trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  var product = {
+    title: (document.getElementById("ai-chat-product-title").value || "").trim(),
+    price: (document.getElementById("ai-chat-product-price").value || "").trim(),
+    url: (document.getElementById("ai-chat-product-url").value || "").trim(),
+    image_url: (document.getElementById("ai-chat-product-image").value || "").trim()
+  };
+  if (!product.title) { showToast("Enter a product title"); return; }
+  apiFetch("/api/v1/chat/products/" + aiStreamPath(streamKey), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(product)
+  }).then(function() {
+    showToast("Product card pinned");
+    return refreshAIChat();
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function unpinAIChatProduct() {
+  if (!canManage("operator")) return;
+  var streamKey = (document.getElementById("ai-chat-stream").value || "").trim();
+  if (!streamKey) { showToast("Enter a stream key"); return; }
+  apiFetch("/api/v1/chat/products/" + aiStreamPath(streamKey), { method: "DELETE" })
+    .then(function() { showToast("Product card unpinned"); return refreshAIChat(); })
+    .catch(function(err) { showManagementError("ai", err); });
+}
+
 /* --- Workspace refresh and polling --- */
 function registerAIActionHandlers() {
   dynamicActionHandlers["ai-mod-ack"] = function(value) { aiReviewHit(value, "acknowledged"); };
@@ -827,6 +952,7 @@ function registerAIActionHandlers() {
   dynamicActionHandlers["ai-voice-hangup"] = function(value) { hangupAIVoiceCall(value); };
   dynamicActionHandlers["ai-privacy-withdraw"] = function(value) { withdrawAIPrivacyConsent(value); };
   dynamicActionHandlers["ai-privacy-erase"] = function(value) { eraseAIPrivacyConsent(value); };
+  dynamicActionHandlers["ai-chat-delete"] = function(value) { deleteAIChatMessage(value); };
 }
 
 function refreshAIWorkspace(signal) {
@@ -844,7 +970,8 @@ function refreshAIWorkspace(signal) {
       refreshAIAnalyze(signal),
       refreshAIVoice(signal),
       refreshAIQuota(signal),
-      refreshAIPrivacy(signal)
+      refreshAIPrivacy(signal),
+      refreshAIChat(signal)
     ]).then(function(errors) {
       for (var i = 0; i < errors.length; i++) {
         if (errors[i] && errors[i].name !== "AbortError") return errors[i];
@@ -883,6 +1010,13 @@ function initializeConsoleAI() {
   document.getElementById("ai-privacy-form").addEventListener("submit", loadAIPrivacyConsent);
   document.getElementById("ai-privacy-save").addEventListener("click", saveAIPrivacyConsent);
   document.getElementById("ai-privacy-erase-all").addEventListener("click", eraseAllAIPrivacyConsent);
+  document.getElementById("ai-chat-room-form").addEventListener("submit", function(event) {
+    event.preventDefault();
+    refreshAIChat().then(function(error) { if (error) showManagementError("ai", error); });
+  });
+  document.getElementById("ai-chat-post-form").addEventListener("submit", postAIChatMessage);
+  document.getElementById("ai-chat-product-form").addEventListener("submit", pinAIChatProduct);
+  document.getElementById("ai-chat-product-unpin").addEventListener("click", unpinAIChatProduct);
 }
 
 registerAIActionHandlers();

@@ -226,6 +226,10 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"highlight.min_confidence", "highlight.pre_roll", "highlight.post_roll", "highlight.duration",
 		"highlight.max_clip", "highlight.rewind", "highlight.cooldown", "highlight.timeout",
 		"highlight.retention",
+		"chat.stream_pattern", "chat.access", "chat.token_secret", "chat.allowed_origins", "chat.max_message_bytes",
+		"chat.history_size", "chat.max_streams", "chat.max_clients_per_stream", "chat.rate_limit", "chat.burst",
+		"chat.blocked_words", "chat.announce_highlights", "chat.moderation.endpoint", "chat.moderation.timeout",
+		"chat.moderation.fail_open",
 	} {
 		if got := classifyPath(path); got != ChangeHot {
 			t.Errorf("classifyPath(%q)=%q want hot_reload", path, got)
@@ -238,6 +242,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
 		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",
 		"highlight.enabled", "highlight.workers", "highlight.queue_size", "highlight.max_highlights",
+		"chat.enabled",
 	} {
 		if got := classifyPath(path); got != ChangeRestart {
 			t.Errorf("classifyPath(%q)=%q want restart_required", path, got)

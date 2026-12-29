@@ -116,6 +116,9 @@
     },
     "aigc": {
       "$ref": "#/$defs/aigc"
+    },
+    "chat": {
+      "$ref": "#/$defs/chat"
     }
   },
   "$defs": {
@@ -3616,6 +3619,146 @@
           "x-liveforge-reload": "hot_reload"
         }
       }
+    },
+    "chat": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "Viewer chat rooms over WebSocket: messages, likes, bot and system posts, a pinned product card, and an optional external moderation classifier. State is kept in memory per server process.",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "description": "Enable the chat module. Requires restart to change.",
+        "x-liveforge-reload": "restart_required"
+      },
+      "stream_pattern": {
+        "type": "string",
+        "description": "Glob matched against the complete stream key. Only matching streams get a chat room.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "access": {
+        "type": "string",
+        "enum": [
+          "open",
+          "signed"
+        ],
+        "description": "open admits any viewer; signed requires a chat token minted with token_secret.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "token_secret": {
+        "anyOf": [
+          {
+            "const": ""
+          },
+          {
+            "type": "string",
+            "minLength": 16
+          }
+        ],
+        "writeOnly": true,
+        "x-liveforge-secret": true,
+        "description": "HS256 secret for chat tokens. Required when access is signed; at least 16 bytes when set.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "allowed_origins": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Browser Origin host patterns allowed to open the chat WebSocket, for example example.com or *.example.com. Empty accepts any origin.",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_message_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4096,
+        "description": "Maximum viewer message size in bytes (default 500).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_name_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64,
+        "description": "Maximum display name size in bytes (default 32).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "history_size": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Messages retained per room and sent in the welcome frame (default 100).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_streams": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536,
+        "description": "Maximum number of concurrent chat rooms (default 1024).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_clients_per_stream": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "description": "Maximum viewers connected to one room (default 1000).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "rate_limit": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 100,
+        "description": "Per-client message rate in messages per second (default 1).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "burst": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "description": "Per-client message burst size (default 5).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "blocked_words": {
+        "type": "array",
+        "maxItems": 256,
+        "description": "Case-insensitive substrings rejected before external moderation.",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "x-liveforge-reload": "hot_reload"
+      },
+      "announce_highlights": {
+        "type": "boolean",
+        "description": "Post a system message to the room when a highlight clip becomes ready.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "moderation": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional external classifier called before each viewer message is broadcast.",
+        "x-liveforge-reload": "hot_reload",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "Absolute http or https URL of the classifier. Empty disables moderation.",
+            "x-liveforge-reload": "hot_reload"
+          },
+          "timeout": {
+            "$ref": "#/$defs/duration",
+            "description": "Classifier request timeout; 100ms to 10s when endpoint is set (default 2s).",
+            "x-liveforge-reload": "hot_reload"
+          },
+          "fail_open": {
+            "type": "boolean",
+            "description": "Publish the original message when the classifier fails. Defaults to true.",
+            "x-liveforge-reload": "hot_reload"
+          }
+        }
+      }
+    }
     },
     "persist": {
       "type": "object",

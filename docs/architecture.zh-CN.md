@@ -43,7 +43,7 @@ flowchart LR
 | 持久化 | `module/record`、`module/dvr` | 文件录像、关键帧分段、时移索引 |
 | 控制面 | `module/api`、`auth`、`notify`、`metrics` | REST/控制台、鉴权、通知、Prometheus |
 | GB28181/SIP | `module/sip`、`module/gb28181`、`module/sipgateway` | SIP 信令、设备生命周期、RTP/PS 媒体 |
-| AI 能力（外置） | `module/analyze`、`capture`、`moderation`、`transcript`、`voiceai`、`quota`、`privacy`、`aigc`、`alarm_enrich` | 外置模型/后端、策略点与控制面，不阻塞媒体路径 |
+| AI 能力（外置） | `module/analyze`、`capture`、`moderation`、`transcript`、`voiceai`、`chat`、`quota`、`privacy`、`aigc`、`alarm_enrich` | 外置模型/后端、策略点与控制面，不阻塞媒体路径 |
 
 协议模块之间不直接调用，而是通过 `core` 接口和 `EventBus` 通信，避免 RTMP→WebRTC、RTSP→HLS 这样的两两依赖。
 

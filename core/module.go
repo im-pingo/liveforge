@@ -56,6 +56,10 @@ const (
 	// reaches a terminal state. Extra["highlight_id"], Extra["capture_id"],
 	// Extra["trigger"], and Extra["state"] describe the highlight.
 	EventHighlight
+	// EventChatMessage fires when a viewer chat message passes rate limits,
+	// blocked words, and moderation and is broadcast. Extra["message_id"],
+	// Extra["name"], and Extra["text"] describe the message.
+	EventChatMessage
 )
 
 // HookMode determines whether a hook runs synchronously or asynchronously.

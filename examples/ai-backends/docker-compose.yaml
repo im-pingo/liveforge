@@ -1,7 +1,11 @@
 # Local-only compose stack: LiveForge plus the reference analysis, speech
-# recognition, dubbing, and voice backends from examples/ai-backends, plus a
-# sample publisher that loops a synthetic H.264/AAC test signal to the RTMP
-# listener so the AI pipeline has live input.
+# recognition, dubbing, voice, and chat bot backends from examples/ai-backends,
+# plus a sample publisher that loops a synthetic H.264/AAC test signal to the
+# RTMP listener so the AI pipeline has live input.
+#
+# Viewer chat is enabled in liveforge.example.yaml: on_chat_message webhooks
+# and moderation requests go to the chat-bot service, which posts bot replies
+# back through the management API.
 #
 #   docker compose up -d --build
 #
@@ -49,6 +53,8 @@ services:
       asr-backend:
         condition: service_healthy
       voice-backend:
+        condition: service_healthy
+      chat-bot:
         condition: service_healthy
     restart: unless-stopped
 
@@ -98,6 +104,33 @@ services:
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-}
     ports:
       - "9201:9201"
+    restart: unless-stopped
+
+  # Chat bot and moderation backend for viewer chat. LiveForge posts
+  # on_chat_message webhooks to /webhook and sends viewer messages to
+  # /moderate; the bot replies through POST /api/v1/chat/streams/{stream_key}.
+  # "mock" returns deterministic replies and keyword rules; "openai" calls an
+  # OpenAI-compatible /chat/completions endpoint. Set CHATBOT_WEBHOOK_SECRET in
+  # .env to enable X-Signature verification on both sides.
+  chat-bot:
+    image: ${CHAT_BOT_IMAGE:-liveforge-chat-bot:local}
+    build:
+      context: ./chatbot
+    environment:
+      CHATBOT_MODE: ${CHATBOT_MODE:-mock}
+      CHATBOT_PORT: "9400"
+      CHATBOT_API_BASE: http://liveforge:8090
+      CHATBOT_WEBHOOK_SECRET: ${CHATBOT_WEBHOOK_SECRET:-}
+      CHATBOT_TOKEN: ${CHATBOT_TOKEN:-}
+      CHATBOT_BLOCK_WORDS: ${CHATBOT_BLOCK_WORDS:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    ports:
+      - "9400:9400"
+    depends_on:
+      liveforge:
+        condition: service_started
     restart: unless-stopped
 
   # Optional multilingual dubbing stack, behind the "multilingual" profile:

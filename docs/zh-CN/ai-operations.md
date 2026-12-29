@@ -11,6 +11,7 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 | `moderation` | 基于分析事件的有序规则、审核队列、推流方踢出、观众侧静音/截断/垫片 | `analyze` | `moderation.*`、`stream.delay_ms` | [moderation](../recipes/moderation.md)、[pre-air](../recipes/pre-air-moderation.md) |
 | `transcript` | 每路流的滚动转写、时间/文本过滤、WebVTT 输出、可选持久化 | 无 | `transcript.*` | [transcript](../recipes/transcript.md) |
 | `voiceai` | SIP 通话与外部双工语音后端之间的语音桥接 | SIP 网关、WebSocket 后端；G.722/Opus 需要 `audiocodec` | `voiceai.*` | [voice AI](../recipes/voice-ai-bridge.md) |
+| `chat` | 每路流的观众聊天 WebSocket（点赞、机器人/系统消息、置顶商品卡片）、聊天 token、外置审核与 `on_chat_message` 事件 | 可选的 HTTP 审核/机器人后端 | `chat.*` | [viewer chat](../recipes/viewer-chat.md) |
 | `quota` | 有序租户限额与滚动成本指标 | 无 | `quota.*` | [tenant quotas](../recipes/tenant-quotas.md) |
 | `privacy` | PII 脱敏、每路流的 AI 同意记录与持久化 | 无 | `privacy.*` | [privacy](../recipes/privacy-controls.md) |
 | `aigc` | 流级 AIGC 标识：声明、关键帧 SEI 注入、清单元数据 | 无 | `aigc.*` | [AIGC labeling](../recipes/aigc-labeling.md) |
@@ -64,11 +65,17 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 - **隐私**（`privacy`）：自定义 RE2 规则加内置 `email`、`credit_card`、`ipv4`、`phone`，命中替换为 `[redacted:name]`，应用于转写文本和审核命中文本。每路流可为 `analyze`、`transcript`、`recording` 记录同意/拒绝；未记录时遵循 `privacy.consent.default`。脱敏是基于规则的最佳努力，不是命名实体识别。
 - **AIGC 标识**（`aigc`）：推流参数（`aigc=1` 及可选的 `aigc_label`、`aigc_generator`、`aigc_provider`、`aigc_content_id`）或 `PUT /api/v1/aigc/streams/{stream_key}`（`aigc:write`，审计）声明；关键帧注入 H.264/H.265 SEI；HLS 清单带 `CLASS="com.liveforge.aigc"` 的 `EXT-X-DATERANGE` 和 `EXT-X-SESSION-DATA`；fMP4 带 `urn:liveforge:aigc:2026` `emsg`。
 
+## 观众聊天（chat）
+
+- 观众通过 `GET /chat/{stream_key}` 加入房间；`chat.access: open` 直接加入，`signed` 需要 `POST /api/v1/chat/tokens`（`streams:read`）签发的 `chat` token（`?token=`）。帧类型：客户端 `message` 与 `like`，服务器 `welcome`、`message`、`delete`、`product`、`likes`、`error`。
+- 消息依次经过令牌桶限流、UTF-8/长度校验、`blocked_words`、外置审核端点（失败按 `moderation.fail_open` 处理）和 `privacy` 脱敏后广播。接受的观众消息发出 `on_chat_message` 事件（opt-in：`events` 为空的上报端点不会收到）。
+- 管理接口：`GET /api/v1/chat/status`、`GET /api/v1/chat/streams/{stream_key}`、`POST /api/v1/chat/streams/{stream_key}`（`chat:write`，机器人/系统消息）、`DELETE /api/v1/chat/messages/{message_id}`（`chat:moderate`，审计）、`PUT`/`DELETE /api/v1/chat/products/{stream_key}`（`chat:write`）。详见 [观众聊天](../recipes/viewer-chat.md)。
+
 ## 控制面：REST、MCP 与通知
 
 - 每个 AI 能力都有 REST 管理端点，权限见[README 的 AI 架构与能力](../../README.zh-CN.md#ai-架构与能力)和 [OpenAPI](../api/openapi.yaml)。
 - MCP 控制面在管理监听器的 `POST /mcp`（协议 2026-07-28，无状态 Streamable HTTP），复用管理 Bearer Token 和控制台会话；工具集按认证主体裁剪，破坏性操作需要 input-required 确认并写入审计。详见 [MCP 控制面](../recipes/mcp-control-plane.md)。
-- 通知：`notify.http.endpoints` 支持 `json`、`slack`、`feishu`、`dingtalk`、`wecom` 模板及平台签名；`POST /api/v1/notify/test` 发送一次性测试事件；控制台 Config → Notifications 可编辑和测试。支持事件：`on_publish`、`on_publish_stop`、`on_subscribe`、`on_subscribe_stop`、`on_stream_create`、`on_stream_destroy`、`on_publish_alive`、`on_subscribe_alive`、`on_stream_alive`、`on_analysis`、`on_alarm`、`on_alarm_enriched`、`on_dtmf`、`on_moderation`、`on_aigc`。详见 [Webhook 通知](../recipes/notifications.md)。
+- 通知：`notify.http.endpoints` 支持 `json`、`slack`、`feishu`、`dingtalk`、`wecom` 模板及平台签名；`POST /api/v1/notify/test` 发送一次性测试事件；控制台 Config → Notifications 可编辑和测试。支持事件：`on_publish`、`on_publish_stop`、`on_subscribe`、`on_subscribe_stop`、`on_stream_create`、`on_stream_destroy`、`on_publish_alive`、`on_subscribe_alive`、`on_stream_alive`、`on_analysis`、`on_alarm`、`on_alarm_enriched`、`on_dtmf`、`on_moderation`、`on_aigc`、`on_highlight`、`on_chat_message`（opt-in，需显式订阅）。详见 [Webhook 通知](../recipes/notifications.md)。
 
 ## 已知边界
 

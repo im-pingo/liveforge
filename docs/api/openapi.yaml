@@ -43,6 +43,7 @@ security:
 tags:
   - {name: server}
   - {name: streams}
+  - {name: chat, description: Viewer chat rooms over WebSocket, chat tokens, pinned products, and bot posting.}
   - {name: qoe, description: Viewer playback quality beacons and aggregates.}
   - {name: events, description: Unified in-memory AI and operations event timeline.}
   - {name: notify, description: Webhook notification endpoints and delivery tests.}
@@ -2728,6 +2729,163 @@ paths:
         '404': {$ref: '#/components/responses/MediaNotFound'}
         '409': {description: Session does not own a WHEP feed}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
+  /chat/{streamKey}:
+    get:
+      tags: [chat]
+      operationId: connectViewerChat
+      summary: Open a viewer chat WebSocket
+      description: |
+        Self-authenticated WebSocket upgrade on the management listener; no
+        management bearer token is used. Available when chat.enabled is true
+        and the stream key matches chat.stream_pattern. A browser Origin must
+        match chat.allowed_origins when that list is non-empty. With
+        chat.access: signed, token must be a chat token minted by
+        POST /api/v1/chat/tokens for the same stream key. name sets the display
+        name: it is cleaned, truncated to chat.max_name_bytes,
+        privacy-redacted, and falls back to viewer-<last 4 of client id>.
+        Client frames are JSON text {"type":"message","text":"..."} and
+        {"type":"like","count":N} (count defaults to 1 and is clamped to 1..10);
+        server frames are welcome, message, delete, product, likes, and error.
+        Messages pass per-client rate limits (chat.rate_limit, chat.burst),
+        length checks, chat.blocked_words, optional external moderation at
+        chat.moderation.endpoint, and privacy redaction before broadcast. See
+        docs/recipes/viewer-chat.md for frame fields and limits.
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256, description: Stream key; slashes stay path separators.}}
+        - {name: token, in: query, required: false, schema: {type: string}, description: Chat token required when chat.access is signed.}
+        - {name: name, in: query, required: false, schema: {type: string, maxLength: 256}, description: Display name candidate; cleaned and truncated to chat.max_name_bytes.}
+      security: []
+      responses:
+        '101': {description: WebSocket upgrade accepted; the server sends a welcome frame.}
+        '400': {description: Invalid stream key, content: {text/plain: {schema: {type: string}}}}
+        '401': {description: Chat token is missing or invalid in signed mode, content: {text/plain: {schema: {type: string}}}}
+        '403': {description: Chat is not enabled for this stream or the Origin was rejected, content: {text/plain: {schema: {type: string}}}}
+        '429': {description: Room is full or the server holds the configured maximum of chat rooms, content: {text/plain: {schema: {type: string}}}}
+        '503': {description: Chat module is disabled or shutting down, content: {text/plain: {schema: {type: string}}}}
+  /api/v1/chat/status:
+    get:
+      tags: [chat]
+      operationId: getChatStatus
+      summary: Read viewer chat status and counters
+      description: Reports the effective access mode, moderation and highlight-announcement flags, open rooms and clients, and lifetime counters (accepted, bot_messages, rate_limited, rejected, blocked, redacted, moderation_errors, deleted, dropped, likes, connections_rejected) plus the latest asynchronous last_error. Responses use Cache-Control no-store.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Chat status, content: {application/json: {schema: {$ref: '#/components/schemas/ChatStatusResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/chat/streams/{streamKey}:
+    get:
+      tags: [chat]
+      operationId: getChatRoom
+      summary: Read a chat room snapshot
+      description: Returns the room viewer count, like total, pinned product, and retained messages. limit selects how many recent messages to return (default 50, capped at chat.history_size); a non-positive or non-integer limit returns 400. Returns 503 while the chat module is disabled and an empty room for a stream without activity. Responses use Cache-Control no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1}, description: Number of recent messages; defaults to 50 and is capped at chat.history_size.}
+      responses:
+        '200': {description: Room snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/ChatRoomResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [chat]
+      operationId: postChatMessage
+      summary: Post a bot or system message to a chat room
+      description: Appends a bot (default) or system message to the room and broadcasts it to viewers. text must be non-empty UTF-8 of at most 4096 bytes; it is privacy-redacted. name defaults to LiveForge Bot for bot messages and is bounded by chat.max_name_bytes. Returns 403 when the stream key does not match chat.stream_pattern, 429 when the server holds chat.max_streams rooms, and 503 while disabled. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatPostRequest'}
+      responses:
+        '201': {description: Message broadcast, content: {application/json: {schema: {$ref: '#/components/schemas/ChatMessageResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {description: Server room limit reached, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/messages/{messageId}:
+    delete:
+      tags: [chat]
+      operationId: deleteChatMessage
+      summary: Remove a retained chat message
+      description: Removes one message from the room history and broadcasts a delete frame to connected viewers. The action is written to the audit trail. Message IDs start with msg_ (400 otherwise); unknown IDs return 404.
+      x-liveforge-permission: chat:moderate
+      parameters:
+        - {name: messageId, in: path, required: true, schema: {type: string, pattern: '^msg_', maxLength: 36}}
+      responses:
+        '200': {description: Message deleted, content: {application/json: {schema: {$ref: '#/components/schemas/ChatDeleteResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/products/{streamKey}:
+    put:
+      tags: [chat]
+      operationId: pinChatProduct
+      summary: Pin or replace the chat product card
+      description: Sets the product card broadcast to viewers as a product frame and returns the stored card with pinned_at. title is required and at most 128 bytes; price is at most 32 bytes; id is at most 64 bytes; url and image_url must be absolute http or https URLs of at most 2048 bytes when set. Returns 403 when the stream key does not match chat.stream_pattern. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatProductRequest'}
+      responses:
+        '200': {description: Product pinned, content: {application/json: {schema: {$ref: '#/components/schemas/ChatProductResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {description: Server room limit reached, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [chat]
+      operationId: unpinChatProduct
+      summary: Clear the chat product card
+      description: Clears the pinned product card and broadcasts a product frame with a null product when a card was present. Returns 503 while the chat module is disabled.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      responses:
+        '200': {description: Product card cleared, content: {application/json: {schema: {$ref: '#/components/schemas/ChatProductClearedResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/tokens:
+    post:
+      tags: [chat]
+      operationId: createChatToken
+      summary: Mint a viewer chat token
+      description: Mints an HS256 JWT with sub set to the stream key and action set to chat, signed with chat.token_secret, for use as the token query parameter of GET /chat/{stream_key} when chat.access is signed. ttl_seconds defaults to 3600 when omitted or 0 and must be between 30 and 86400. Returns 409 when chat.token_secret is empty and 503 while the chat module is disabled. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: streams:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatTokenRequest'}
+      responses:
+        '200': {description: Minted chat token, content: {application/json: {schema: {$ref: '#/components/schemas/ChatTokenResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: chat.token_secret is not configured, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: opaque management token}
@@ -3703,3 +3861,96 @@ components:
         format: {type: string, enum: [json, slack, feishu, dingtalk, wecom]}
         target: {type: string, description: Redacted endpoint target used for logs and results; never includes the URL query.}
         error: {type: string, description: Failure reason such as timeout, HTTP status, or platform error code; omitted on success.}
+    ChatMessage:
+      type: object
+      required: [id, stream_key, kind, text, created_at]
+      properties:
+        id: {type: string, description: Message ID starting with msg_.}
+        stream_key: {type: string}
+        kind: {type: string, enum: [chat, bot, system]}
+        name: {type: string, description: Display name; omitted when empty.}
+        text: {type: string, description: Cleaned and privacy-redacted message text.}
+        created_at: {type: string, format: date-time}
+    ChatProduct:
+      type: object
+      required: [title, pinned_at]
+      properties:
+        id: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 128}
+        price: {type: string, maxLength: 32}
+        url: {type: string, format: uri, maxLength: 2048}
+        image_url: {type: string, format: uri, maxLength: 2048}
+        pinned_at: {type: string, format: date-time}
+    ChatProductRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        id: {type: string, maxLength: 64}
+        title: {type: string, minLength: 1, maxLength: 128}
+        price: {type: string, maxLength: 32}
+        url: {type: string, format: uri, maxLength: 2048, description: Absolute http or https URL.}
+        image_url: {type: string, format: uri, maxLength: 2048, description: Absolute http or https URL.}
+    ChatPostRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 4096, description: Non-empty UTF-8 text; privacy-redacted before broadcast.}
+        name: {type: string, maxLength: 256, description: Display name bounded by chat.max_name_bytes; defaults to LiveForge Bot for bot messages.}
+        kind: {type: string, enum: [bot, system], default: bot}
+    ChatTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [stream_key]
+      properties:
+        stream_key: {type: string, maxLength: 256}
+        ttl_seconds: {type: integer, minimum: 0, maximum: 86400, default: 3600, description: Lifetime in seconds; 0 or omitted uses 3600, otherwise 30..86400.}
+    ChatToken:
+      type: object
+      required: [token, stream_key, action, expires_at, expires_in]
+      properties:
+        token: {type: string, description: HS256 JWT carrying sub=stream_key and action=chat.}
+        stream_key: {type: string}
+        action: {type: string, const: chat}
+        expires_at: {type: string, format: date-time}
+        expires_in: {type: integer, description: Lifetime in seconds.}
+    ChatStatus:
+      type: object
+      required: [enabled, stream_pattern, access, moderation, announce_highlights, rooms, clients, accepted, bot_messages, rate_limited, rejected, blocked, redacted, moderation_errors, deleted, dropped, likes, connections_rejected]
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        access: {type: string, enum: [open, signed]}
+        moderation: {type: boolean, description: True when chat.moderation.endpoint is configured.}
+        announce_highlights: {type: boolean}
+        rooms: {type: integer}
+        clients: {type: integer}
+        accepted: {type: integer, format: int64}
+        bot_messages: {type: integer, format: int64}
+        rate_limited: {type: integer, format: int64}
+        rejected: {type: integer, format: int64}
+        blocked: {type: integer, format: int64}
+        redacted: {type: integer, format: int64}
+        moderation_errors: {type: integer, format: int64}
+        deleted: {type: integer, format: int64}
+        dropped: {type: integer, format: int64, description: Broadcast frames discarded because a client send queue was full.}
+        likes: {type: integer, format: int64}
+        connections_rejected: {type: integer, format: int64}
+        last_error: {type: string, description: Latest asynchronous moderation or publish failure; omitted when none.}
+    ChatRoom:
+      type: object
+      required: [stream_key, viewers, likes, product, messages]
+      properties:
+        stream_key: {type: string}
+        viewers: {type: integer}
+        likes: {type: integer, format: int64}
+        product: {oneOf: [{$ref: '#/components/schemas/ChatProduct'}, {type: 'null'}]}
+        messages: {type: array, items: {$ref: '#/components/schemas/ChatMessage'}}
+    ChatStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatStatus'}}}]}
+    ChatRoomResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatRoom'}}}]}
+    ChatMessageResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatMessage'}}}]}
+    ChatProductResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatProduct'}}}]}
+    ChatDeleteResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [deleted, id, stream_key], properties: {deleted: {type: boolean, const: true}, id: {type: string}, stream_key: {type: string}}}}}]}
+    ChatProductClearedResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [cleared, stream_key], properties: {cleared: {type: boolean}, stream_key: {type: string}}}}}]}
+    ChatTokenResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatToken'}}}]}

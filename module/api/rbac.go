@@ -74,6 +74,8 @@ var rolePermissions = map[string]map[string]bool{
 		"privacy:manage":    true,
 		"aigc:write":        true,
 		"recordings:share":  true,
+		"chat:write":        true,
+		"chat:moderate":     true,
 	},
 	"admin": {"*": true},
 }
@@ -358,7 +360,7 @@ func handleSecuredLogin(w http.ResponseWriter, r *http.Request, cfg config.Conso
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "recordings:share", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "recordings:share", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write", "chat:moderate":
 		return true
 	default:
 		return false

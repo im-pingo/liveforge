@@ -30,7 +30,7 @@
 | 预设 | 额外启用 |
 | --- | --- |
 | `minimal` | RTMP、HTTP 流（LL-HLS）、WebSocket、API/控制台、指标、token 鉴权 |
-| `ai` | WebRTC、字幕与元数据桥接、analyze、moderation、transcript、capture、AIGC 标识 |
+| `ai` | WebRTC、字幕与元数据桥接、analyze、moderation、transcript、capture、观众聊天、AIGC 标识 |
 | `live-commerce` | `ai` 模块加 SRT、HLS 配音、录像、DVR |
 | `surveillance` | SIP + GB28181、capture、alarm_enrich、analyze、moderation、录像、AIGC 标识 |
 

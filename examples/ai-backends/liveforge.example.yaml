@@ -1,9 +1,9 @@
 # Example configuration for the reference AI backend stack in
 # examples/ai-backends. It wires LiveForge to the example analysis, speech
-# recognition, dubbing, and voice backends, plus moderation, transcript, HLS
-# subtitles and dub renditions, automatic highlight clips (rewind from DVR),
-# capture, quota, privacy consent and AIGC labeling services in
-# docker-compose.yaml.
+# recognition, dubbing, voice, and chat bot backends, plus moderation,
+# transcript, HLS subtitles and dub renditions, automatic highlight clips
+# (rewind from DVR), viewer chat with webhook replies and moderation, capture,
+# quota, privacy consent and AIGC labeling services in docker-compose.yaml.
 #
 # Local development only: API authentication and TLS are disabled and the
 # console uses the development credentials admin/admin. Never expose this file
@@ -240,3 +240,44 @@ aigc:
     implicit_sei: true
     sei_interval: 2s
     publish_params: true
+
+chat:
+    # Viewer chat over WebSocket at /chat/{stream_key}: messages, likes, and a
+    # pinned product card. The watch page shows the chat panel when the stream
+    # matches stream_pattern and the chat module is enabled.
+    enabled: true
+    stream_pattern: "*"
+    access: open
+    max_message_bytes: 500
+    max_name_bytes: 32
+    history_size: 100
+    max_streams: 1024
+    max_clients_per_stream: 1000
+    rate_limit: 1
+    burst: 5
+    announce_highlights: true
+    moderation:
+        # Every viewer message is classified by the example chat-bot service
+        # before it is broadcast. Classifier failures follow fail_open.
+        endpoint: "http://chat-bot:9400/moderate"
+        timeout: 2s
+        fail_open: true
+
+notify:
+    # on_chat_message is an opt-in event: webhook endpoints receive it only
+    # when they list it in events. The chat-bot service verifies X-Signature
+    # when CHATBOT_WEBHOOK_SECRET is set in .env; leave it empty to send
+    # unsigned webhooks (local development only).
+    http:
+        enabled: true
+        endpoints:
+            - url: "http://chat-bot:9400/webhook"
+              format: json
+              events: ["on_chat_message"]
+              secret: "${CHATBOT_WEBHOOK_SECRET}"
+              retry: 1
+              timeout: 3s
+    websocket:
+        enabled: false
+        path: /api/v1/ws/notify
+    alive_interval: 10s

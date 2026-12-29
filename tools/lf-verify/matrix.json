@@ -1,214 +1,814 @@
 {
   "schema_version": 1,
   "capabilities": {
-    "rtmp": [{"package": "github.com/im-pingo/liveforge/module/rtmp", "test": "TestRTMPStartupSnapshotDeliversCrossTrackLiveAudio"}],
+    "rtmp": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/rtmp",
+        "test": "TestRTMPStartupSnapshotDeliversCrossTrackLiveAudio"
+      }
+    ],
     "rtsp": [
-      {"package": "github.com/im-pingo/liveforge/module/rtsp", "test": "TestRTSPPublisherConcurrentTracks"},
-      {"package": "github.com/im-pingo/liveforge/internal/rtspwire", "test": "TestReadHeadLeavesBodyUnread"},
-      {"package": "github.com/im-pingo/liveforge/internal/rtspwire", "test": "TestReadHeadRejectsMalformedAndOversizedHeaders"},
-      {"package": "github.com/im-pingo/liveforge/internal/rtspwire", "test": "TestReadBodyRejectsAmbiguousLengthBeforeReading"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/rtsp",
+        "test": "TestRTSPPublisherConcurrentTracks"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/rtspwire",
+        "test": "TestReadHeadLeavesBodyUnread"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/rtspwire",
+        "test": "TestReadHeadRejectsMalformedAndOversizedHeaders"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/rtspwire",
+        "test": "TestReadBodyRejectsAmbiguousLengthBeforeReading"
+      }
     ],
     "srt": [
-      {"package": "github.com/im-pingo/liveforge/tools/testkit/push", "test": "TestSRTPush"},
-      {"package": "github.com/im-pingo/liveforge/tools/testkit/play", "test": "TestSRTPlay"}
+      {
+        "package": "github.com/im-pingo/liveforge/tools/testkit/push",
+        "test": "TestSRTPush"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/tools/testkit/play",
+        "test": "TestSRTPlay"
+      }
     ],
-    "webrtc": [{"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPThreeRIDH264WHEPAndCanonicalContainer"}],
-    "hls": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHandlerHLSSegmentServing"}],
-    "ll-hls": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHandlerLLHLSInitialPlaylistWaitsForCompletedSegment"}],
-    "dash": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHandlerDASHInitAndSegmentServing"}],
-    "http-flv": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHandlerFLVStream"}],
-    "fmp4": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHandlerFMP4Stream"}],
-    "sipgateway": [{"package": "github.com/im-pingo/liveforge/module/sipgateway", "test": "TestSIPLabPublishUsesRealSignalingAndCleansUp"}],
-    "gb28181": [{"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestGBLabPublishUsesRealRegistrationAndMedia"}],
-    "websocket": [{"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestWebSocketBinaryFrames"}]
+    "webrtc": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPThreeRIDH264WHEPAndCanonicalContainer"
+      }
+    ],
+    "hls": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerHLSSegmentServing"
+      }
+    ],
+    "ll-hls": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerLLHLSInitialPlaylistWaitsForCompletedSegment"
+      }
+    ],
+    "dash": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerDASHInitAndSegmentServing"
+      }
+    ],
+    "http-flv": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerFLVStream"
+      }
+    ],
+    "fmp4": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerFMP4Stream"
+      }
+    ],
+    "sipgateway": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/sipgateway",
+        "test": "TestSIPLabPublishUsesRealSignalingAndCleansUp"
+      }
+    ],
+    "gb28181": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestGBLabPublishUsesRealRegistrationAndMedia"
+      }
+    ],
+    "websocket": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestWebSocketBinaryFrames"
+      }
+    ]
   },
   "operations": {
     "aigc_labeling": [
-      {"package": "github.com/im-pingo/liveforge/module/aigc", "test": "TestPublishHookDeclaresAndStopClears"},
-      {"package": "github.com/im-pingo/liveforge/module/aigc", "test": "TestAIGCDeclarationAPI"},
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHLSPlaylistEmitsProgramDateTimeAndAIGCDateRange"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/aigc",
+        "test": "TestPublishHookDeclaresAndStopClears"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/aigc",
+        "test": "TestAIGCDeclarationAPI"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHLSPlaylistEmitsProgramDateTimeAndAIGCDateRange"
+      }
     ],
     "cluster": [
-      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestRTSPPullFromPeerPreservesStartupAndMedia"},
-      {"package": "github.com/im-pingo/liveforge/tools/testkit/cluster", "test": "TestClusterOriginEdge"},
-      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestPeerUsageSyncAggregatesFreshPeers"},
-      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestAIEventsAreRedactedBoundedAndAggregated"},
-      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestClusterPushIsMarkedAsVerifiedRelay"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/cluster",
+        "test": "TestRTSPPullFromPeerPreservesStartupAndMedia"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/tools/testkit/cluster",
+        "test": "TestClusterOriginEdge"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/cluster",
+        "test": "TestPeerUsageSyncAggregatesFreshPeers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/cluster",
+        "test": "TestAIEventsAreRedactedBoundedAndAggregated"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/cluster",
+        "test": "TestClusterPushIsMarkedAsVerifiedRelay"
+      }
     ],
-    "console": [{"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleConfigAndSecurityFitDesktopAndMobile"}],
+    "console": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleConfigAndSecurityFitDesktopAndMobile"
+      }
+    ],
     "console_whep_audio": [
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleSkipsUnsupportedWHEPAudioWithoutTranscoding"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPRequestedUnsupportedAudioFailsButOmittedAudioDoesNot"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleSkipsUnsupportedWHEPAudioWithoutTranscoding"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPRequestedUnsupportedAudioFailsButOmittedAudioDoesNot"
+      }
     ],
     "dub_audio_renditions": [
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestDubAudioRenditions"},
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestServeHLSMasterDubRenditions"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestDubAudioRenditions"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestServeHLSMasterDubRenditions"
+      }
     ],
     "fmp4_timed_metadata": [
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestMetadataHandlerLifecycle"},
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestLLHLSFMP4PartCarriesEmsg"},
-      {"package": "github.com/im-pingo/liveforge/pkg/muxer/fmp4", "test": "TestPrependEmsgBoxes"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestMetadataHandlerLifecycle"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestLLHLSFMP4PartCarriesEmsg"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/pkg/muxer/fmp4",
+        "test": "TestPrependEmsgBoxes"
+      }
     ],
     "gb28181": [
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestModuleSelfTestCoversLocalGBSignalingAndMediaLifecycle"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestGBManagementReadRoutesReturnRegistryAndSessionState"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestGBManagementReadRoutesRejectUnknownEntities"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestModuleSelfTestCoversLocalGBSignalingAndMediaLifecycle"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestGBManagementReadRoutesReturnRegistryAndSessionState"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestGBManagementReadRoutesRejectUnknownEntities"
+      }
     ],
     "gb28181_alarms": [
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestHandleAlarmStoresAndEmitsEvent"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestGBAlarmAPIListsRetainedHistory"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestHandleAlarmStoresAndEmitsEvent"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestGBAlarmAPIListsRetainedHistory"
+      }
     ],
     "gb28181_cascade": [
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestCascadeRegisterAnswersDigestChallenge"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestCascadeInviteRelaysDownstreamDevice"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestCascadeModuleIntegration"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestCascadeRegisterAnswersDigestChallenge"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestCascadeInviteRelaysDownstreamDevice"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestCascadeModuleIntegration"
+      }
     ],
     "gb28181_voice_broadcast": [
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestBroadcastStreamsG711ToDevice"},
-      {"package": "github.com/im-pingo/liveforge/module/alarmenrich", "test": "TestAlarmBroadcastPlaysRenderedText"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestBroadcastStreamsG711ToDevice"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/alarmenrich",
+        "test": "TestAlarmBroadcastPlaysRenderedText"
+      }
     ],
     "hls_subtitles": [
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestSubtitleAPILanguages"},
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestServeSubtitlePlaylistAndSegmentLanguage"},
-      {"package": "github.com/im-pingo/liveforge/module/httpstream", "test": "TestHLSPlaylistEmitsDateRangesForMetadataAndSubtitles"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestSubtitleAPILanguages"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestServeSubtitlePlaylistAndSegmentLanguage"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHLSPlaylistEmitsDateRangesForMetadataAndSubtitles"
+      }
     ],
     "highlights": [
-      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestOnAnalysisTriggersRewindWindow"},
-      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestOnModerationTriggerAndLiveFallback"},
-      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestRunJobRewindSuccess"},
-      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestAPIListGetStatus"},
-      {"package": "github.com/im-pingo/liveforge/module/highlight", "test": "TestHighlightEventEmittedToBus"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/highlight",
+        "test": "TestOnAnalysisTriggersRewindWindow"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/highlight",
+        "test": "TestOnModerationTriggerAndLiveFallback"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/highlight",
+        "test": "TestRunJobRewindSuccess"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/highlight",
+        "test": "TestAPIListGetStatus"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/highlight",
+        "test": "TestHighlightEventEmittedToBus"
+      }
     ],
     "media_analysis": [
-      {"package": "github.com/im-pingo/liveforge/module/analyze", "test": "TestStreamingSessionSendsWindowsAndReceivesEvents"},
-      {"package": "github.com/im-pingo/liveforge/module/analyze", "test": "TestManualSessionAPI"},
-      {"package": "github.com/im-pingo/liveforge/module/analyze", "test": "TestOnPublishSkipsVerifiedClusterRelay"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/analyze",
+        "test": "TestStreamingSessionSendsWindowsAndReceivesEvents"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/analyze",
+        "test": "TestManualSessionAPI"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/analyze",
+        "test": "TestOnPublishSkipsVerifiedClusterRelay"
+      }
     ],
     "media_capture": [
-      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestHandleSnapshotUsesCachedKeyframe"},
-      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestHandleCreateClipIncludesPreRoll"},
-      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestAllowCaptureAppliesQuota"},
-      {"package": "github.com/im-pingo/liveforge/module/capture", "test": "TestRewindClipServiceFromDVRSegments"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/capture",
+        "test": "TestHandleSnapshotUsesCachedKeyframe"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/capture",
+        "test": "TestHandleCreateClipIncludesPreRoll"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/capture",
+        "test": "TestAllowCaptureAppliesQuota"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/capture",
+        "test": "TestRewindClipServiceFromDVRSegments"
+      }
     ],
-    "metrics": [{"package": "github.com/im-pingo/liveforge/module/metrics", "test": "TestMetricsStreamDetailLimitBoundsLifetimeLabelsAcrossChurn"}],
+    "metrics": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/metrics",
+        "test": "TestMetricsStreamDetailLimitBoundsLifetimeLabelsAcrossChurn"
+      }
+    ],
     "moderation": [
-      {"package": "github.com/im-pingo/liveforge/module/moderation", "test": "TestOnAnalysisResultRecordsHitAndEmitsEvent"},
-      {"package": "github.com/im-pingo/liveforge/module/moderation", "test": "TestModerationMuteActionReplacesViewerAudio"},
-      {"package": "github.com/im-pingo/liveforge/module/moderation", "test": "TestReviewQueueLifecycle"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/moderation",
+        "test": "TestOnAnalysisResultRecordsHitAndEmitsEvent"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/moderation",
+        "test": "TestModerationMuteActionReplacesViewerAudio"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/moderation",
+        "test": "TestReviewQueueLifecycle"
+      }
     ],
     "output_delay": [
-      {"package": "github.com/im-pingo/liveforge/core", "test": "TestStreamDelayReleasesViewerFramesAfterConfiguredDelay"},
-      {"package": "github.com/im-pingo/liveforge/core", "test": "TestStreamDelayReleasesOnGenerationClose"}
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStreamDelayReleasesViewerFramesAfterConfiguredDelay"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStreamDelayReleasesOnGenerationClose"
+      }
     ],
     "playback_startup_continuity": [
-      {"package": "github.com/im-pingo/liveforge/core", "test": "TestStartupSnapshotRepairsTruncatedGOPFromRetainedRing"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleHLSWaitsForContiguousStartupBuffer"}
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStartupSnapshotRepairsTruncatedGOPFromRetainedRing"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleHLSWaitsForContiguousStartupBuffer"
+      }
     ],
     "protocol_lab_startup": [
-      {"package": "github.com/im-pingo/liveforge/module/sipgateway", "test": "TestGatewayDialWaitsForPublisherReadinessBeforeSendingInvite"},
-      {"package": "github.com/im-pingo/liveforge/module/gb28181", "test": "TestGBOutboundWaitsForPublisherReadinessBeforeSendingInvite"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/sipgateway",
+        "test": "TestGatewayDialWaitsForPublisherReadinessBeforeSendingInvite"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/gb28181",
+        "test": "TestGBOutboundWaitsForPublisherReadinessBeforeSendingInvite"
+      }
     ],
     "recording": [
-      {"package": "github.com/im-pingo/liveforge/module/record", "test": "TestFMP4RecordSessionEndToEnd"},
-      {"package": "github.com/im-pingo/liveforge/module/record", "test": "TestModuleShareReplayLifecycle"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestRecordingManagementHandlers"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestReplayShareAPIAndPublicRoutes"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/record",
+        "test": "TestFMP4RecordSessionEndToEnd"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/record",
+        "test": "TestModuleShareReplayLifecycle"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestRecordingManagementHandlers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestReplayShareAPIAndPublicRoutes"
+      }
     ],
     "rtsp_multitrack_setup": [
-      {"package": "github.com/im-pingo/liveforge/module/rtsp", "test": "TestHandleMultiTrackPublishCompletesRecord"},
-      {"package": "github.com/im-pingo/liveforge/module/rtsp", "test": "TestHandleMultiTrackPlaybackCompletesPlay"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/rtsp",
+        "test": "TestHandleMultiTrackPublishCompletesRecord"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/rtsp",
+        "test": "TestHandleMultiTrackPlaybackCompletesPlay"
+      }
     ],
     "simulcast": [
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPThreeRIDH264WHEPAndCanonicalContainer"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPThreeRIDIsolatedVP8"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPThreeRIDH264WHEPAndCanonicalContainer"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPThreeRIDIsolatedVP8"
+      }
     ],
-    "sipgateway": [{"package": "github.com/im-pingo/liveforge/module/sipgateway", "test": "TestSIPLabReceiveAcceptsGatewayInviteAndCleansUp"}],
+    "sipgateway": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/sipgateway",
+        "test": "TestSIPLabReceiveAcceptsGatewayInviteAndCleansUp"
+      }
+    ],
     "tenant_quotas": [
-      {"package": "github.com/im-pingo/liveforge/module/quota", "test": "TestPublishLimitReleasesOnPublisherDetach"},
-      {"package": "github.com/im-pingo/liveforge/module/quota", "test": "TestConcurrentPublishAdmissionCannotOvershootLimit"},
-      {"package": "github.com/im-pingo/liveforge/module/quota", "test": "TestClusterScopeCountsPeerUsage"},
-      {"package": "github.com/im-pingo/liveforge/core", "test": "TestStreamHubUsageObserverReportsPublishersAndSubscribers"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/quota",
+        "test": "TestPublishLimitReleasesOnPublisherDetach"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/quota",
+        "test": "TestConcurrentPublishAdmissionCannotOvershootLimit"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/quota",
+        "test": "TestClusterScopeCountsPeerUsage"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStreamHubUsageObserverReportsPublishersAndSubscribers"
+      }
     ],
     "voice_ai_bridge": [
-      {"package": "github.com/im-pingo/liveforge/module/voiceai", "test": "TestBridgeForwardsCallAudioAndBackendPlayback"},
-      {"package": "github.com/im-pingo/liveforge/module/voiceai", "test": "TestOutboundCallBridgesBackendAudio"},
-      {"package": "github.com/im-pingo/liveforge/module/voiceai", "test": "TestBridgeBargeInClearsPlayback"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/voiceai",
+        "test": "TestBridgeForwardsCallAudioAndBackendPlayback"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/voiceai",
+        "test": "TestOutboundCallBridgesBackendAudio"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/voiceai",
+        "test": "TestBridgeBargeInClearsPlayback"
+      }
     ],
-    "webrtc_metadata_channel": [{"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPMetadataDataChannel"}],
+    "webrtc_metadata_channel": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPMetadataDataChannel"
+      }
+    ],
     "webrtc_conformance": [
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPAndWHEPResourcesAnswerGETWithoutContent"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPHeadAdvertisesDiscoveryProfile"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestOptionsAdvertisesAcceptedMediaTypes"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestOnReloadReplacesSignalingRateLimiter"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSessionURLIsNotThePublisherOrSubscriberID"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSDPContentTypeIsMatchedAsAMediaType"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPAnswerIsSendonlyForSendrecvOffer"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestBundleOnlySectionsCountAsActiveMedia"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPNotLiveReturnsConflictWithRetryAfter"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHEPGenerationRacesAreAnsweredAsNotLive"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestWHIPRejectsUnsupportedTrackCountsWith422"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestSessionPatchFollowsTrickleICESemantics"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleBudgetStopsApplyingCandidates"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleCandidateBudgetIsPerSession"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestTrickleFragmentParserBoundsInput"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestCandidateSyntaxFollowsRFC8839"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestPeerConnectionTerminalStatesCloseSessions"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestCleanClientCloseReleasesSessions"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestDTLSFailureReleasesWHIPSession"},
-      {"package": "github.com/im-pingo/liveforge/module/webrtc", "test": "TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly"},
-      {"package": "github.com/im-pingo/liveforge/core", "test": "TestAddSubscriberForGenerationReportsInactiveGeneration"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestOpenAPIIncludesMiddlewareResponseStatuses"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPAndWHEPResourcesAnswerGETWithoutContent"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPHeadAdvertisesDiscoveryProfile"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestOptionsAdvertisesAcceptedMediaTypes"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestOnReloadReplacesSignalingRateLimiter"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPCreatedResponseCarriesStrongETagAndRecvonlyAnswer"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestSessionURLIsNotThePublisherOrSubscriberID"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestSDPContentTypeIsMatchedAsAMediaType"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPAnswerIsSendonlyForSendrecvOffer"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestBundleOnlySectionsCountAsActiveMedia"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPNotLiveReturnsConflictWithRetryAfter"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHEPGenerationRacesAreAnsweredAsNotLive"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestWHIPRejectsUnsupportedTrackCountsWith422"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestSessionPatchFollowsTrickleICESemantics"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestTrickleBudgetStopsApplyingCandidates"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestTrickleCandidateBudgetIsPerSession"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestTrickleFragmentParserBoundsInput"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestCandidateSyntaxFollowsRFC8839"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestReceiveOnlyWHEPOfferRewritesOnlySendrecvMedia"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestPeerConnectionTerminalStatesCloseSessions"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestCleanClientCloseReleasesSessions"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestDTLSFailureReleasesWHIPSession"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/webrtc",
+        "test": "TestAnswersAdvertiseRTCPMuxWithoutRTCPMuxOnly"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestAddSubscriberForGenerationReportsInactiveGeneration"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestOpenAPIIncludesMiddlewareResponseStatuses"
+      }
     ],
     "cli": [
-      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestInitProfilesGenerateLoadableConfigs"},
-      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestDoctorHealthyConfig"},
-      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestTokenMintsPublishAndSubscribeTokens"},
-      {"package": "github.com/im-pingo/liveforge/internal/cli", "test": "TestMainVersionAndHelp"}
+      {
+        "package": "github.com/im-pingo/liveforge/internal/cli",
+        "test": "TestInitProfilesGenerateLoadableConfigs"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/cli",
+        "test": "TestDoctorHealthyConfig"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/cli",
+        "test": "TestTokenMintsPublishAndSubscribeTokens"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/internal/cli",
+        "test": "TestMainVersionAndHelp"
+      }
     ],
     "viewer_embed": [
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestWatchPageRendersPlayerConfig"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEmbedPageIsMinimalAndNoIndex"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleWatchTokenMintsVerifiableToken"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestSDKHandlerServesAllowlistedAssets"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleQoEReportAndSummary"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleShareDialogContract"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestStreamDetailIncludesSimulcastLayers"},
-      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientCreateWatchToken"},
-      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestClientQoEReportAndSummary"},
-      {"package": "github.com/im-pingo/liveforge/sdk/go/liveforge", "test": "TestVerifyWebhookSignature"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestWatchPageRendersPlayerConfig"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestEmbedPageIsMinimalAndNoIndex"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleWatchTokenMintsVerifiableToken"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestSDKHandlerServesAllowlistedAssets"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleQoEReportAndSummary"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleShareDialogContract"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestStreamDetailIncludesSimulcastLayers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/sdk/go/liveforge",
+        "test": "TestClientCreateWatchToken"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/sdk/go/liveforge",
+        "test": "TestClientQoEReportAndSummary"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/sdk/go/liveforge",
+        "test": "TestVerifyWebhookSignature"
+      }
     ],
     "event_timeline": [
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRingBoundsOrderAndFilters"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestHandleEventTimelineValidationAndEmpty"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRecordsBoundedRedactedEvents"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestEventTimelineRouteRegistered"},
-      {"package": "github.com/im-pingo/liveforge/module/api", "test": "TestConsoleStreamDetailTimelineAndAuxiliaryCharts"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestEventTimelineRingBoundsOrderAndFilters"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleEventTimelineValidationAndEmpty"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestEventTimelineRecordsBoundedRedactedEvents"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestEventTimelineRouteRegistered"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleStreamDetailTimelineAndAuxiliaryCharts"
+      }
     ],
     "restream": [
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushLifecycleAndStop"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushFailoverToBackup"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestPushFailureKeepsSecretsOutOfStatus"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestStatusEndpointRedactsSecrets"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestDubDestinationSelection"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestQuotaRejectsRestream"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestStatusTruncatesPushes"},
-      {"package": "github.com/im-pingo/liveforge/module/restream", "test": "TestCloseStopsPushes"},
-      {"package": "github.com/im-pingo/liveforge/module/cluster", "test": "TestRTMPTransportPushRTMPS"},
-      {"package": "github.com/im-pingo/liveforge/module/quota", "test": "TestAllowRestreamTenantLimit"},
-      {"package": "github.com/im-pingo/liveforge/config", "test": "TestValidateRestreamConfig"}
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestPushLifecycleAndStop"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestPushFailoverToBackup"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestPushFailureKeepsSecretsOutOfStatus"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestStatusEndpointRedactsSecrets"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestDubDestinationSelection"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestQuotaRejectsRestream"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestStatusTruncatesPushes"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/restream",
+        "test": "TestCloseStopsPushes"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/cluster",
+        "test": "TestRTMPTransportPushRTMPS"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/quota",
+        "test": "TestAllowRestreamTenantLimit"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestValidateRestreamConfig"
+      }
+    ],
+    "chat": [
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestValidateChatConfigRejectsInvalidValues"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestValidateRunsChatValidation"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestHubJoinQueuesWelcomeFirst"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestHubRoomCapacityAndEviction"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestHubHistoryTrimAndDelete"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestHubProductAndLikes"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatBroadcastHistoryAndEvent"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatRateLimitAndValidation"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatBlockedWords"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatExternalModeration"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatModerationRejectsRedirects"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatLikesAreCoalesced"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatBotPostDeleteAndProduct"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatSignedAccess"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatAdmissionLimits"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatAllowedOrigins"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatAppliesPrivacyRedaction"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatAnnouncesReadyHighlights"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatStatusAndDisabled"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatCloseDisconnectsViewers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/chat",
+        "test": "TestChatPrepareReloadKeepsEnabled"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/notify",
+        "test": "TestWSSenderChatMessagesRequireExplicitFilter"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestWatchPageShowsChatPanelForEnabledStream"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestWatchPageMarksSignedChat"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestWatchPageHidesChatForDisabledOrUnmatchedStream"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestEmbedPageNeverShowsChat"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestWatchPageChatUsesChatModuleConfig"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleAIChatContract"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/sdk/go/liveforge",
+        "test": "TestClientChatHelpersDecodePlainJSON"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/sdk",
+        "test": "TestJSChatClient"
+      }
     ]
   },
   "benchmarks": [
-    {"name": "BenchmarkStreamIngressProductionStablePublisher", "max_ns_per_op": 150, "max_allocs_per_op": 0},
-    {"name": "BenchmarkStreamIngressWithBitrateLimit", "max_ns_per_op": 200, "max_allocs_per_op": 0},
-    {"name": "BenchmarkTranscodeReaderFanoutAdmission", "max_ns_per_op": 10000, "max_allocs_per_op": 40},
-    {"name": "BenchmarkRTMPRelaySendMediaFrameProduction/H264Video1200B", "max_ns_per_op": 350, "max_allocs_per_op": 4},
-    {"name": "BenchmarkRTMPRelaySendMediaFrameProduction/AACAudio160B", "max_ns_per_op": 180, "max_allocs_per_op": 4},
-    {"name": "BenchmarkRTSPRelaySendFrameProduction/H264Video1200B_SingleNAL", "max_ns_per_op": 3500, "max_allocs_per_op": 12},
-    {"name": "BenchmarkRTSPRelaySendFrameProduction/H264Video3000B_FUA", "max_ns_per_op": 8500, "max_allocs_per_op": 30},
-    {"name": "BenchmarkSIPOutboundSendFrame", "max_ns_per_op": 12000, "max_allocs_per_op": 5},
-    {"name": "BenchmarkGBOutboundSendFrame", "max_ns_per_op": 16000, "max_allocs_per_op": 9}
+    {
+      "name": "BenchmarkStreamIngressProductionStablePublisher",
+      "max_ns_per_op": 150,
+      "max_allocs_per_op": 0
+    },
+    {
+      "name": "BenchmarkStreamIngressWithBitrateLimit",
+      "max_ns_per_op": 200,
+      "max_allocs_per_op": 0
+    },
+    {
+      "name": "BenchmarkTranscodeReaderFanoutAdmission",
+      "max_ns_per_op": 10000,
+      "max_allocs_per_op": 40
+    },
+    {
+      "name": "BenchmarkRTMPRelaySendMediaFrameProduction/H264Video1200B",
+      "max_ns_per_op": 350,
+      "max_allocs_per_op": 4
+    },
+    {
+      "name": "BenchmarkRTMPRelaySendMediaFrameProduction/AACAudio160B",
+      "max_ns_per_op": 180,
+      "max_allocs_per_op": 4
+    },
+    {
+      "name": "BenchmarkRTSPRelaySendFrameProduction/H264Video1200B_SingleNAL",
+      "max_ns_per_op": 3500,
+      "max_allocs_per_op": 12
+    },
+    {
+      "name": "BenchmarkRTSPRelaySendFrameProduction/H264Video3000B_FUA",
+      "max_ns_per_op": 8500,
+      "max_allocs_per_op": 30
+    },
+    {
+      "name": "BenchmarkSIPOutboundSendFrame",
+      "max_ns_per_op": 12000,
+      "max_allocs_per_op": 5
+    },
+    {
+      "name": "BenchmarkGBOutboundSendFrame",
+      "max_ns_per_op": 16000,
+      "max_allocs_per_op": 9
+    }
   ]
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
 	capturemod "github.com/im-pingo/liveforge/module/capture"
+	chatmod "github.com/im-pingo/liveforge/module/chat"
 	"github.com/im-pingo/liveforge/module/cluster"
 	dvrmod "github.com/im-pingo/liveforge/module/dvr"
 	gb28181mod "github.com/im-pingo/liveforge/module/gb28181"
@@ -225,6 +226,12 @@ func main() {
 			log.Fatal("highlight requires capture to be enabled")
 		}
 		s.RegisterModule(highlightmod.NewModule())
+	}
+
+	// Chat registers its viewer WebSocket and management routes on the API
+	// server, so it must be registered before the API module.
+	if cfg.Chat.Enabled {
+		s.RegisterModule(chatmod.NewModule())
 	}
 
 	// Restream must be registered before API so its status handler is

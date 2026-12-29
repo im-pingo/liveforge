@@ -62,10 +62,25 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("liveforge: HTTP %d: %s", e.StatusCode, e.Message)
 }
 
+// envelope is the {code, message, data} wrapper used by core management
+// endpoints. Module endpoints such as chat return plain JSON objects and
+// report errors as {"error": "..."}.
 type envelope struct {
 	Code    int             `json:"code"`
 	Message string          `json:"message"`
 	Data    json.RawMessage `json:"data"`
+	Error   string          `json:"error"`
+}
+
+// isEnvelope reports whether payload is a {code, message, ...} wrapper.
+func isEnvelope(payload []byte) bool {
+	var probe map[string]json.RawMessage
+	if json.Unmarshal(payload, &probe) != nil {
+		return false
+	}
+	_, hasCode := probe["code"]
+	_, hasMessage := probe["message"]
+	return hasCode && hasMessage
 }
 
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
@@ -109,8 +124,11 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	parsed := len(payload) > 0 && json.Unmarshal(payload, &env) == nil
 	if resp.StatusCode >= 400 {
 		message := resp.Status
-		if parsed && env.Message != "" {
+		switch {
+		case parsed && env.Message != "":
 			message = env.Message
+		case parsed && env.Error != "":
+			message = env.Error
 		}
 		return &APIError{StatusCode: resp.StatusCode, Message: message}
 	}
@@ -119,6 +137,14 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 			return nil
 		}
 		return fmt.Errorf("liveforge: decode response: unexpected body")
+	}
+	if !isEnvelope(payload) {
+		if out != nil {
+			if err := json.Unmarshal(payload, out); err != nil {
+				return fmt.Errorf("liveforge: decode response: %w", err)
+			}
+		}
+		return nil
 	}
 	if env.Code != 0 {
 		return &APIError{StatusCode: resp.StatusCode, Message: env.Message}
@@ -243,6 +269,58 @@ func (c *Client) CreateWatchToken(ctx context.Context, streamKey string, ttlSeco
 		return nil, err
 	}
 	return &token, nil
+}
+
+// ChatToken is a viewer chat token minted by POST /api/v1/chat/tokens. It has
+// the same shape as a watch token, with action "chat".
+type ChatToken = WatchToken
+
+// CreateChatToken mints a chat token for streamKey when chat.access is
+// "signed". A ttlSeconds of 0 uses the server default of one hour.
+func (c *Client) CreateChatToken(ctx context.Context, streamKey string, ttlSeconds int64) (*ChatToken, error) {
+	if streamKey == "" {
+		return nil, ErrStreamKeyRequired
+	}
+	body := struct {
+		StreamKey  string `json:"stream_key"`
+		TTLSeconds int64  `json:"ttl_seconds,omitempty"`
+	}{StreamKey: streamKey, TTLSeconds: ttlSeconds}
+	var token ChatToken
+	if err := c.do(ctx, http.MethodPost, "/api/v1/chat/tokens", nil, body, &token); err != nil {
+		return nil, err
+	}
+	return &token, nil
+}
+
+// ChatPost is a bot or system message posted to a stream's chat room.
+type ChatPost struct {
+	Text string `json:"text"`
+	Name string `json:"name,omitempty"`
+	// Kind is "bot" (default) or "system".
+	Kind string `json:"kind,omitempty"`
+}
+
+// ChatMessage is one message in a stream's chat room.
+type ChatMessage struct {
+	ID        string `json:"id"`
+	StreamKey string `json:"stream_key"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	Text      string `json:"text"`
+	CreatedAt string `json:"created_at"`
+}
+
+// PostChatMessage broadcasts a bot or system message to streamKey's chat room
+// (permission chat:write).
+func (c *Client) PostChatMessage(ctx context.Context, streamKey string, post ChatPost) (*ChatMessage, error) {
+	if streamKey == "" {
+		return nil, ErrStreamKeyRequired
+	}
+	var msg ChatMessage
+	if err := c.do(ctx, http.MethodPost, "/api/v1/chat/streams/"+escapedStreamPath(streamKey), nil, post, &msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
 }
 
 // PlaybackOptions customizes a watch or embed URL.

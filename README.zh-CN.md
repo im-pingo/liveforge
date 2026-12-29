@@ -60,11 +60,11 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 |-|---------|-------------|
 | 🔀 | **任意协议互转** | RTMP 推入、WebRTC 拉取；WebRTC 推入、HLS 拉取——任意组合都可用 |
 | 🎵 | **按需音频转码** | 跨协议自动桥接编解码（AAC ↔ Opus ↔ G.711 ↔ MP3），由 FFmpeg/libav 提供 |
-| 🧠 | **外置 AI 平面** | 可选的分析、审核、转写、截图、自动高光、告警增强和 SIP 语音 AI——全部在进程外运行、有界、由 MCP 管理，并受隐私授权约束 |
+| 🧠 | **外置 AI 平面** | 可选的分析、审核、转写、截图、自动高光、告警增强、SIP 语音 AI，以及带外置审核与聊天机器人的观众聊天——全部在进程外运行、有界、由 MCP 管理，并受隐私授权约束 |
 | 📡 | **GB28181 视频监控** | 完整的 SIP 信令栈、设备注册、实时点播、回放、PTZ 控制、告警处理，以及内置设备模拟器 |
 | 🌐 | **多协议集群** | 通过 RTMP / SRT / RTSP / RTP / GB28181 进行源站-边缘级联，支持 HTTP 调度回调动态拓扑 |
 | ⚡ | **LL-HLS** | 低延迟 HLS：fMP4 部分分片、阻塞式播放列表刷新（`_HLS_msn`/`_HLS_part`）与增量播放列表更新 |
-| 🖥️ | **Web 控制台** | 按权限显示的标签页：Streams、GB28181、AI Operations、Config、Cluster、SIP Calls、Storage 和 Security；Recent Audit 位于 Security 内，不是单独的标签页；按 Workspace、AI、Operations、System 分组；英文与简体中文界面、深色/浅色主题；Streams 提供稳定的行与四项指标的内联趋势；`/console/publish` 是 WHIP/SIP/GB28181 推流工作区；AI Operations 标签页覆盖审核队列（含截图/切片证据）、自动高光、转写实时视图与跨流搜索、分析会话、语音通话、配额与隐私授权 |
+| 🖥️ | **Web 控制台** | 按权限显示的标签页：Streams、GB28181、AI Operations、Config、Cluster、SIP Calls、Storage 和 Security；Recent Audit 位于 Security 内，不是单独的标签页；按 Workspace、AI、Operations、System 分组；英文与简体中文界面、深色/浅色主题；Streams 提供稳定的行与四项指标的内联趋势；`/console/publish` 是 WHIP/SIP/GB28181 推流工作区；AI Operations 标签页覆盖审核队列（含截图/切片证据）、自动高光、转写实时视图与跨流搜索、观众聊天房间、分析会话、语音通话、配额与隐私授权 |
 | 🎬 | **观看与嵌入页** | 可分享的 `/watch/{stream}` 与 `/embed/{stream}` 页面，内置官方 `liveforge-player.js`（WebRTC → HLS → FLV 回退、simulcast 层选择、AIGC 标识、QoE 上报）、观众 Token，以及 Go、Python、JavaScript SDK |
 | 🛡️ | **生产可用** | 慢消费者保护（EWMA 丢帧）、GCC 拥塞控制、按 IP 限流、Prometheus 指标 |
 
@@ -82,7 +82,7 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 
 - **Streams**：流状态、编解码、码率、FPS 与按需音频转码任务；选中一行可查看该流最近 60 秒的趋势图（码率、视频/音频 FPS、GOP 时长、观众数、观众延迟、AI 事件）和事件时间线；分享对话框提供观看/嵌入地址与观众 Token。
 - **发布工作区（`/console/publish`）**：用浏览器摄像头和麦克风通过 WHIP、SIP 或 GB28181 推流，带本地预览和发送统计。
-- **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、自动高光（状态计数、按流/状态筛选、触发信息与切片链接）、转写实时视图与跨流搜索、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
+- **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、自动高光（状态计数、按流/状态筛选、触发信息与切片链接）、转写实时视图与跨流搜索、观众聊天（状态计数、加载房间、发送机器/系统消息、置顶或取消商品卡片、删除消息）、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
 - **Config**：查看脱敏后的配置与 Schema，校验并应用运行时配置（带版本检查，过期返回 409），支持 file、HTTP/HTTPS、Consul、Redis 配置源。
 - **Security**：安全态势、带命名角色的 API Token 与审计事件；**Storage**：录像与 DVR 的在线预览、下载和删除，以及已完成录像的回放分享链接（选择有效期、复制链接、撤销）。
 
@@ -99,6 +99,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 - **审核（moderation）**：根据分析后端返回的事件执行规则动作——`event`、`kick`、`mute`、`cut`、`slate`；支持持久化审核命中与播前延迟审核。
 - **转写与观众侧文本（transcript）**：滚动转写（支持 WebVTT 与 SRT 导出、跨流全文搜索 `GET /api/v1/transcripts/search`、保留期与 S3 归档）、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
+- **观众聊天（chat）**：每条流的 WebSocket 聊天室（`GET /chat/{stream_key}`，自鉴权），支持消息、点赞、机器人与系统消息、置顶商品卡片、open/signed 访问与聊天令牌（`POST /api/v1/chat/tokens`）、外置审核分类器（`chat.moderation.endpoint`）与隐私脱敏，并通过 `on_chat_message`（需显式订阅）Webhook 触发外置聊天机器人；观看页在有聊天时显示聊天面板。详见 [观众聊天](docs/recipes/viewer-chat.md)（英文）。
 - **配额、隐私与 AIGC 标识**：租户配额与成本指标、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数）。
 - **多目的地转推（restream）**：把推流原样转发到外部 RTMP、RTMPS、SRT 目的地，支持平台预设（YouTube、Twitch、Facebook）、URL 模板、备用地址故障切换和配音流定向；租户 `max_restream_destinations` 限制每条流的目的地数量。详见 [restream](docs/recipes/restream.md)。
 - **控制面**：REST API、MCP 控制面（Agent 可检查流并受审计地控制推流）以及 Webhook 通知（通用 JSON、Slack、飞书、钉钉、企业微信模板）。

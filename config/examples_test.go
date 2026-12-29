@@ -17,6 +17,7 @@ func TestAIExampleConfigLoads(t *testing.T) {
 	// deterministic regardless of the developer's shell environment.
 	t.Setenv("TWILIO_ACCOUNT_SID", "")
 	t.Setenv("TWILIO_AUTH_TOKEN", "")
+	t.Setenv("CHATBOT_WEBHOOK_SECRET", "")
 
 	cfg, err := Load(filepath.Join(aiExampleDir, "liveforge.example.yaml"))
 	if err != nil {
@@ -166,6 +167,29 @@ func TestAIExampleConfigLoads(t *testing.T) {
 		t.Errorf("aigc = %+v, want enabled implicit_sei publish_params 2s", cfg.AIGC)
 	}
 
+	if !cfg.Chat.Enabled || cfg.Chat.StreamPattern != "*" || cfg.Chat.Access != "open" || !cfg.Chat.AnnounceHighlights {
+		t.Errorf("chat = %+v, want enabled open on * with highlight announcements", cfg.Chat)
+	}
+	if got, want := cfg.Chat.Moderation.Endpoint, "http://chat-bot:9400/moderate"; got != want {
+		t.Errorf("chat.moderation.endpoint = %q, want %q", got, want)
+	}
+	if cfg.Chat.Moderation.Timeout != 2*time.Second || !cfg.Chat.Moderation.FailOpen {
+		t.Errorf("chat.moderation = %+v, want timeout 2s fail_open", cfg.Chat.Moderation)
+	}
+	if !cfg.Notify.HTTP.Enabled || len(cfg.Notify.HTTP.Endpoints) != 1 {
+		t.Fatalf("notify.http = %+v, want enabled with one endpoint", cfg.Notify.HTTP)
+	}
+	chatEndpoint := cfg.Notify.HTTP.Endpoints[0]
+	if got, want := chatEndpoint.URL, "http://chat-bot:9400/webhook"; got != want {
+		t.Errorf("notify endpoint url = %q, want %q", got, want)
+	}
+	if chatEndpoint.Format != "json" || chatEndpoint.Secret != "" || chatEndpoint.Retry != 1 || chatEndpoint.Timeout != 3*time.Second {
+		t.Errorf("notify chat endpoint = %+v, want json unsigned retry 1 timeout 3s", chatEndpoint)
+	}
+	if got := chatEndpoint.Events; len(got) != 1 || got[0] != "on_chat_message" {
+		t.Errorf("notify endpoint events = %v, want [on_chat_message]", got)
+	}
+
 	if !cfg.SIP.Enabled || !cfg.SIP.Gateway.Enabled || cfg.SIP.Gateway.StreamPrefix != "sip" || cfg.SIP.Gateway.MaxCalls != 16 {
 		t.Errorf("sip = %+v, want enabled gateway with max_calls 16", cfg.SIP)
 	}
@@ -257,18 +281,19 @@ func composeHostPort(t *testing.T, rawURL, field string) (string, string) {
 func TestAIExampleComposeStack(t *testing.T) {
 	t.Setenv("TWILIO_ACCOUNT_SID", "")
 	t.Setenv("TWILIO_AUTH_TOKEN", "")
+	t.Setenv("CHATBOT_WEBHOOK_SECRET", "")
 
 	compose := loadComposeFile(t, filepath.Join(aiExampleDir, "docker-compose.yaml"))
 	if compose.Name != "liveforge-ai-backends" {
 		t.Errorf("compose name = %q, want liveforge-ai-backends", compose.Name)
 	}
-	for _, name := range []string{"liveforge", "analyze-backend", "asr-backend", "voice-backend", "dub-backend", "dub-publisher", "publisher", "pipecat-bot"} {
+	for _, name := range []string{"liveforge", "analyze-backend", "asr-backend", "voice-backend", "chat-bot", "dub-backend", "dub-publisher", "publisher", "pipecat-bot"} {
 		if _, ok := compose.Services[name]; !ok {
 			t.Errorf("compose service %q missing", name)
 		}
 	}
-	if len(compose.Services) != 8 {
-		t.Errorf("compose services = %d, want 8", len(compose.Services))
+	if len(compose.Services) != 9 {
+		t.Errorf("compose services = %d, want 9", len(compose.Services))
 	}
 
 	liveforge := compose.Services["liveforge"]
@@ -287,7 +312,7 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if !mountsConfig {
 		t.Errorf("liveforge volumes = %v, want the example config mounted read-only", liveforge.Volumes)
 	}
-	for _, dependency := range []string{"analyze-backend", "asr-backend", "voice-backend"} {
+	for _, dependency := range []string{"analyze-backend", "asr-backend", "voice-backend", "chat-bot"} {
 		if got := liveforge.dependsOn(t)[dependency]; got != "service_healthy" {
 			t.Errorf("liveforge depends_on[%s] condition = %q, want service_healthy", dependency, got)
 		}
@@ -342,6 +367,34 @@ func TestAIExampleComposeStack(t *testing.T) {
 	}
 	if asr.Restart == "" {
 		t.Errorf("asr-backend must restart with the stack")
+	}
+
+	chatBot := compose.Services["chat-bot"]
+	if len(chatBot.Profiles) != 0 {
+		t.Errorf("chat-bot profiles = %v, want the default (unprofiled) stack", chatBot.Profiles)
+	}
+	if chatBot.Build == nil || chatBot.Build.Context != "./chatbot" {
+		t.Errorf("chat-bot build = %+v, want context ./chatbot", chatBot.Build)
+	}
+	if chatBot.Image == "" {
+		t.Errorf("chat-bot image must be configurable")
+	}
+	for _, key := range []string{"CHATBOT_MODE", "CHATBOT_PORT", "CHATBOT_API_BASE", "CHATBOT_WEBHOOK_SECRET", "CHATBOT_TOKEN", "CHATBOT_BLOCK_WORDS", "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"} {
+		if _, ok := chatBot.Environment[key]; !ok {
+			t.Errorf("chat-bot env missing %s", key)
+		}
+	}
+	if chatBot.Environment["CHATBOT_PORT"] != "9400" || chatBot.Environment["CHATBOT_API_BASE"] != "http://liveforge:8090" {
+		t.Errorf("chat-bot env = %v, want port 9400 and API base http://liveforge:8090", chatBot.Environment)
+	}
+	if !chatBot.publishes("9400:9400") {
+		t.Errorf("chat-bot ports = %v, want 9400:9400", chatBot.Ports)
+	}
+	if chatBot.dependsOn(t)["liveforge"] != "service_started" {
+		t.Errorf("chat-bot depends_on[liveforge] = %q, want service_started", chatBot.dependsOn(t)["liveforge"])
+	}
+	if chatBot.Restart == "" {
+		t.Errorf("chat-bot must restart with the stack")
 	}
 
 	dub := compose.Services["dub-backend"]
@@ -460,6 +513,8 @@ func TestAIExampleComposeStack(t *testing.T) {
 		"analyze/analyze_backend.py",
 		"asr/Dockerfile",
 		"asr/asr_backend.py",
+		"chatbot/Dockerfile",
+		"chatbot/chat_bot.py",
 		"dub/Dockerfile",
 		"dub/Dockerfile.publisher",
 		"dub/dub_backend.py",
@@ -493,6 +548,13 @@ func TestAIExampleComposeStack(t *testing.T) {
 	}{
 		{"analyze.endpoint", cfg.Analyze.Endpoint},
 		{"voiceai.endpoint", cfg.VoiceAI.Endpoint},
+		{"chat.moderation.endpoint", cfg.Chat.Moderation.Endpoint},
+	}
+	for _, endpoint := range cfg.Notify.HTTP.Endpoints {
+		endpoints = append(endpoints, struct {
+			field string
+			raw   string
+		}{"notify.http.endpoint", endpoint.URL})
 	}
 	for _, backend := range cfg.Analyze.Backends {
 		if backend.Endpoint == "" {

@@ -1,4 +1,4 @@
-/*! LiveForge JS SDK 1.0.0 - REST client, WHIP publisher, and webhook verifier.
+/*! LiveForge JS SDK 1.0.0 - REST client, WHIP publisher, viewer chat, and webhook verifier.
  * Works in browsers and Node.js 18+ (global fetch required).
  */
 (function (root, factory) {
@@ -161,6 +161,29 @@
     return url;
   };
 
+  Client.prototype.createChatToken = function (streamKey, options) {
+    options = options || {};
+    if (!streamKey) throw new LiveForgeError("streamKey is required", 0, null);
+    var body = { stream_key: String(streamKey) };
+    if (options.ttlSeconds) body.ttl_seconds = options.ttlSeconds;
+    return this.request("POST", "/api/v1/chat/tokens", { body: body });
+  };
+
+  // postChatMessage broadcasts a bot (default) or system message to a stream's
+  // chat room; it requires the chat:write permission.
+  Client.prototype.postChatMessage = function (streamKey, text, options) {
+    options = options || {};
+    if (!streamKey) throw new LiveForgeError("streamKey is required", 0, null);
+    var body = { text: String(text || "") };
+    if (options.name) body.name = String(options.name);
+    if (options.kind) body.kind = String(options.kind);
+    return this.request("POST", "/api/v1/chat/streams/" + streamKeyPath(streamKey), { body: body });
+  };
+
+  Client.prototype.chatURL = function (streamKey, options) {
+    return chatURL(this.baseUrl, streamKey, options);
+  };
+
   Client.prototype.embedURL = function (streamKey, options) {
     options = options || {};
     var url = this.baseUrl + "/embed/" + streamKeyPath(streamKey);
@@ -172,6 +195,123 @@
 
   function client(options) {
     return new Client(options);
+  }
+
+  // chatURL returns the viewer chat WebSocket URL (ws:// or wss://).
+  function chatURL(baseUrl, streamKey, options) {
+    options = options || {};
+    if (!streamKey) throw new LiveForgeError("streamKey is required", 0, null);
+    var url = trimSlash(baseUrl).replace(/^http/i, "ws") + "/chat/" + streamKeyPath(streamKey);
+    if (options.token) url = appendQuery(url, "token", options.token);
+    if (options.name) url = appendQuery(url, "name", options.name);
+    return url;
+  }
+
+  var CHAT_HISTORY_LIMIT = 200;
+
+  // ChatClient wraps one viewer chat WebSocket. It keeps the latest messages,
+  // like total, and pinned product, and calls the optional handlers onWelcome,
+  // onMessage, onDelete, onProduct, onLikes, onError, and onClose.
+  function ChatClient(socket, handlers) {
+    var self = this;
+    this.socket = socket;
+    this.handlers = handlers || {};
+    this.clientId = "";
+    this.name = "";
+    this.viewers = 0;
+    this.likes = 0;
+    this.product = null;
+    this.limits = {};
+    this.messages = [];
+    socket.onmessage = function (event) {
+      var frame;
+      try {
+        frame = JSON.parse(event.data);
+      } catch (ignore) {
+        return;
+      }
+      if (frame && typeof frame === "object") self._handle(frame);
+    };
+    socket.onclose = function (event) {
+      self._call("onClose", event);
+    };
+    socket.onerror = function () {
+      self._call("onError", new LiveForgeError("chat connection error", 0, null));
+    };
+  }
+
+  ChatClient.prototype._call = function (name, value) {
+    var handler = this.handlers[name];
+    if (typeof handler === "function") handler(value, this);
+  };
+
+  ChatClient.prototype._handle = function (frame) {
+    switch (frame.type) {
+      case "welcome":
+        this.clientId = frame.client_id || "";
+        this.name = frame.name || "";
+        this.viewers = frame.viewers || 0;
+        this.likes = frame.likes || 0;
+        this.product = frame.product || null;
+        this.limits = frame.limits || {};
+        this.messages = Array.isArray(frame.history) ? frame.history.slice(-CHAT_HISTORY_LIMIT) : [];
+        this._call("onWelcome", frame);
+        break;
+      case "message":
+        if (!frame.message) return;
+        this.messages.push(frame.message);
+        if (this.messages.length > CHAT_HISTORY_LIMIT) this.messages.shift();
+        this._call("onMessage", frame.message);
+        break;
+      case "delete":
+        this.messages = this.messages.filter(function (message) { return message.id !== frame.id; });
+        this._call("onDelete", frame.id);
+        break;
+      case "product":
+        this.product = frame.product || null;
+        this._call("onProduct", this.product);
+        break;
+      case "likes":
+        this.likes = frame.total || 0;
+        this._call("onLikes", this.likes);
+        break;
+      case "error":
+        this._call("onError", new LiveForgeError(frame.error || "chat error", 0, frame));
+        break;
+    }
+  };
+
+  ChatClient.prototype._send = function (frame) {
+    if (this.socket.readyState !== 1) throw new LiveForgeError("chat is not connected", 0, null);
+    this.socket.send(JSON.stringify(frame));
+  };
+
+  ChatClient.prototype.send = function (text) {
+    this._send({ type: "message", text: String(text || "") });
+  };
+
+  ChatClient.prototype.like = function (count) {
+    var value = Math.floor(Number(count) || 1);
+    this._send({ type: "like", count: value > 0 ? value : 1 });
+  };
+
+  ChatClient.prototype.close = function () {
+    try {
+      this.socket.close(1000);
+    } catch (ignore) {}
+  };
+
+  // chat connects to a stream's viewer chat. Pass options.token when
+  // chat.access is "signed". Works in browsers and in Node.js with a global
+  // WebSocket or options.WebSocket.
+  function chat(options) {
+    options = options || {};
+    if (!options.streamKey) throw new LiveForgeError("streamKey is required", 0, null);
+    var Socket = options.WebSocket || (typeof WebSocket !== "undefined" ? WebSocket : null);
+    if (!Socket) throw new LiveForgeError("WebSocket is not available; pass options.WebSocket", 0, null);
+    var baseUrl = resolveBaseURL(options);
+    if (!baseUrl) throw new LiveForgeError("baseUrl is required", 0, null);
+    return new ChatClient(new Socket(chatURL(baseUrl, options.streamKey, options)), options);
   }
 
   function randomHex(bytes) {
@@ -294,6 +434,9 @@
     client: client,
     Client: Client,
     publish: publish,
+    chat: chat,
+    ChatClient: ChatClient,
+    chatURL: chatURL,
     verifyWebhook: verifyWebhook,
     streamKeyPath: streamKeyPath,
     LiveForgeError: LiveForgeError

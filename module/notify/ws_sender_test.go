@@ -266,3 +266,27 @@ func TestWSSenderClose(t *testing.T) {
 		t.Errorf("expected 0 clients after Close, got %d", sender.ClientCount())
 	}
 }
+
+func TestWSSenderChatMessagesRequireExplicitFilter(t *testing.T) {
+	sender := NewWSSender()
+	all := &wsClient{ctx: context.Background(), send: make(chan []byte, wsClientQueueDepth)}
+	chat := &wsClient{
+		ctx:    context.Background(),
+		send:   make(chan []byte, wsClientQueueDepth),
+		events: parseEventFilter("on_chat_message"),
+	}
+	sender.mu.Lock()
+	sender.clients[all] = struct{}{}
+	sender.clients[chat] = struct{}{}
+	sender.mu.Unlock()
+
+	sender.Send(&NotifyPayload{Event: "on_chat_message", StreamKey: "live/chat"})
+	sender.Send(&NotifyPayload{Event: "on_publish", StreamKey: "live/chat"})
+
+	if got := len(all.send); got != 1 {
+		t.Fatalf("unfiltered client received %d events, want only on_publish", got)
+	}
+	if got := len(chat.send); got != 1 {
+		t.Fatalf("chat-filtered client received %d events, want only on_chat_message", got)
+	}
+}

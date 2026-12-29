@@ -87,7 +87,7 @@ cosign verify-blob dist/liveforge-linux-amd64 \
 (cd dist && shasum -a 256 -c SHA256SUMS)
 ```
 
-The certificate identity must match this repository's `release.yml` workflow and the tag ref; do not accept another identity or issuer. Example backend images (`liveforge-analyze-backend`, `liveforge-asr-backend`, `liveforge-voice-backend`, `liveforge-dub-backend`, `liveforge-dub-publisher`, `liveforge-demo-publisher`) are signed the same way.
+The certificate identity must match this repository's `release.yml` workflow and the tag ref; do not accept another identity or issuer. Example backend images (`liveforge-analyze-backend`, `liveforge-asr-backend`, `liveforge-voice-backend`, `liveforge-dub-backend`, `liveforge-dub-publisher`, `liveforge-demo-publisher`, `liveforge-chat-bot`) are signed the same way.
 
 For an authenticated private GHCR package:
 

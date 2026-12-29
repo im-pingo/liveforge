@@ -27,6 +27,7 @@ type Config struct {
 	Record      RecordConfig      `yaml:"record"`
 	Capture     CaptureConfig     `yaml:"capture"`
 	Highlight   HighlightConfig   `yaml:"highlight"`
+	Chat        ChatConfig        `yaml:"chat"`
 	Analyze     AnalyzeConfig     `yaml:"analyze"`
 	Moderation  ModerationConfig  `yaml:"moderation"`
 	Transcript  TranscriptConfig  `yaml:"transcript"`
@@ -745,6 +746,37 @@ type HighlightConfig struct {
 	Timeout       time.Duration `yaml:"timeout"`
 	MaxHighlights int           `yaml:"max_highlights"`
 	Retention     time.Duration `yaml:"retention"`
+}
+
+// ChatConfig controls the optional viewer interaction channel: per-stream
+// WebSocket chat with likes and a pinned product card. Bots and operators post
+// through the management API; reply generation and classification run outside
+// the process.
+type ChatConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	StreamPattern string `yaml:"stream_pattern"`
+	// Access is "open" (any viewer may join) or "signed" (viewers need a chat
+	// token minted with TokenSecret).
+	Access              string               `yaml:"access"`
+	TokenSecret         string               `yaml:"token_secret"`
+	AllowedOrigins      []string             `yaml:"allowed_origins"`
+	MaxMessageBytes     int                  `yaml:"max_message_bytes"`
+	MaxNameBytes        int                  `yaml:"max_name_bytes"`
+	HistorySize         int                  `yaml:"history_size"`
+	MaxStreams          int                  `yaml:"max_streams"`
+	MaxClientsPerStream int                  `yaml:"max_clients_per_stream"`
+	RateLimit           float64              `yaml:"rate_limit"`
+	Burst               int                  `yaml:"burst"`
+	BlockedWords        []string             `yaml:"blocked_words"`
+	AnnounceHighlights  bool                 `yaml:"announce_highlights"`
+	Moderation          ChatModerationConfig `yaml:"moderation"`
+}
+
+// ChatModerationConfig configures the optional external chat classifier.
+type ChatModerationConfig struct {
+	Endpoint string        `yaml:"endpoint"`
+	Timeout  time.Duration `yaml:"timeout"`
+	FailOpen bool          `yaml:"fail_open"`
 }
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.

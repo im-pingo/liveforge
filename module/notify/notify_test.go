@@ -86,6 +86,13 @@ func TestMatchEvent(t *testing.T) {
 	if matchEvent([]string{"on_publish"}, "on_subscribe") {
 		t.Error("should not match on_subscribe")
 	}
+	// High-volume chat messages are opt-in.
+	if matchEvent(nil, "on_chat_message") {
+		t.Error("empty filter must not match on_chat_message")
+	}
+	if !matchEvent([]string{"on_chat_message"}, "on_chat_message") {
+		t.Error("explicit filter should match on_chat_message")
+	}
 }
 
 func TestComputeHMAC(t *testing.T) {

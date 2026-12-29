@@ -227,3 +227,53 @@ func TestVerifyWebhookSignature(t *testing.T) {
 		t.Fatal("empty secret accepted")
 	}
 }
+
+func TestClientChatHelpersDecodePlainJSON(t *testing.T) {
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.EscapedPath())
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/chat/tokens":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"token": "c.h.t", "stream_key": "live/demo", "action": "chat",
+				"expires_at": "2026-12-29T15:00:00Z", "expires_in": 600,
+			})
+		case "/api/v1/chat/streams/live/my show":
+			var post ChatPost
+			if err := json.NewDecoder(r.Body).Decode(&post); err != nil || post.Text != "hello" || post.Kind != "system" {
+				t.Errorf("post body = %+v err = %v", post, err)
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"id": "msg_0011223344556677", "stream_key": "live/my show", "kind": "system",
+				"text": "hello", "created_at": "2026-12-29T15:00:00Z",
+			})
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "chat is not enabled for this stream"})
+		}
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL)
+	token, err := client.CreateChatToken(context.Background(), "live/demo", 600)
+	if err != nil || token.Token != "c.h.t" || token.Action != "chat" || token.ExpiresIn != 600 {
+		t.Fatalf("CreateChatToken = %+v, %v", token, err)
+	}
+	msg, err := client.PostChatMessage(context.Background(), "live/my show", ChatPost{Text: "hello", Kind: "system"})
+	if err != nil || msg.ID != "msg_0011223344556677" || msg.Kind != "system" {
+		t.Fatalf("PostChatMessage = %+v, %v", msg, err)
+	}
+	if paths[1] != "POST /api/v1/chat/streams/live/my%20show" {
+		t.Fatalf("paths = %v", paths)
+	}
+	_, err = client.PostChatMessage(context.Background(), "other/demo", ChatPost{Text: "x"})
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusForbidden || apiErr.Message != "chat is not enabled for this stream" {
+		t.Fatalf("error = %v", err)
+	}
+	if _, err := client.CreateChatToken(context.Background(), "", 0); !errors.Is(err, ErrStreamKeyRequired) {
+		t.Fatalf("empty key = %v", err)
+	}
+}

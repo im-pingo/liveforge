@@ -319,6 +319,21 @@ func defaults() *Config {
 			MaxHighlights: 256,
 			Retention:     24 * time.Hour,
 		},
+		Chat: ChatConfig{
+			StreamPattern:       "*",
+			Access:              "open",
+			MaxMessageBytes:     500,
+			MaxNameBytes:        32,
+			HistorySize:         100,
+			MaxStreams:          1024,
+			MaxClientsPerStream: 1000,
+			RateLimit:           1,
+			Burst:               5,
+			Moderation: ChatModerationConfig{
+				Timeout:  2 * time.Second,
+				FailOpen: true,
+			},
+		},
 		Analyze: AnalyzeConfig{
 			Mode:                 "jobs",
 			StreamPattern:        "*",

@@ -57,9 +57,21 @@ Supported events: `on_publish`, `on_publish_stop`, `on_subscribe`,
 `on_subscribe_stop`, `on_stream_create`, `on_stream_destroy`,
 `on_publish_alive`, `on_subscribe_alive`, `on_stream_alive`, `on_analysis`,
 `on_alarm`, `on_alarm_enriched`, `on_dtmf`, `on_moderation`, `on_aigc`,
-`on_highlight`. `on_highlight` fires when an automatic highlight clip reaches
-`ready` or `failed`; its extra fields include `highlight_id`, `trigger`,
-`state`, `event_type`, `label`, `capture_id`, `content_path`, and `error`.
+`on_highlight`, `on_chat_message`. `on_highlight` fires when an automatic
+highlight clip reaches `ready` or `failed`; its extra fields include
+`highlight_id`, `trigger`, `state`, `event_type`, `label`, `capture_id`,
+`content_path`, and `error`.
+
+`on_chat_message` fires for every accepted viewer chat message (after rate
+limits, blocked words, external moderation, and privacy redaction) and carries
+the `message_id`, `kind`, `name`, `text`, and `created_at` extra fields. It is a
+high-volume opt-in event: HTTP endpoints with an empty `events` filter do not
+receive it, and WebSocket subscribers that omit the `events` query parameter do
+not receive it either, so subscribe explicitly with `events: [on_chat_message]`
+or `?events=on_chat_message`. Bot and system posts made through
+`POST /api/v1/chat/streams/{stream_key}` do not emit this event. See
+[viewer chat](viewer-chat.md) for a chat bot example that replies to this event
+and for the full chat WebSocket contract.
 
 ## Payload templates and signing
 

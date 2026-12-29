@@ -66,7 +66,7 @@ liveforge -c liveforge.yaml
 | `tls` | HTTPS/安全协议的证书与私钥，或 `tls.auto` 自签证书 |
 | `stream` | GOP 缓存、环形缓冲、空闲超时、慢消费者、观众延迟 `delay_ms`、Simulcast |
 | `runtime` | 后台配置刷新源：`file`、`http`/`https`、`consul`、`redis` |
-| `analyze` / `capture` / `moderation` / `transcript` / `voiceai` / `quota` / `privacy` / `aigc` / `alarm_enrich` | 外置 AI 模块，默认全部关闭 |
+| `analyze` / `capture` / `moderation` / `transcript` / `voiceai` / `chat` / `quota` / `privacy` / `aigc` / `alarm_enrich` | 外置 AI 模块，默认全部关闭 |
 
 ## 安全起步片段
 

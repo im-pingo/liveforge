@@ -1909,6 +1909,49 @@ textarea:focus-visible,
       <div class="ops-capability" id="ai-transcript-search-note"></div>
     </section>
 
+    <section class="ops-section" id="ai-chat-section">
+      <div class="ops-section-title">Viewer chat</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Rooms / viewers</div><div class="stat-value accent" id="ai-chat-rooms">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Accepted / rejected</div><div class="stat-value" id="ai-chat-accepted">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Blocked / redacted</div><div class="stat-value" id="ai-chat-filtered">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Bot / deleted</div><div class="stat-value" id="ai-chat-bot">0 / 0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Chat module</span><span class="ops-field-value" id="ai-chat-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Access mode</span><span class="ops-field-value" id="ai-chat-access">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Moderation webhook</span><span class="ops-field-value" id="ai-chat-moderation">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Stream pattern</span><span class="ops-field-value mono" id="ai-chat-pattern">-</span></div>
+      </div>
+      <div class="ops-capability" id="ai-chat-note"></div>
+      <form id="ai-chat-room-form" class="audit-filters">
+        <input class="ops-input" id="ai-chat-stream" placeholder="Stream key (e.g. live/demo)" aria-label="Chat stream key">
+        <button class="btn" type="submit">Load room</button>
+      </form>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Room viewers</span><span class="ops-field-value" id="ai-chat-room-viewers">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Room likes</span><span class="ops-field-value" id="ai-chat-room-likes">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Pinned product</span><span class="ops-field-value" id="ai-chat-room-product">-</span></div>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Kind</th><th>Name</th><th>Text</th><th>Actions</th></tr></thead><tbody id="ai-chat-tbody"></tbody></table><div id="ai-chat-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a stream key to view its chat room</div></div></div>
+      <div class="ops-section-title">Post as bot or system</div>
+      <form id="ai-chat-post-form" class="audit-filters">
+        <select class="ops-input" id="ai-chat-post-kind" aria-label="Chat message kind"><option value="bot">bot</option><option value="system">system</option></select>
+        <input class="ops-input" id="ai-chat-post-name" placeholder="Display name (optional)" aria-label="Chat display name">
+        <input class="ops-input" id="ai-chat-post-text" placeholder="Message text" aria-label="Chat message text">
+        <button class="btn btn-primary" type="submit" data-permission="operator">Post message</button>
+      </form>
+      <div class="ops-section-title">Pinned product card</div>
+      <form id="ai-chat-product-form" class="audit-filters">
+        <input class="ops-input" id="ai-chat-product-title" placeholder="Product title" aria-label="Product title">
+        <input class="ops-input" id="ai-chat-product-price" placeholder="Price" aria-label="Product price">
+        <input class="ops-input" id="ai-chat-product-url" placeholder="Product URL" aria-label="Product URL">
+        <input class="ops-input" id="ai-chat-product-image" placeholder="Image URL" aria-label="Product image URL">
+        <button class="btn btn-primary" type="submit" data-permission="operator">Pin product</button>
+        <button class="btn" type="button" id="ai-chat-product-unpin" data-permission="operator">Unpin product</button>
+      </form>
+    </section>
+
     <section class="ops-section" id="ai-analyze-section">
       <div class="ops-section-title">Analysis sessions</div>
       <div class="stats">

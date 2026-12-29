@@ -6,9 +6,10 @@ JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP
 call audio to an external duplex WebSocket backend. This directory provides
 dependency-free Python implementations of both contracts, a Whisper-compatible
 speech recognition backend, a text-to-speech dubbing backend with a
-companion-stream publisher, a vertical reframe CLI for capture and highlight
-clips, an optional Pipecat Twilio serializer bot, and a compose stack that
-wires everything together.
+companion-stream publisher, a chat bot and moderation backend for viewer
+chat, a vertical reframe CLI for capture and highlight clips, an optional
+Pipecat Twilio serializer bot, and a compose stack that wires everything
+together.
 
 The stack is for local development only. `liveforge.example.yaml` disables API
 bearer authentication and TLS and uses the console credentials `admin/admin`;
@@ -18,14 +19,16 @@ never expose it or the stack to a public network unchanged.
 
 | Path | Purpose |
 | --- | --- |
-| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `asr-backend`, `voice-backend`, the sample `publisher`, the optional `multilingual` profile (`dub-backend`, `dub-publisher`), and the optional `pipecat-bot` profile |
+| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `asr-backend`, `voice-backend`, `chat-bot`, the sample `publisher`, the optional `multilingual` profile (`dub-backend`, `dub-publisher`), and the optional `pipecat-bot` profile |
 | `liveforge.example.yaml` | LiveForge configuration wired to the example services |
 | `liveforge.Dockerfile` | Optional derivative of the stock LiveForge image with the `ffmpeg` CLI installed |
-| `.env.example` | Copy to `.env`; holds optional OpenAI, Whisper, TTS, and Twilio settings |
+| `.env.example` | Copy to `.env`; holds optional OpenAI, Whisper, TTS, Twilio, and chat bot settings |
 | `analyze/analyze_backend.py` | `POST /analyze` analysis job backend with `mock` and `vlm` modes |
 | `analyze/Dockerfile` | Image for the analysis backend |
 | `asr/asr_backend.py` | `POST /analyze` speech recognition backend with `mock` and `whisper` modes |
 | `asr/Dockerfile` | Image for the ASR backend |
+| `chatbot/chat_bot.py` | `POST /webhook` reply bot and `POST /moderate` classifier with `mock` and `openai` modes |
+| `chatbot/Dockerfile` | Image for the chat bot backend |
 | `dub/dub_backend.py` | `POST /dub` text-to-speech backend with `mock` and `openai` modes |
 | `dub/dub_publisher.py` | Companion-stream publisher that dubs transcript segments onto `<stream>@dub-<language>` |
 | `dub/Dockerfile` | Image for the dubbing backend |
@@ -45,10 +48,11 @@ The example images are built locally from these Dockerfiles by default. When
 a `v*` tag release workflow succeeds, it also publishes
 `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-asr-backend`,
 `ghcr.io/im-pingo/liveforge-dub-backend`, `ghcr.io/im-pingo/liveforge-dub-publisher`,
-`ghcr.io/im-pingo/liveforge-voice-backend`, and `ghcr.io/im-pingo/liveforge-demo-publisher`
-tagged with the release version and `latest`; select a published image with
-`ANALYZE_BACKEND_IMAGE`, `ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`,
-`DUB_PUBLISHER_IMAGE`, `VOICE_BACKEND_IMAGE`, or `PUBLISHER_IMAGE` and run
+`ghcr.io/im-pingo/liveforge-voice-backend`, `ghcr.io/im-pingo/liveforge-demo-publisher`,
+and `ghcr.io/im-pingo/liveforge-chat-bot` tagged with the release version and
+`latest`; select a published image with `ANALYZE_BACKEND_IMAGE`,
+`ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`, `DUB_PUBLISHER_IMAGE`,
+`VOICE_BACKEND_IMAGE`, `PUBLISHER_IMAGE`, or `CHAT_BOT_IMAGE` and run
 `docker compose up -d --no-build`.
 
 ## Quick Start
@@ -80,6 +84,7 @@ Exposed ports:
 | `analyze-backend` | 9000 | `POST /analyze`, `GET /healthz` |
 | `asr-backend` | 9201 | `POST /analyze`, `GET /healthz` |
 | `voice-backend` | 9100 | `ws://127.0.0.1:9100/voice` |
+| `chat-bot` | 9400 | `POST /webhook`, `POST /moderate`, `GET /healthz` |
 | `dub-backend` (profile `multilingual`) | 9300 | `POST /dub`, `GET /healthz` |
 | `dub-publisher` (profile `multilingual`) | none | Publishes `rtmp://liveforge:1935/live/demo@dub-ja` |
 | `pipecat-bot` (profile `pipecat`) | 9200 | `ws://127.0.0.1:9200/voice`, `GET /healthz` |
@@ -255,6 +260,79 @@ WHISPER_LANGUAGE=en
 ```
 
 and recreating the service with `docker compose up -d --build asr-backend`.
+
+## Chat Bot And Moderation Backend
+
+`chatbot/chat_bot.py` implements the two out-of-process chat contracts with
+only the Python standard library:
+
+- `POST /webhook` receives LiveForge `on_chat_message` webhook payloads
+  (`notify.http.endpoints`). When `CHATBOT_WEBHOOK_SECRET` is set it requires
+  an `X-Signature` header holding the hex HMAC-SHA256 of the raw body and
+  rejects missing or mismatched signatures with `401`. Other events and
+  `bot`/`system` messages are ignored so the bot cannot reply to itself. The
+  reply is posted through `POST /api/v1/chat/streams/{stream_key}` with
+  `kind: "bot"` and the configured display name. Webhook retries are
+  deduplicated by `message_id`; a failed reply post returns `502` or `504`
+  and is retried when LiveForge redelivers the webhook.
+- `POST /moderate` implements `chat.moderation.endpoint`: it accepts
+  `{"stream_key","name","text"}` and returns
+  `{"action":"allow|block|redact","text":...,"reason":...}`.
+- `GET /healthz` returns `{"status":"ok","mode":...,"model":...}`.
+- Malformed bodies return `400`, a missing `Content-Length` returns `411`,
+  an oversized body returns `413`, and upstream LiveForge or model failures
+  return `502` or `504`.
+
+Modes:
+
+- `mock` (default) returns deterministic replies (greetings, product or help
+  questions, and a generic acknowledgement) and keyword moderation: messages
+  containing a `CHATBOT_BLOCK_WORDS` entry are blocked, e-mail addresses and
+  long digit runs are redacted with `[redacted]`, and everything else is
+  allowed.
+- `openai` generates replies and moderation verdicts with an
+  OpenAI-compatible `/chat/completions` endpoint. The moderator prompt asks
+  for a JSON verdict; an unparsable or incomplete verdict returns `502`,
+  which the chat module handles according to `chat.moderation.fail_open`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CHATBOT_MODE` | `mock` | `mock` or `openai` |
+| `CHATBOT_BIND` | `0.0.0.0` | Listen address |
+| `CHATBOT_PORT` | `9400` | Listen port |
+| `CHATBOT_MAX_BODY_BYTES` | `1048576` | Maximum request body size |
+| `CHATBOT_WEBHOOK_SECRET` | empty | Shared secret for `X-Signature` verification; empty accepts unsigned webhooks |
+| `CHATBOT_API_BASE` | `http://127.0.0.1:8090` | LiveForge API base URL (`LIVEFORGE_BASE_URL` is a fallback) |
+| `CHATBOT_TOKEN` | empty | Bearer token with `chat:write` for posting replies (`LIVEFORGE_TOKEN` is a fallback) |
+| `CHATBOT_API_TIMEOUT` | `5` | LiveForge API timeout in seconds |
+| `CHATBOT_BOT_NAME` | `LiveForge Bot` | Display name of bot replies |
+| `CHATBOT_REPLY_PREFIX` | empty | Prefix prepended to every reply |
+| `CHATBOT_MAX_REPLY_BYTES` | `400` | Reply text bound in bytes |
+| `CHATBOT_BLOCK_WORDS` | `spam,scam` | Comma-separated mock block list |
+| `CHATBOT_DEDUPE_SIZE` | `1024` | Remembered message IDs for webhook retries; `0` disables |
+| `CHATBOT_SYSTEM_PROMPT` | built-in | System prompt for `openai` mode |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root |
+| `OPENAI_API_KEY` | empty | Bearer token for the upstream API; never logged |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Request model name |
+| `OPENAI_TIMEOUT` | `20` | Upstream timeout in seconds |
+| `OPENAI_MAX_TOKENS` | `128` | `max_tokens` sent upstream |
+
+The example configuration enables `chat` on `*` with
+`moderation.endpoint: http://chat-bot:9400/moderate` and a `notify` webhook
+endpoint at `http://chat-bot:9400/webhook` that lists `on_chat_message` in
+`events` and signs deliveries with `${CHATBOT_WEBHOOK_SECRET}`.
+`on_chat_message` is an opt-in event, so endpoints with an empty event filter
+do not receive it. Open `http://127.0.0.1:8090/watch/live/demo` in two
+windows, post a message such as `hello`, and the bot replies in the room.
+Switch to a model by editing `.env`:
+
+```dotenv
+CHATBOT_MODE=openai
+OPENAI_API_KEY=sk-...
+OPENAI_MODEL=gpt-4o-mini
+```
+
+and recreating the service with `docker compose up -d --build chat-bot`.
 
 ## Multilingual Dubbing Stack
 
@@ -476,6 +554,10 @@ self-tests; `pipecat_twilio_bot.py` is syntax-checked by `py_compile` only.
 - `quota` for the `demo` tenant over `live/*` and `privacy` redaction and
   consent defaults.
 - `sip` with the gateway enabled for inbound voice AI calls.
+- `chat` on `*` with open access, highlight announcements, and
+  `moderation.endpoint` at `http://chat-bot:9400/moderate`, plus a `notify`
+  webhook to `http://chat-bot:9400/webhook` that lists the opt-in
+  `on_chat_message` event and signs it with `${CHATBOT_WEBHOOK_SECRET}`.
 
 See the module recipes for the full field reference.
 
@@ -487,6 +569,7 @@ From the repository root:
 python3 -m unittest discover -s examples/ai-backends/tests -v
 python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/asr/asr_backend.py \
+  examples/ai-backends/chatbot/chat_bot.py \
   examples/ai-backends/dub/dub_backend.py \
   examples/ai-backends/dub/dub_publisher.py \
   examples/ai-backends/reframe/reframe_backend.py \
@@ -505,9 +588,12 @@ OpenAI-compatible upstream (auth header, model, sampled image data URLs, event
 parsing, and `gen_ai` usage), HTTP error mapping (`400`, `411`, `413`, `422`,
 `502`, `504`), the ASR `mock` and `whisper` modes against a fake transcription
 upstream, the dub backend `mock` and `openai` modes against a fake speech
-upstream, the companion publisher scheduler (segment placement, timeline
-reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and
-frame extraction, model focus, dry-run plans, exit codes), the G.711 μ-law
+upstream, the chat bot webhook and moderation contracts (signature
+verification, reply posting, loop prevention, retry deduplication, mock and
+OpenAI modes against fake LiveForge and OpenAI-compatible servers), the
+companion publisher scheduler (segment placement, timeline reset, ffmpeg
+restarts, catch-up), the reframe CLI (crop geometry, probe and frame
+extraction, model focus, dry-run plans, exit codes), the G.711 μ-law
 codec, both voice wire protocols over a real WebSocket server (greeting,
 barge-in `clear` and beep, DTMF, cooldown, `mark` receipts, `stop`), and CLI
 smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml`
@@ -520,8 +606,10 @@ endpoint host names match the example configuration.
 - Local development only: set `api.auth.bearer_token` or named tokens and
   enable TLS, and change the console credentials, before exposing the API.
 - Never commit a filled `.env`; `.gitignore` excludes it.
-- The analyze, ASR, and dub backends accept unauthenticated `POST` requests.
-  Keep them on a private network or behind an authenticating reverse proxy.
+- The analyze, ASR, dub, and chat bot backends accept unauthenticated `POST`
+  requests. The chat bot verifies `X-Signature` on `/webhook` when
+  `CHATBOT_WEBHOOK_SECRET` is set, but `/moderate` is unauthenticated. Keep
+  them on a private network or behind an authenticating reverse proxy.
 - `OPENAI_API_KEY`, `WHISPER_API_KEY`, and `TTS_API_KEY` are sent only to
   their configured base URLs and are never logged (the logs report
   `key=set` or `key=unset`).

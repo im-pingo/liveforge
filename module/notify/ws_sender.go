@@ -25,7 +25,7 @@ type WSSender struct {
 
 type wsClient struct {
 	conn      *websocket.Conn
-	events    map[string]bool // nil means all events
+	events    map[string]bool // nil means all events except opt-in events
 	ctx       context.Context
 	cancel    context.CancelFunc
 	send      chan []byte
@@ -57,6 +57,9 @@ func (s *WSSender) Send(p *NotifyPayload) {
 	s.mu.RUnlock()
 
 	for _, c := range clients {
+		if c.events == nil && optInEvents[p.Event] {
+			continue
+		}
 		if c.events != nil && !c.events[p.Event] {
 			continue
 		}
@@ -74,7 +77,7 @@ func (s *WSSender) Send(p *NotifyPayload) {
 
 // HandleWebSocket upgrades an HTTP connection to a WebSocket notification stream.
 // Query parameter "events" is a comma-separated list of event names to filter.
-// If omitted, all events are sent.
+// If omitted, all events except opt-in events (on_chat_message) are sent.
 func (s *WSSender) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	closed := s.closed

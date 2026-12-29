@@ -28,6 +28,7 @@ var eventMapping = map[core.EventType]string{
 	core.EventModeration:     "on_moderation",
 	core.EventAIGC:           "on_aigc",
 	core.EventHighlight:      "on_highlight",
+	core.EventChatMessage:    "on_chat_message",
 }
 
 // Module implements HTTP and WebSocket notifications for stream lifecycle events.

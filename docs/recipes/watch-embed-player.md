@@ -1,6 +1,6 @@
 # Watch and Embed Pages, Official Player, SDKs, and QoE
 
-The management listener (`api.listen`, default `:8090`) serves shareable `/watch/{stream_key}` and `/embed/{stream_key}` pages. Both load the official `liveforge-player.js` bundle from the same origin, try WebRTC (WHEP) first and fall back to HLS and HTTP-FLV, honor viewer tokens and AIGC labels, and report playback quality beacons to the server. Go, Python, and JavaScript clients mirror the same management API.
+The management listener (`api.listen`, default `:8090`) serves shareable `/watch/{stream_key}` and `/embed/{stream_key}` pages. Both load the official `liveforge-player.js` bundle from the same origin, try WebRTC (WHEP) first and fall back to HLS and HTTP-FLV, honor viewer tokens and AIGC labels, and report playback quality beacons to the server. The watch page also renders the viewer chat panel when the `chat` module is enabled for the stream; the embed page never includes chat. Go, Python, and JavaScript clients mirror the same management API.
 
 Examples use the loopback management listener. The checked-in `configs/liveforge.yaml` disables authentication and TLS and uses `admin/admin`; never expose it publicly. Generate a safe starter config with `liveforge init` (see [cli-setup.md](cli-setup.md)).
 
@@ -96,6 +96,39 @@ The player tries WebRTC (WHEP with `mode=live`), then HLS (hls.js, or native HLS
 
 The built-in controls expose Play/Pause, Mute/Unmute, the simulcast layer selector, subtitle and audio track selectors when the browser or hls.js exposes tracks, an error overlay with Retry, and the active protocol badge. The returned player has `retry()` and `destroy()`. Utility exports are `LiveForgePlayer.version`, `create`, `withToken`, `parseAIGCMetadata`, `aigcFromState`, `streamKeyPath`, `resolveAuthority`, `buildBase`, and `Player`.
 
+## Viewer chat panel
+
+When the `chat` module is enabled and the stream key matches `chat.stream_pattern`, the `/watch` page renders a chat panel below the player that talks to `GET /chat/{stream_key}` over WebSocket through `LiveForge.chat` from `/sdk/liveforge.js`. The embed page never shows chat; embedding a player inside another page keeps the host page free to use its own chat UI. See [viewer-chat.md](viewer-chat.md) for the full frame contract, moderation pipeline, and management API.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `chat_token` | Viewer chat token (HS256 JWT with action `chat`) minted through `POST /api/v1/chat/tokens`. Required when `chat.access: signed`; optional in open mode. |
+| `name` | Display name prefilled in the name field. The page also remembers the last name in `localStorage` under `liveforge.chat.name`. |
+
+```text
+http://127.0.0.1:8090/watch/live/demo?chat_token=<chat-token>&name=viewer
+```
+
+The panel shows the viewer count, a like button with the running total, the pinned product card, the message history, a status line, and a form with a name field and message box. In `signed` mode, a watch page opened without `chat_token` shows `Chat needs an invitation link with a chat_token.` and does not connect; in `open` mode anyone can join. The client reconnects with exponential backoff capped at 30 seconds, restores history from the welcome frame, and sends like counts through the per-room token bucket. To add a custom chat UI, call the same SDK entry point:
+
+```javascript
+const chat = LiveForge.chat({
+  baseUrl: "http://127.0.0.1:8090",
+  streamKey: "live/demo",
+  token: "<chat-token>", // omit in open mode
+  name: "viewer",
+  onWelcome: (frame) => { chat.viewers = frame.viewers; chat.likes = frame.likes; },
+  onMessage: (message) => console.log(message.name, message.text),
+  onDelete: (id) => console.log("deleted", id),
+  onProduct: (product) => console.log("product", product),
+  onLikes: (total) => console.log("likes", total),
+  onError: (err) => console.warn(err.message),
+  onClose: (event) => console.log("closed", event.code),
+});
+chat.send("hello");
+chat.like(1);
+```
+
 ## QoE beacons
 
 The player posts JSON beacons to the public `POST /api/v1/qoe` endpoint (no management credential; bodies over 4 KiB return 413):
@@ -131,13 +164,13 @@ The store is in memory and resets on restart. It retains at most 512 streams and
 
 ## SDK clients
 
-All three clients call the same management API, mint viewer tokens, build watch/embed URLs, report and read QoE, and verify webhook signatures.
+All three clients call the same management API, mint viewer tokens and chat tokens, build watch/embed/chat URLs, post chat bot messages, report and read QoE, and verify webhook signatures.
 
 | Language | Location | Highlights |
 | --- | --- | --- |
-| Go | `sdk/go/liveforge` | `NewClient(baseURL)`, `WithToken`, `Health`, `ServerInfo`, `ListStreams`, `GetStream`, `CreateWatchToken`, `ReportQoE`, `QoESummary`, `WatchURL`, `EmbedURL`, `VerifyWebhookSignature` |
-| Python | `sdk/python` | Standard library only; `Client(base_url, token=...)` with `health`, `server_info`, `list_streams`, `get_stream`, `create_watch_token`, `report_qoe`, `qoe_summary`, `watch_url`, `embed_url`; module functions `verify_webhook`, `watch_url`, `embed_url`, `stream_key_path` |
-| JavaScript | `sdk/liveforge.js` (served at `/sdk/liveforge.js`) | UMD global `LiveForge`: `client({baseUrl, token})`, `publish({streamKey, ...})` for WHIP camera publishing, `verifyWebhook(secret, body, signature)`, `streamKeyPath` |
+| Go | `sdk/go/liveforge` | `NewClient(baseURL)`, `WithToken`, `Health`, `ServerInfo`, `ListStreams`, `GetStream`, `CreateWatchToken`, `CreateChatToken`, `PostChatMessage`, `ReportQoE`, `QoESummary`, `WatchURL`, `EmbedURL`, `VerifyWebhookSignature` |
+| Python | `sdk/python` | Standard library only; `Client(base_url, token=...)` with `health`, `server_info`, `list_streams`, `get_stream`, `create_watch_token`, `create_chat_token`, `post_chat_message`, `report_qoe`, `qoe_summary`, `watch_url`, `embed_url`; module functions `verify_webhook`, `watch_url`, `embed_url`, `stream_key_path` |
+| JavaScript | `sdk/liveforge.js` (served at `/sdk/liveforge.js`) | UMD global `LiveForge`: `client({baseUrl, token})` with chat helpers `createChatToken`, `postChatMessage`, and `chatURL`, `LiveForge.chat({baseUrl, streamKey, token, name, ...})` for viewer chat, `publish({streamKey, ...})` for WHIP camera publishing, `verifyWebhook(secret, body, signature)`, `streamKeyPath` |
 
 ```go
 client := liveforge.NewClient("http://127.0.0.1:8090").WithToken("<admin-or-viewer-token>")

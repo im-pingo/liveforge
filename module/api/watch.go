@@ -186,6 +186,15 @@ type playerPageData struct {
 	StreamKey  string
 	EmbedPath  string
 	ConfigJSON template.JS
+	// Chat shows the viewer chat panel on the watch page; ChatSigned tells
+	// the page that joining needs a chat_token.
+	Chat       bool
+	ChatSigned bool
+}
+
+// chatPageProvider is implemented by the chat module.
+type chatPageProvider interface {
+	ChatPageConfig(streamKey string) (enabled, signed bool)
 }
 
 func (h *Handlers) playerPageData(streamKey, mode string) (playerPageData, error) {
@@ -225,6 +234,9 @@ func (h *Handlers) playerPageData(streamKey, mode string) (playerPageData, error
 	}
 	if mode == "watch" {
 		data.EmbedPath = "/embed/" + streamKeyPath(streamKey)
+		if chat, ok := h.server.ModuleByName("chat").(chatPageProvider); ok {
+			data.Chat, data.ChatSigned = chat.ChatPageConfig(streamKey)
+		}
 	}
 	return data, nil
 }

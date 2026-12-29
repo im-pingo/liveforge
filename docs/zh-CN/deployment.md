@@ -18,7 +18,7 @@ LiveForge 是一个单二进制服务，所有模块都在同一个进程内。�
 ## 镜像与制品
 
 - 镜像：`ghcr.io/im-pingo/liveforge:<version>`（`v*` 标签的 Release 工作流发布，包含 `linux/amd64`、`linux/arm64` 多架构）。使用前确认标签存在，优先带版本号的标签而不是 `latest`。GHCR 包需要设为 Public 才能匿名拉取，否则先 `docker login ghcr.io`。
-- 示例镜像：`ghcr.io/im-pingo/liveforge-analyze-backend`、`ghcr.io/im-pingo/liveforge-asr-backend`、`ghcr.io/im-pingo/liveforge-voice-backend`、`ghcr.io/im-pingo/liveforge-dub-backend`、`ghcr.io/im-pingo/liveforge-dub-publisher`、`ghcr.io/im-pingo/liveforge-demo-publisher`（同一工作流发布，仅用于本地演示栈）。
+- 示例镜像：`ghcr.io/im-pingo/liveforge-analyze-backend`、`ghcr.io/im-pingo/liveforge-asr-backend`、`ghcr.io/im-pingo/liveforge-voice-backend`、`ghcr.io/im-pingo/liveforge-dub-backend`、`ghcr.io/im-pingo/liveforge-dub-publisher`、`ghcr.io/im-pingo/liveforge-demo-publisher`、`ghcr.io/im-pingo/liveforge-chat-bot`（同一工作流发布，仅用于本地演示栈）。
 - 二进制：`liveforge-linux-amd64`、`liveforge-linux-arm64`、`liveforge-darwin-amd64`、`liveforge-darwin-arm64`，附 `SHA256SUMS`、每个二进制和 `SHA256SUMS` 的 cosign 签名 bundle，以及容器镜像和源码树的 SPDX JSON SBOM。便携二进制不包含音频转码（`audiocodec`），需要音频转码时使用带标签的源码构建或 Docker 镜像。
 - 镜像内以非 root 用户 UID 10001 运行，`/data` 是数据卷（录像、截图、DVR、审计日志），`/etc/liveforge/liveforge.yaml` 默认只读挂载示例配置。
 

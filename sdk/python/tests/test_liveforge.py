@@ -217,6 +217,42 @@ class ClientTest(unittest.TestCase):
             client.create_watch_token("")
         self.assertEqual(len(server.requests), 2)
 
+    def test_chat_helpers_decode_plain_json(self):
+        server = FakeServer(
+            {
+                ("POST", "/api/v1/chat/tokens"): (
+                    200,
+                    {"token": "c.h.t", "stream_key": "live/demo", "action": "chat", "expires_in": 600},
+                ),
+                ("POST", "/api/v1/chat/streams/live/my%20show"): (
+                    201,
+                    {"id": "msg_0011223344556677", "kind": "system", "text": "hello"},
+                ),
+                ("POST", "/api/v1/chat/streams/other/demo"): (
+                    403,
+                    {"error": "chat is not enabled for this stream"},
+                ),
+            }
+        )
+        self.addCleanup(server.close)
+        client = Client(server.url)
+
+        token = client.create_chat_token("live/demo", ttl_seconds=600)
+        self.assertEqual(token["action"], "chat")
+        self.assertEqual(server.requests[0]["body"], {"stream_key": "live/demo", "ttl_seconds": 600})
+
+        message = client.post_chat_message("live/my show", "hello", kind="system")
+        self.assertEqual(message["id"], "msg_0011223344556677")
+        self.assertEqual(server.requests[1]["body"], {"text": "hello", "kind": "system"})
+
+        with self.assertRaises(LiveForgeError) as raised:
+            client.post_chat_message("other/demo", "hi", name="Host bot")
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertEqual(str(raised.exception), "chat is not enabled for this stream")
+        self.assertEqual(server.requests[2]["body"], {"text": "hi", "name": "Host bot"})
+        with self.assertRaises(ValueError):
+            client.create_chat_token("")
+
     def test_qoe_report_and_summary(self):
         server = FakeServer(
             {

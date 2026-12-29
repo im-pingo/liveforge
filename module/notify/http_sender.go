@@ -215,11 +215,16 @@ func webhookLogTarget(raw string) string {
 	return parsed.Scheme + "://" + parsed.Host
 }
 
+// optInEvents are high-volume events delivered only to subscribers that list
+// them explicitly; an empty event filter does not include them.
+var optInEvents = map[string]bool{"on_chat_message": true}
+
 // matchEvent checks if the payload event matches the endpoint's event filter.
+// An empty filter matches every event except the opt-in events.
 // Empty filter means all events match.
 func matchEvent(filter []string, event string) bool {
 	if len(filter) == 0 {
-		return true
+		return !optInEvents[event]
 	}
 	for _, e := range filter {
 		if e == event {

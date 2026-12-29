@@ -2,7 +2,7 @@
 
 AI Operations is a main navigation tab of the authenticated console document (the `AI` group between Workspace and Operations, `tab-ai` / `view-ai`). It is part of the canonical eight-tab view contract (Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab). `GET /console/ai` still opens the same console document with the AI tab selected.
 
-The tab brings the AI module control planes into one view: moderation review with capture evidence, transcript live view and cross-stream search, automatic highlights, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
+The tab brings the AI module control planes into one view: moderation review with capture evidence, transcript live view and cross-stream search, automatic highlights, analysis sessions, voice AI calls, viewer chat, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
 
 ## Access And Login
 
@@ -40,6 +40,12 @@ The checked-in sample configuration is for local development only: it disables T
 | Voice AI calls | `GET /api/v1/voiceai/calls` | `server:read` |
 | Dial outbound call | `POST /api/v1/voiceai/calls` | `voiceai:call` |
 | Hang up voice call | `DELETE /api/v1/voiceai/calls/{call_id}` | `voiceai:call` |
+| Chat status | `GET /api/v1/chat/status` | `server:read` |
+| Chat room | `GET /api/v1/chat/streams/{stream_key}?limit=100` | `streams:read` |
+| Post bot or system message | `POST /api/v1/chat/streams/{stream_key}` | `chat:write` |
+| Delete chat message | `DELETE /api/v1/chat/messages/{message_id}` | `chat:moderate` |
+| Pin product card | `PUT /api/v1/chat/products/{stream_key}` | `chat:write` |
+| Clear product card | `DELETE /api/v1/chat/products/{stream_key}` | `chat:write` |
 | Quota status | `GET /api/v1/quota/status` | `server:read` |
 | Privacy status | `GET /api/v1/privacy/status` | `server:read` |
 | Stored consent list | `GET /api/v1/privacy/consent` | `privacy:manage` |
@@ -57,6 +63,7 @@ Viewers can read every status panel, list moderation hits, view captures and tra
 - Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Mute`, `Cut`, `Slate`, `Snapshot`, `Clip`, `Erase`.
 - Analysis sessions: `Stop` for sessions that are not `stopped`, `completed`, or `expired`.
 - Voice calls: `Hang up` when a `call_id` is present.
+- Viewer chat: `Post message`, `Pin product`, `Unpin product`, and the per-message `Delete` action.
 - Stored consent rows: `Withdraw` and `Erase`.
 
 The stored consent list requires `privacy:manage`, so viewers do not request it; the table shows `Operator role required to list consent decisions` instead.
@@ -105,6 +112,14 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - `Dial outbound call` sends `{target, stream_key}` to `POST /api/v1/voiceai/calls`. Targets must match `voiceai.outbound.allowlist` (`403` otherwise), and accepted dials are rate-limited (`429`).
 - Calls list stream, call ID, direction, state, start time, reconnects, frames sent, and a `Hang up` action guarded by confirmation.
 
+### Viewer chat
+
+- Status cards show rooms/viewers, accepted/rejected messages, blocked/redacted messages, and bot messages/deleted messages. Fields show whether the `chat` module is enabled, the access mode (`open` or `signed`), whether the external moderation webhook is configured, and the stream pattern. A `last_error` appears as a warning note under the cards.
+- `Load room` reads `GET /api/v1/chat/streams/{stream_key}?limit=100` and fills the room fields (viewers, likes, pinned product title and price) and the message table with time, kind (`chat`, `bot`, `system`), name, text, and a `Delete` action for each message.
+- `Post as bot or system` sends `{kind, name?, text}` to `POST /api/v1/chat/streams/{stream_key}`; the message is broadcast to connected viewers immediately and does not emit `on_chat_message`. `Pin product` sends `{title, price, url, image_url}` to `PUT /api/v1/chat/products/{stream_key}`, and `Unpin product` calls `DELETE` on the same path. Both broadcast a `product` frame to viewers.
+- `Delete` calls `DELETE /api/v1/chat/messages/{message_id}` and broadcasts a `delete` frame; the deletion is recorded in the audit log.
+- When the module is disabled, the status endpoint fails and the panel renders the error in the workspace banner; enable `chat` and reload the runtime configuration to restore the panel.
+
 ### Tenant quotas
 
 - Status fields show quota enforcement, rolling cost window, and global rejection totals.
@@ -139,6 +154,8 @@ curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/live/test?l
 curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/search?q=budget&limit=50'
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/highlights/status
 curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/highlights?limit=20'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/chat/status
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/chat/streams/live/test?limit=100'
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/quota/status
 ```
 
@@ -154,4 +171,4 @@ When the metrics module is enabled, the same operations feed `liveforge_analyze_
 - Consent: `Withdraw` restores the configured default decision for that stream; saving a new record overrides the default again.
 - If a module is disabled in configuration, its panel renders an unavailable/disabled status and write actions fail; enable the module and reload the runtime configuration to restore the controller.
 
-Related recipes: [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [automatic highlights](ai-highlights.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).
+Related recipes: [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [automatic highlights](ai-highlights.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [viewer chat](viewer-chat.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).

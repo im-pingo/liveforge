@@ -176,6 +176,8 @@ class Client:
             message = f"{exc.code} {exc.reason}" if exc.reason else str(exc.code)
             if isinstance(parsed, dict) and parsed.get("message"):
                 message = str(parsed["message"])
+            elif isinstance(parsed, dict) and parsed.get("error"):
+                message = str(parsed["error"])
             raise LiveForgeError(
                 message, exc.code, parsed if parsed is not None else raw
             ) from None
@@ -190,6 +192,9 @@ class Client:
             if not raw:
                 return None
             raise LiveForgeError("liveforge: decode response: unexpected body", status, raw)
+        if "code" not in parsed or "message" not in parsed:
+            # Module endpoints such as chat return plain JSON objects.
+            return parsed
         if parsed.get("code", 0) != 0:
             raise LiveForgeError(
                 str(parsed.get("message") or "request failed"), status, parsed
@@ -226,6 +231,37 @@ class Client:
         if ttl_seconds:
             body["ttl_seconds"] = int(ttl_seconds)
         return self._request("POST", "/api/v1/watch/tokens", body=body)
+
+    def create_chat_token(self, stream_key: str, ttl_seconds: int = 0) -> dict:
+        """Mint a viewer chat token with POST /api/v1/chat/tokens.
+
+        Chat tokens are needed when chat.access is "signed". A ttl_seconds of 0
+        uses the server default of one hour; the server accepts 30 to 86400.
+        """
+        if not stream_key:
+            raise ValueError("stream key is required")
+        body: dict[str, Any] = {"stream_key": stream_key}
+        if ttl_seconds:
+            body["ttl_seconds"] = int(ttl_seconds)
+        return self._request("POST", "/api/v1/chat/tokens", body=body)
+
+    def post_chat_message(
+        self,
+        stream_key: str,
+        text: str,
+        name: Optional[str] = None,
+        kind: Optional[str] = None,
+    ) -> dict:
+        """Broadcast a bot or system message with POST /api/v1/chat/streams/{key}.
+
+        kind is "bot" (the server default) or "system"; requires chat:write.
+        """
+        body: dict[str, Any] = {"text": text}
+        if name:
+            body["name"] = name
+        if kind:
+            body["kind"] = kind
+        return self._request("POST", "/api/v1/chat/streams/" + stream_key_path(stream_key), body=body)
 
     def qoe_summary(self, stream_key: Optional[str] = None) -> dict:
         """Return GET /api/v1/qoe/summary, optionally filtered to one stream."""

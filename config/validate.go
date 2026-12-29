@@ -99,6 +99,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateHighlightConfig(cfg.Highlight); err != nil {
 		return err
 	}
+	if err := ValidateChatConfig(cfg.Chat); err != nil {
+		return err
+	}
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
 		return err
 	}

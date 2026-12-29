@@ -537,6 +537,37 @@ transcript:
         storage: file
         path: data/transcript
         retention: 0s
+chat:
+    # Viewer chat rooms over WebSocket (GET /chat/{stream_key}) with likes,
+    # bot and system messages, a pinned product card, and optional external
+    # moderation. State is in memory. GET /api/v1/chat/status reports counters.
+    # enabled is restart-required; every other field reloads hot.
+    enabled: false
+    stream_pattern: "*"
+    # open admits any viewer; signed requires a chat token minted through
+    # POST /api/v1/chat/tokens with token_secret (at least 16 bytes).
+    access: open
+    token_secret: ""
+    # Browser Origin host patterns allowed to open the WebSocket; empty
+    # accepts any origin.
+    allowed_origins: []
+    max_message_bytes: 500
+    max_name_bytes: 32
+    history_size: 100
+    max_streams: 1024
+    max_clients_per_stream: 1000
+    rate_limit: 1
+    burst: 5
+    blocked_words: []
+    # Post a system message when a highlight clip becomes ready.
+    announce_highlights: false
+    # Optional classifier posted each viewer message before broadcast. It must
+    # answer {"action":"allow|block|redact","text":"...","reason":"..."}; when
+    # fail_open is true, classifier errors publish the original text.
+    moderation:
+        endpoint: ""
+        timeout: 2s
+        fail_open: true
 alarm_enrich:
     # Correlates GB28181 alarms with a live device stream, captures a JPEG
     # snapshot (and optionally a clip) through the capture module, attaches
