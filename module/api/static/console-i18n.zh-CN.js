@@ -342,6 +342,7 @@ consoleRegisterLanguage("zh-CN", {
   "Subtitles": "字幕",
   "Subtitles off": "关闭字幕",
   "No subtitle tracks": "暂无字幕轨道",
+  "Default track": "默认字幕轨",
 
   "Workspace / broadcast": "工作区 / 播控",
   "Publish studio": "推流工作台",

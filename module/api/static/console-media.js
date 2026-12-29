@@ -371,6 +371,8 @@ function destroyCurrentPlayer() {
     try { currentHls.destroy(); } catch(e) {}
     currentHls = null;
   }
+  currentPlayerHLS = null;
+  setPlayerSubtitleVisible(false);
   if (currentDash) {
     try { currentDash.reset(); } catch(e) {}
     currentDash = null;
@@ -915,10 +917,137 @@ function playFMP4(streamKey, playbackPath) {
   });
 }
 
+/* --- Player subtitles (HLS WebVTT renditions) --- */
+function hlsMasterPlaylistURL(url) {
+  var queryIndex = url.search(/[?#]/);
+  var path = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
+  var suffix = queryIndex >= 0 ? url.slice(queryIndex) : "";
+  if (!/\.m3u8$/i.test(path)) return url;
+  return path.slice(0, -5) + "/master.m3u8" + suffix;
+}
+
+function setPlayerSubtitleVisible(visible) {
+  var select = document.getElementById("player-subtitle-track");
+  if (!select) return;
+  select.style.display = visible && select.options.length > 1 ? "inline-block" : "none";
+}
+
+function resetPlayerSubtitles() {
+  playerSubtitleRequest++;
+  playerSubtitles = null;
+  playerSubtitleSelection = "";
+  var select = document.getElementById("player-subtitle-track");
+  if (select) {
+    select.innerHTML = "";
+    select.style.display = "none";
+  }
+}
+
+function subtitleLanguageLabel(language) {
+  var code = String(language || "");
+  if (!code || code.toLowerCase() === "und") return consoleText("Default track");
+  try {
+    if (typeof Intl !== "undefined" && Intl.DisplayNames) {
+      var display = new Intl.DisplayNames([consoleLocale()], { type: "language" }).of(code);
+      if (display && display.toLowerCase() !== code.toLowerCase()) return display;
+    }
+  } catch (_) {}
+  return code;
+}
+
+function populatePlayerSubtitleTrack(languages) {
+  var select = document.getElementById("player-subtitle-track");
+  if (!select) return;
+  select.innerHTML = "";
+  var off = document.createElement("option");
+  off.value = "";
+  off.textContent = consoleText("Subtitles off");
+  select.appendChild(off);
+  for (var i = 0; i < languages.length; i++) {
+    var option = document.createElement("option");
+    option.value = languages[i];
+    option.textContent = subtitleLanguageLabel(languages[i]);
+    select.appendChild(option);
+  }
+  select.value = "";
+}
+
+function loadPlayerSubtitles(streamKey) {
+  playerSubtitles = null;
+  var select = document.getElementById("player-subtitle-track");
+  if (select) {
+    select.innerHTML = "";
+    select.style.display = "none";
+  }
+  var request = ++playerSubtitleRequest;
+  // Subtitles are optional: disabled subtitles (503) or a stream that is not
+  // registered yet (404) must never interrupt playback.
+  apiFetch("/api/v1/subtitles/" + encodedStreamPath(streamKey)).then(function(payload) {
+    if (request !== playerSubtitleRequest) return;
+    if (!payload || !Array.isArray(payload.languages) || payload.languages.length === 0) return;
+    playerSubtitles = { streamKey: streamKey, languages: payload.languages.slice() };
+    populatePlayerSubtitleTrack(playerSubtitles.languages);
+    // Playback usually starts before this response arrives; restart HLS on the
+    // master playlist so the subtitle renditions are exposed to the player.
+    if (currentPlayerHLS && currentPlayerHLS.streamKey === streamKey && !currentPlayerHLS.master) {
+      playHLS(streamKey, currentPlayerHLS.playbackPath);
+    }
+  }).catch(function() {
+    // Subtitles remain unavailable for this stream.
+  });
+}
+
+function applyHLSSubtitleTrack(hls) {
+  if (!hls) return;
+  var tracks = hls.subtitleTracks || [];
+  var wanted = String(playerSubtitleSelection || "").toLowerCase();
+  var index = -1;
+  if (wanted) {
+    for (var i = 0; i < tracks.length; i++) {
+      if (String((tracks[i] && tracks[i].lang) || "").toLowerCase() === wanted) {
+        index = i;
+        break;
+      }
+    }
+  }
+  hls.subtitleTrack = index;
+  hls.subtitleDisplay = index >= 0;
+}
+
+function applyNativeSubtitleTracks(video) {
+  if (!video || !video.textTracks) return;
+  var wanted = String(playerSubtitleSelection || "").toLowerCase();
+  var tracks = video.textTracks;
+  for (var i = 0; i < tracks.length; i++) {
+    var track = tracks[i];
+    if (!track) continue;
+    var kind = String(track.kind || "").toLowerCase();
+    if (kind !== "subtitles" && kind !== "captions") continue;
+    track.mode = wanted && String(track.language || "").toLowerCase() === wanted ? "showing" : "disabled";
+  }
+}
+
+function applyPlayerSubtitleSelection() {
+  if (currentHls) {
+    applyHLSSubtitleTrack(currentHls);
+    return;
+  }
+  if (currentPlayerHLS) applyNativeSubtitleTracks(document.getElementById("player-video"));
+}
+
+function selectPlayerSubtitle(language) {
+  playerSubtitleSelection = String(language || "");
+  applyPlayerSubtitleSelection();
+}
+
 function playHLS(streamKey, playbackPath) {
   destroyCurrentPlayer();
   var generation = playerGeneration;
-  var url = mediaURL(playbackPath || "/" + encodedStreamPath(streamKey) + ".m3u8");
+  var basePath = playbackPath || "/" + encodedStreamPath(streamKey) + ".m3u8";
+  var streamSubtitles = Boolean(playerSubtitles && playerSubtitles.streamKey === streamKey && playerSubtitles.languages.length > 0);
+  var url = mediaURL(streamSubtitles ? hlsMasterPlaylistURL(basePath) : basePath);
+  currentPlayerHLS = { streamKey: streamKey, playbackPath: basePath, master: streamSubtitles };
+  setPlayerSubtitleVisible(streamSubtitles);
   setPlayerURL(url);
   setPlayerStatus("Connecting...");
 
@@ -973,8 +1102,14 @@ function playHLS(streamKey, playbackPath) {
       });
     };
     hls.on(Hls.Events.MANIFEST_PARSED, function() {
+      applyHLSSubtitleTrack(hls);
       startHLSPlayback();
     });
+    if (Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function() {
+        if (isCurrentPlayer(generation) && currentHls === hls) applyHLSSubtitleTrack(hls);
+      });
+    }
 
     hls.on(Hls.Events.ERROR, function(event, data) {
       if (isCurrentPlayer(generation) && data.fatal) {
@@ -988,6 +1123,7 @@ function playHLS(streamKey, playbackPath) {
     var onLoadedMetadata = function() {
       if (currentVideoEventCleanup === removeLoadedMetadata) currentVideoEventCleanup = null;
       if (!isCurrentPlayer(generation) || video.src !== url) return;
+      applyNativeSubtitleTracks(video);
       video.play().then(function() {
         if (!isCurrentPlayer(generation) || video.src !== url) return;
         setPlayerStatus("Connected, waiting for first decoded frame...");
@@ -1261,6 +1397,7 @@ function addHTTPProtocols(protocols, playback) {
 
 function openPlayer(streamKey, mediaHint) {
   destroyCurrentPlayer();
+  resetPlayerSubtitles();
   statsVisible = false;
   var btnStats = document.getElementById('btn-stats');
   if (btnStats) btnStats.classList.remove('active');
@@ -1322,11 +1459,13 @@ function openPlayer(streamKey, mediaHint) {
   }
 
   // Auto-play first protocol
+  loadPlayerSubtitles(streamKey);
   tabs.children[0].click();
 }
 
 function closePlayer() {
   destroyCurrentPlayer();
+  resetPlayerSubtitles();
   document.getElementById("player-overlay").classList.remove("active");
 }
 

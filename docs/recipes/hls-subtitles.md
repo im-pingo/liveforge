@@ -129,6 +129,15 @@ overlaps the playlist window, aligned with the playlist's
 `X-LIVEFORGE-END-MS`, and `X-LIVEFORGE-LANGUAGE`. This lets a player render
 captions directly from the media playlist without loading the WebVTT rendition.
 
+In the console, Preview loads `GET /api/v1/subtitles/{stream_key}` after
+opening a stream. When the response lists languages, the HLS player switches
+to the stream's `master.m3u8` playlist (restarting HLS if playback already
+started on the media playlist) and shows a subtitle track selector. The
+selector starts at `Subtitles off`; choosing a language applies it through
+hls.js subtitle tracks or native `video.textTracks`, and the choice survives
+protocol switches back to HLS. Streams without subtitle languages, and
+non-HLS protocols, keep the selector hidden.
+
 ## Transcript bridge
 
 Finalized transcript segments can populate the subtitle tracks without a

@@ -623,6 +623,7 @@ The tabs, in order, are Streams, GB28181, AI Operations, Config, Cluster, SIP Ca
 - Live stream list with state, codecs, bitrate, FPS, and visible on-demand audio transcode tasks (`source -> target`, state, subscriber count, and bounded errors)
 - GOP Cache visualization with keyframe-driven generation, interleaved video/audio frame counts, and duration; audio-only streams show `Not applicable (audio-only)`. Selected-stream trends (bitrate, video FPS, audio FPS, GOP duration, subscribers, viewer latency from QoE aggregates, and AI events from the unified timeline) retain a continuous window across ordinary GOP rotations and reset only for a publisher or counter reset; the detail row also lists the stream's newest timeline events with redacted payload summaries
 - Multi-protocol preview player (HTTP-FLV, WS-FLV, HTTP-TS, FMP4, HLS, DASH, WebRTC realtime, and WebRTC Live)
+- HLS subtitle tracks in the preview player: Preview reads `GET /api/v1/subtitles/{stream_key}`, plays the `master.m3u8` playlist when languages exist, and offers a subtitle selector (`Subtitles off` by default) backed by hls.js subtitle tracks or native `video.textTracks`
 - WHIP, SIP, and GB28181 camera/microphone publishing with local preview and outbound stats
 - Permission-aware stream kick/delete, stream Share dialog (watch and embed URLs, iframe embed code, and one-hour viewer-token generation), and runtime config refresh
 - Cluster relay/peer status and SIP call dial/detail/hangup

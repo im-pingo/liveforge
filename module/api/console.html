@@ -448,6 +448,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .btn-stats:hover { border-color: #444; color: var(--text); }
 .btn-stats.active { border-color: var(--accent); color: var(--accent); }
+.player-subtitle-track {
+  max-width: 170px;
+  font-family: inherit;
+  text-overflow: ellipsis;
+}
+.player-subtitle-track option { background: var(--surface2); color: var(--text); }
 
 /* Publish button in header */
 .btn-publish {
@@ -1892,6 +1898,7 @@ textarea:focus-visible,
     <div class="player-header">
       <div><h3 style="display:inline">Preview</h3><span class="stream-label" id="player-stream-key"></span></div>
       <div style="display:flex;align-items:center">
+        <select class="btn-stats player-subtitle-track" id="player-subtitle-track" aria-label="Subtitles" title="Subtitles" style="display:none" onchange="selectPlayerSubtitle(this.value)"></select>
         <button class="btn-stats" id="btn-player-audio" onclick="togglePlayerAudio()" aria-pressed="false" style="display:none">Unmute</button>
         <button class="btn-stats" id="btn-stats" onclick="toggleStatsOverlay()">Stats</button>
         <button class="player-close" onclick="closePlayer()">&times;</button>
