@@ -103,6 +103,7 @@ func (m *Module) Init(s *core.Server) error {
 			return err
 		}
 	}
+	s.RegisterAPIHandler("POST "+apiPrefix+"/actions", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleAction)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/events", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleEvents)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/reviews", core.WithAPIPermission("server:read", http.HandlerFunc(m.handleReviews)))
 	s.RegisterAPIHandler("DELETE "+apiPrefix+"/reviews", core.WithAPIPermission("moderation:review", http.HandlerFunc(m.handleEraseAllHits)))

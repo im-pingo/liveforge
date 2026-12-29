@@ -79,7 +79,8 @@ function aiModerationQuery() {
 function refreshAIModeration(signal) {
   return Promise.all([
     settledRequest(apiFetch("/api/v1/moderation/status", { signal: signal })),
-    settledRequest(apiFetch("/api/v1/moderation/reviews", { signal: signal, query: aiModerationQuery() }))
+    settledRequest(apiFetch("/api/v1/moderation/reviews", { signal: signal, query: aiModerationQuery() })),
+    settledRequest(apiFetch("/api/v1/captures", { signal: signal, query: { limit: 20 } }))
   ]).then(function(results) {
     var error = null;
     if (results[0].error) {
@@ -92,13 +93,26 @@ function refreshAIModeration(signal) {
       document.getElementById("ai-mod-reviewed").textContent = status.reviewed || 0;
     }
     if (results[1].error) return error || results[1].error;
-    renderAIModeration(results[1].value || []);
+    var captures = results[2].error ? [] : ((results[2].value && results[2].value.captures) || []);
+    renderAIModeration(results[1].value || [], captures);
     return error;
   });
 }
 
-function renderAIModeration(hits) {
+// aiLatestSnapshots maps each stream to its newest ready snapshot so moderation
+// hits show an inline thumbnail preview without a separate request.
+function aiLatestSnapshots(captures) {
+  var snapshots = Object.create(null);
+  (captures || []).forEach(function(artifact) {
+    if (artifact.kind !== "snapshot" || artifact.state !== "ready" || !artifact.id || !artifact.stream_key) return;
+    if (!snapshots[artifact.stream_key]) snapshots[artifact.stream_key] = artifact;
+  });
+  return snapshots;
+}
+
+function renderAIModeration(hits, captures) {
   hits = hits || [];
+  var snapshots = aiLatestSnapshots(captures);
   aiModerationHits = Object.create(null);
   var tbody = document.getElementById("ai-moderation-tbody");
   tbody.replaceChildren();
@@ -111,7 +125,24 @@ function renderAIModeration(hits) {
     appendTextCell(row, hit.rule || "-", "mono");
     var evidence = row.insertCell();
     evidence.className = "ai-evidence";
-    evidence.textContent = aiHitEvidence(hit);
+    var snapshot = snapshots[hit.stream_key];
+    if (snapshot) {
+      var previewLink = document.createElement("a");
+      previewLink.className = "ai-snapshot-link";
+      previewLink.href = "/api/v1/captures/" + encodeURIComponent(snapshot.id) + "/content";
+      previewLink.target = "_blank";
+      previewLink.rel = "noopener";
+      var thumb = document.createElement("img");
+      thumb.className = "ai-snapshot-thumb";
+      thumb.src = previewLink.href;
+      thumb.alt = consoleText("Snapshot preview");
+      thumb.loading = "lazy";
+      previewLink.appendChild(thumb);
+      evidence.appendChild(previewLink);
+    }
+    var evidenceText = document.createElement("span");
+    evidenceText.textContent = aiHitEvidence(hit);
+    evidence.appendChild(evidenceText);
     appendTextCell(row, hit.action || "-");
     appendTextCell(row, hit.status || "-");
     var review = [hit.reviewer || "", hit.note || ""].filter(Boolean).join(": ");
@@ -124,6 +155,9 @@ function renderAIModeration(hits) {
       if (hit.status !== "resolved") appendActionButton(actions, "Resolve", "", "ai-mod-resolve", hit.id);
       if (hit.status !== "open") appendActionButton(actions, "Reopen", "", "ai-mod-reopen", hit.id);
       if (hit.stream_key) {
+        appendActionButton(actions, "Mute", "", "ai-mod-mute", hit.id);
+        appendActionButton(actions, "Cut", "", "ai-mod-cut", hit.id);
+        appendActionButton(actions, "Slate", "", "ai-mod-slate", hit.id);
         appendActionButton(actions, "Snapshot", "", "ai-mod-snapshot", hit.id);
         appendActionButton(actions, "Clip", "", "ai-mod-clip", hit.id);
       }
@@ -153,7 +187,7 @@ function aiCaptureSnapshot(hitID) {
   apiFetch("/api/v1/captures/snapshot/" + aiStreamPath(hit.stream_key), { method: "POST" })
     .then(function(artifact) {
       showToast("Snapshot " + ((artifact && artifact.state) || "requested") + " for " + hit.stream_key);
-      return refreshAICaptures();
+      return Promise.all([refreshAICaptures(), refreshAIModeration()]);
     })
     .catch(function(err) { showManagementError("ai", err); });
 }
@@ -174,6 +208,48 @@ function aiCaptureClip(hitID) {
     showToast("Clip " + ((artifact && artifact.state) || "requested") + " for " + hit.stream_key);
     return refreshAICaptures();
   }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function aiManualActionSeconds() {
+  return 5;
+}
+
+function aiSendModerationAction(payload) {
+  return apiFetch("/api/v1/moderation/actions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  }).then(function(outcome) {
+    var action = (outcome && outcome.action) || payload.action;
+    var streamKey = (outcome && outcome.stream_key) || "";
+    var actionLabel = consoleText(action === "mute" ? "Mute" : action === "cut" ? "Cut" : "Slate");
+    showToast(consoleFormat("Moderation {action} applied to {stream}", { action: actionLabel, stream: streamKey }));
+    return Promise.all([refreshAIModeration(), refreshAICaptures()]);
+  }).catch(function(err) { showManagementError("ai", err); });
+}
+
+function aiModerationAction(hitID, action) {
+  if (!canManage("operator")) return;
+  var hit = aiModerationHits[hitID];
+  if (!hit || !hit.stream_key) return;
+  var seconds = aiManualActionSeconds();
+  if (action === "mute" || action === "cut") {
+    var title = action === "mute" ? "Mute stream" : "Cut stream";
+    var template = action === "mute" ? 'Mute stream "{stream}" for {seconds} seconds?' : 'Cut stream "{stream}" for {seconds} seconds?';
+    var message = consoleFormat(template, { stream: hit.stream_key, seconds: seconds });
+    showModal(title, message, function() {
+      return aiSendModerationAction({ hit_id: hitID, action: action, duration_ms: seconds * 1000 });
+    });
+    return;
+  }
+  if (action === "slate") {
+    var slateMessage = hit.slate_stream
+      ? consoleFormat('Switch stream "{stream}" to slate "{slate}"?', { stream: hit.stream_key, slate: hit.slate_stream })
+      : consoleFormat('Switch stream "{stream}" to the configured slate stream?', { stream: hit.stream_key });
+    showModal("Slate stream", slateMessage, function() {
+      return aiSendModerationAction({ hit_id: hitID, action: "slate" });
+    });
+  }
 }
 
 function aiEraseHit(hitID) {
@@ -620,6 +696,9 @@ function registerAIActionHandlers() {
   dynamicActionHandlers["ai-mod-reopen"] = function(value) { aiReviewHit(value, "open"); };
   dynamicActionHandlers["ai-mod-snapshot"] = function(value) { aiCaptureSnapshot(value); };
   dynamicActionHandlers["ai-mod-clip"] = function(value) { aiCaptureClip(value); };
+  dynamicActionHandlers["ai-mod-mute"] = function(value) { aiModerationAction(value, "mute"); };
+  dynamicActionHandlers["ai-mod-cut"] = function(value) { aiModerationAction(value, "cut"); };
+  dynamicActionHandlers["ai-mod-slate"] = function(value) { aiModerationAction(value, "slate"); };
   dynamicActionHandlers["ai-mod-erase"] = function(value) { aiEraseHit(value); };
   dynamicActionHandlers["ai-analyze-stop"] = function(value) { stopAIAnalyzeSession(value); };
   dynamicActionHandlers["ai-voice-hangup"] = function(value) { hangupAIVoiceCall(value); };

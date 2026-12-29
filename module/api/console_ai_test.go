@@ -129,6 +129,7 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 		`apiFetch("/api/v1/moderation/status"`,
 		`apiFetch("/api/v1/moderation/reviews"`,
 		`apiFetch("/api/v1/moderation/reviews/"`,
+		`apiFetch("/api/v1/moderation/actions"`,
 		`apiFetch("/api/v1/captures"`,
 		`apiFetch("/api/v1/captures/snapshot/"`,
 		`apiFetch("/api/v1/captures/clips/"`,
@@ -151,6 +152,7 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	}
 	for _, action := range []string{
 		"ai-mod-ack", "ai-mod-resolve", "ai-mod-reopen", "ai-mod-snapshot", "ai-mod-clip", "ai-mod-erase",
+		"ai-mod-mute", "ai-mod-cut", "ai-mod-slate",
 		"ai-analyze-stop", "ai-voice-hangup", "ai-privacy-withdraw", "ai-privacy-erase",
 	} {
 		if !strings.Contains(script, `"`+action+`"`) {
@@ -270,6 +272,17 @@ func (s *consoleAIStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v1/moderation/reviews/42" && r.Method == http.MethodPost:
 		s.hitStatus = "acknowledged"
 		write(map[string]any{"id": "42", "status": s.hitStatus})
+	case r.URL.Path == "/api/v1/moderation/actions" && r.Method == http.MethodPost:
+		var request struct {
+			HitID      string `json:"hit_id"`
+			Action     string `json:"action"`
+			DurationMS int64  `json:"duration_ms"`
+		}
+		_ = json.Unmarshal(body, &request)
+		write(map[string]any{
+			"hit_id": "42", "stream_key": "live/test", "action": request.Action, "applied": true,
+			"kicked": request.Action == "slate", "duration_ms": request.DurationMS, "manual": true, "operator": s.role,
+		})
 	case r.URL.Path == "/api/v1/captures":
 		write(map[string]any{"captures": s.captures})
 	case r.URL.Path == "/api/v1/captures/snapshot/live/test" && r.Method == http.MethodPost:
@@ -472,8 +485,78 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 			t.Errorf("capture rows = %q", capturesText)
 		}
 
+		var thumbnail struct {
+			Count int    `json:"count"`
+			Src   string `json:"src"`
+			Href  string `json:"href"`
+			Alt   string `json:"alt"`
+		}
+		if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){
+			for (var i = 0; i < 100; i++) {
+				var img = document.querySelector("#ai-moderation-tbody img.ai-snapshot-thumb");
+				if (img) {
+					var link = img.closest("a");
+					return {
+						count: document.querySelectorAll("#ai-moderation-tbody img.ai-snapshot-thumb").length,
+						src: img.getAttribute("src"),
+						href: link ? link.getAttribute("href") : "",
+						alt: img.getAttribute("alt")
+					};
+				}
+				await new Promise(function(resolve) { setTimeout(resolve, 25); });
+			}
+			return {count: 0};
+		})()`, &thumbnail)); err != nil {
+			t.Fatalf("probe moderation snapshot thumbnail: %v", err)
+		}
+		if thumbnail.Count != 1 || !strings.HasSuffix(thumbnail.Src, "/api/v1/captures/cap-snap/content") || !strings.HasSuffix(thumbnail.Href, "/api/v1/captures/cap-snap/content") || thumbnail.Alt != "Snapshot preview" {
+			t.Errorf("moderation snapshot thumbnail = %#v", thumbnail)
+		}
+
+		manualActions := []struct {
+			action   string
+			message  string
+			bodyWant []string
+			bodyGone []string
+		}{
+			{"mute", `Mute stream "live/test" for 5 seconds?`, []string{`"action":"mute"`, `"duration_ms":5000`}, nil},
+			{"cut", `Cut stream "live/test" for 5 seconds?`, []string{`"action":"cut"`, `"duration_ms":5000`}, nil},
+			{"slate", `Switch stream "live/test" to the configured slate stream?`, []string{`"action":"slate"`}, []string{`"duration_ms"`}},
+		}
+		for _, manual := range manualActions {
+			var message string
+			probe := `(async function(){
+				document.querySelector('[data-action="ai-mod-` + manual.action + `"]').click();
+				var message = document.getElementById("modal-msg").textContent;
+				document.getElementById("modal-confirm").click();
+				for (var i = 0; i < 200; i++) {
+					if (!document.getElementById("modal").classList.contains("active")) return message;
+					await new Promise(function(resolve) { setTimeout(resolve, 25); });
+				}
+				return message + "|timeout";
+			})()`
+			if err := chromedp.Run(browserCtx, consoleAwait(probe, &message)); err != nil {
+				t.Fatalf("apply moderation %s action: %v", manual.action, err)
+			}
+			if message != manual.message {
+				t.Errorf("moderation %s confirmation = %q, want %q", manual.action, message, manual.message)
+			}
+			body := stub.bodyOf("POST", "/api/v1/moderation/actions")
+			for _, want := range manual.bodyWant {
+				if !strings.Contains(body, want) {
+					t.Errorf("moderation %s request body = %q, want %s", manual.action, body, want)
+				}
+			}
+			for _, gone := range manual.bodyGone {
+				if strings.Contains(body, gone) {
+					t.Errorf("moderation %s request body = %q, must not contain %s", manual.action, body, gone)
+				}
+			}
+		}
+
 		for _, want := range [][2]string{
 			{"POST", "/api/v1/moderation/reviews/42"},
+			{"POST", "/api/v1/moderation/actions"},
 			{"POST", "/api/v1/captures/snapshot/live/test"},
 			{"POST", "/api/v1/captures/clips/live/test"},
 			{"GET", "/api/v1/transcripts/live/test"},

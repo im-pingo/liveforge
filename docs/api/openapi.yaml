@@ -808,6 +808,51 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {description: Durable hit storage failed; the hit is unchanged., content: {text/plain: {schema: {type: string}}}}
+  /api/v1/moderation/actions:
+    post:
+      tags: [moderation]
+      operationId: applyModerationAction
+      summary: Mute, cut, or slate a stream from a moderation hit
+      description: Requires moderation:review. Looks up the retained hit and applies the action to its stream at the current live DTS; mute and cut add a bounded viewer directive, and slate switches the stream to a configured slate source. The operator is the authenticated token name and the action is audited and emitted as on_moderation with manual=true. Errors use JSON bodies such as {"error":"..."} with Cache-Control no-store.
+      x-liveforge-permission: moderation:review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hit_id, action]
+              additionalProperties: false
+              properties:
+                hit_id: {type: string, description: Retained moderation hit ID.}
+                action: {type: string, enum: [mute, cut, slate]}
+                duration_ms: {type: integer, minimum: 100, maximum: 300000, description: Directive or slate duration; defaults to 5000 for mute and cut and to the policy slate_duration for slate.}
+                slate_stream: {type: string, description: Slate source stream key; only valid with the slate action and overrides the policy slate_stream.}
+      responses:
+        '200':
+          description: Applied action outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hit_id: {type: string}
+                  stream_key: {type: string}
+                  action: {type: string, enum: [mute, cut, slate]}
+                  applied: {type: boolean}
+                  kicked: {type: boolean}
+                  window_start_ms: {type: integer}
+                  window_end_ms: {type: integer}
+                  duration_ms: {type: integer}
+                  slate_stream: {type: string}
+                  manual: {type: boolean}
+                  operator: {type: string}
+        '400': {description: Invalid body, action, duration, or slate configuration; errors are JSON.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Hit not retained; errors are JSON.}
+        '409': {description: Stream is not publishing, the slate source is not viewer-ready, or the action could not be applied; errors are JSON.}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/moderation/export:
     get:
       tags: [moderation]

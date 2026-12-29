@@ -20,6 +20,7 @@ The checked-in sample configuration is for local development only: it disables T
 | Moderation status | `GET /api/v1/moderation/status` | `server:read` |
 | Review queue | `GET /api/v1/moderation/reviews?status=open&stream_key=&limit=100` | `server:read` |
 | Review a hit | `POST /api/v1/moderation/reviews/{hit_id}` | `moderation:review` |
+| Manually mute, cut, or slate | `POST /api/v1/moderation/actions` | `moderation:review` |
 | Erase a hit | `DELETE /api/v1/moderation/reviews/{hit_id}` | `moderation:review` |
 | Snapshot from a hit | `POST /api/v1/captures/snapshot/{stream_key}` | `streams:read` |
 | Clip from a hit | `POST /api/v1/captures/clips/{stream_key}` | `streams:read` |
@@ -49,7 +50,7 @@ All controls call the same-origin console session endpoint through the shared `a
 
 Viewers can read every status panel, list moderation hits, view captures and transcript segments, list analysis sessions and voice calls, and load one consent record. Operator controls (`Start session`, `Dial outbound call`, `Save consent`, `Erase all consent records`) carry `data-permission="operator"` and disabled state for viewers, and the row actions shown below are not rendered for them:
 
-- Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Snapshot`, `Clip`, `Erase`.
+- Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Mute`, `Cut`, `Slate`, `Snapshot`, `Clip`, `Erase`.
 - Analysis sessions: `Stop` for sessions that are not `stopped`, `completed`, or `expired`.
 - Voice calls: `Hang up` when a `call_id` is present.
 - Stored consent rows: `Withdraw` and `Erase`.
@@ -62,6 +63,8 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 
 - The status filter defaults to `open`; choices are `open`, `acknowledged`, `resolved`, and `all`. An optional stream key narrows the request, and an optional reviewer note is sent with status changes.
 - Each row renders time, stream, rule, evidence (text, label, event type, confidence, policy, kicked/applied flags), action, status, reviewer/note, and actions.
+- Evidence also shows an inline thumbnail of the newest `ready` snapshot for the stream (from `GET /api/v1/captures?limit=20`), linked to its authenticated content endpoint; the fetch is non-fatal, so moderation still renders when capture is disabled.
+- `Mute`, `Cut`, and `Slate` confirm first and then call `POST /api/v1/moderation/actions` with the hit ID. Mute and cut use a five-second `duration_ms`; slate omits `duration_ms` and lets the server use the hit policy (or request `slate_stream`). A successful action toasts the applied outcome and refreshes both the review queue and captures. Errors use the shared management error banner; `404` means the hit is no longer retained and `409` means the stream stopped publishing or the slate is not ready.
 - `Snapshot` requests a JPEG snapshot of the hit's stream through the capture API (`POST /api/v1/captures/snapshot/{stream_key}`). `Clip` sends the hit's `window_start_ms`/`window_end_ms` as `from`/`to` when they form a positive media DTS window; otherwise it requests `{"duration_seconds":10}`. Both refresh the recent-captures table.
 - `Erase` is a permanent delete of the retained hit and its evidence and is guarded by a confirmation dialog; `Acknowledge` and `Resolve` are reversible through `Reopen`.
 - Recent captures list the newest 20 artifacts. A `ready` artifact exposes `Open image` or `Open clip` linking to its authenticated content endpoint; a failed artifact shows its bounded error.
