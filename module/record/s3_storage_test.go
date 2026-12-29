@@ -284,7 +284,10 @@ func TestS3StorageFailPreservesObject(t *testing.T) {
 func TestS3StorageTSPlaybackSidecars(t *testing.T) {
 	storage, objects, _ := newTestS3Storage(t)
 	ctx := context.Background()
-	cfg := config.RecordConfig{Format: "ts", Segment: config.SegmentConfig{Duration: 20 * time.Millisecond}}
+	// record.segment.duration also drives wall-clock file rotation, so keep it
+	// far above the test runtime; the first TS sidecar segment opens on the
+	// first frame regardless of the duration.
+	cfg := config.RecordConfig{Format: "ts", Segment: config.SegmentConfig{Duration: time.Minute}}
 	writer, err := newFileWriterWithStorage("live/tscam", cfg, storage, "live/tscam/rec.ts", nil)
 	if err != nil {
 		t.Fatal(err)
