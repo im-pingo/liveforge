@@ -11,7 +11,8 @@ chat, a vertical reframe CLI for capture and highlight clips, a transcript
 summarizer CLI for the transcript insight API, a subtitle translator CLI for
 translated HLS subtitle tracks, an AI participant avatar publisher CLI, a
 multi-source layout compositor CLI for grid, stacked, picture-in-picture,
-and timed-switch feeds, optional
+and timed-switch feeds, a danmaku bridge CLI for neutral JSON Lines feeds,
+optional
 Pipecat Twilio serializer bots (a separate STT/LLM/TTS chain and a single
 speech-to-speech realtime model), and a compose stack that wires everything
 together.
@@ -48,6 +49,8 @@ never expose it or the stack to a public network unchanged.
 | `avatar/Dockerfile` | Image for the AI participant publisher (Python plus `ffmpeg`) |
 | `layout/layout_compositor.py` | Multi-source layout compositor CLI (grid, hstack, vstack, pip, switch) over WHIP or RTMP with external `ffmpeg` |
 | `layout/Dockerfile` | Image for the layout compositor (Python plus `ffmpeg`) |
+| `danmaku/danmaku_bridge.py` | Danmaku bridge CLI that posts a neutral JSON Lines feed into viewer chat through the chat API |
+| `danmaku/Dockerfile` | Image for the danmaku bridge CLI |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -666,6 +669,44 @@ docker run --rm -e LIVEFORGE_TOKEN liveforge-layout:local \
 See the multi-camera layout recipe for every layout, the switch schedule
 rules, and the option reference.
 
+## Danmaku Bridge
+
+`danmaku/danmaku_bridge.py` posts external danmaku or comments into the
+LiveForge viewer chat from a neutral JSON Lines feed:
+
+1. Your own authorized collector writes one JSON object per line with
+   `text` (1 to 4096 bytes), optional `name`, `kind` (`bot` or
+   `system`), and `id` (dedupe key). Private platform protocols are not
+   implemented; see the danmaku bridge recipe for the authorization
+   cautions.
+2. The bridge skips invalid lines with a warning, deduplicates repeated
+   `id` values in a bounded set (`--dedupe-size`), and paces posts
+   (`--rate`, default 10 per second).
+3. Each message is posted with `POST /api/v1/chat/streams/{stream_key}`
+   using a `chat:write` bearer token; `401`/`403` stop the bridge, while
+   `429`, `5xx`, and network errors are retried (`--retries`).
+4. On end of input the bridge prints a JSON summary with `read`,
+   `posted`, `skipped`, `duplicates`, and `failed`; `--dry-run`
+   validates the feed without posting.
+
+```bash
+python3 examples/ai-backends/danmaku/danmaku_bridge.py \
+  --stream-key live/demo --base-url http://127.0.0.1:8090 \
+  --token "$LIVEFORGE_TOKEN" < feed.jsonl
+```
+
+Environment variables (used as option defaults): `LIVEFORGE_URL` and
+`LIVEFORGE_TOKEN`.
+
+```bash
+docker build -t liveforge-danmaku:local examples/ai-backends/danmaku
+tail -F feed.jsonl | docker run --rm -i -e LIVEFORGE_TOKEN liveforge-danmaku:local \
+  --stream-key live/demo --base-url http://liveforge:8090
+```
+
+See the danmaku bridge recipe for the line schema, cautions, and the
+option reference.
+
 ## Voice Backend
 
 `voice/voice_backend.py` accepts one WebSocket connection per call at
@@ -817,6 +858,7 @@ python3 -m unittest discover -s examples/ai-backends/tests -v
 python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/asr/asr_backend.py \
   examples/ai-backends/chatbot/chat_bot.py \
+  examples/ai-backends/danmaku/danmaku_bridge.py \
   examples/ai-backends/dub/dub_backend.py \
   examples/ai-backends/dub/dub_publisher.py \
   examples/ai-backends/layout/layout_compositor.py \
@@ -851,7 +893,9 @@ extraction, model focus, dry-run plans, exit codes), the summarize CLI
 dry-run), the subtitle translator CLI, the AI participant publisher CLI,
 the layout compositor CLI (size and switch parsing, filtergraphs for grid,
 stacked, picture-in-picture, and timed-switch layouts, WHIP/RTMP commands,
-dry-run, exit codes), the G.711 μ-law
+dry-run, exit codes), the danmaku bridge CLI (line parsing and bounds,
+chat API posting, dedupe, rate limiting, retries, fatal errors), the
+G.711 μ-law
 codec, both voice wire protocols over a real WebSocket server (greeting,
 barge-in `clear` and beep, DTMF, cooldown, `mark` receipts, `stop`), and CLI
 smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml`

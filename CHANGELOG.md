@@ -56,6 +56,10 @@ GitHub release notes contain the full merged pull request list for each tag.
   inputs into grid, hstack, vstack, picture-in-picture, or timed-switch
   layouts with an external ffmpeg and publishes the result over WHIP or
   RTMP.
+- Danmaku bridge example: `examples/ai-backends/danmaku/danmaku_bridge.py`
+  posts a neutral JSON Lines feed into viewer chat through the chat API
+  with dedupe, rate pacing, and retries; platform-specific danmaku
+  protocols are out of scope.
 
 ### Changed
 
