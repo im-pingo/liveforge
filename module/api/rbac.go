@@ -83,6 +83,7 @@ var rolePermissions = map[string]map[string]bool{
 		"recordings:share":  true,
 		"chat:write":        true,
 		"chat:moderate":     true,
+		"playout:control":   true,
 		"apikeys:read":      true,
 		"apikeys:write":     true,
 		"mfa:read":          true,
@@ -236,6 +237,14 @@ func permissionForRequest(r *http.Request) string {
 		}
 		return "server:mutate"
 	case r.Method == http.MethodPost && p == "/api/v1/watch/tokens":
+		return "streams:read"
+	case strings.HasPrefix(p, "/api/v1/playout"):
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			return "playout:control"
+		}
+		if p == "/api/v1/playout" || strings.HasPrefix(p, "/api/v1/playout/status") {
+			return "server:read"
+		}
 		return "streams:read"
 	case strings.HasPrefix(p, "/api/v1/streams"):
 		return "streams:read"
@@ -507,7 +516,7 @@ func registeredAPIPermission(handler http.Handler, r *http.Request) string {
 
 func isAuditedOperation(permission string) bool {
 	switch permission {
-	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "recordings:share", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write", "chat:moderate", "apikeys:write", "mfa:write":
+	case "streams:delete", "streams:kick", "sip:calls", "recordings:delete", "recordings:share", "config:reload", "gb28181:delete", "gb28181:control", "gb28181:manage", "server:mutate", "subtitles:write", "metadata:write", "analyze:write", "transcripts:write", "moderation:review", "voiceai:call", "privacy:manage", "aigc:write", "chat:moderate", "playout:control", "apikeys:write", "mfa:write":
 		return true
 	default:
 		return false

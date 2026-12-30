@@ -25,6 +25,7 @@ var (
 	ErrRecordingNotReady    = errors.New("recording is not ready")
 	ErrRecordingNoMedia     = errors.New("recording contains no media frames")
 	ErrRecordingCodecConfig = errors.New("recording codec configuration is incomplete")
+	ErrRecordingNotLocal    = errors.New("recording storage is not local")
 )
 
 type RecordingState string
@@ -468,6 +469,26 @@ func (s *LocalStorage) Open(ctx context.Context, id string) (ReadSeekCloser, Rec
 		return nil, RecordingInfo{}, fmt.Errorf("open recording: %w", mapStorageError(err))
 	}
 	return file, info, nil
+}
+
+// LocalPath returns the absolute filesystem path of a completed recording.
+// Active partials and failed recordings are rejected with ErrRecordingNotReady.
+func (s *LocalStorage) LocalPath(id string) (string, error) {
+	info, err := s.Stat(context.Background(), id)
+	if err != nil {
+		return "", err
+	}
+	cleanID, err := cleanRecordingID(id)
+	if err != nil {
+		return "", err
+	}
+	if !isRecordingMediaID(cleanID) {
+		return "", ErrInvalidRecordingID
+	}
+	if info.State != RecordingCompleted {
+		return "", fmt.Errorf("recording %q is %s: %w", cleanID, info.State, ErrRecordingNotReady)
+	}
+	return filepath.Join(s.root, filepath.FromSlash(cleanID)), nil
 }
 
 func (s *LocalStorage) Delete(ctx context.Context, id string) error {

@@ -38,6 +38,7 @@ type Config struct {
 	AIGC        AIGCConfig        `yaml:"aigc"`
 	DVR         DVRConfig         `yaml:"dvr"`
 	Restream    RestreamConfig    `yaml:"restream"`
+	Playout     PlayoutConfig     `yaml:"playout"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
 	Tracing     TracingConfig     `yaml:"tracing"`

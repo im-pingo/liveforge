@@ -778,6 +778,36 @@ restream:
     #   preset: youtube
     #   stream_key: "${YOUTUBE_STREAM_KEY_JA}"
     #   dub: ja
+# 24/7 scheduled playout (VOD-as-live). Each enabled channel runs an external
+# ffmpeg process that reads a concat list of playlist items at native frame
+# rate and publishes it to the local RTMP listener, so DVR, recording,
+# restream, and AI pipelines see an ordinary live publisher. Item durations
+# drive the EPG timeline. Requires restart to change. Status, EPG, and control:
+# GET /api/v1/playout/status, GET /api/v1/playout/epg(.xml),
+# POST /api/v1/playout/channels/{name}/start|stop|switch.
+# See docs/recipes/playout.md.
+playout:
+    enabled: false
+    media_dir: "./playout"
+    ffmpeg_path: ffmpeg
+    publish_base_url: "rtmp://127.0.0.1:1935"
+    restart_delay: 2s
+    epg_window: 24h
+    channels: []
+    # - name: news
+    #   stream_key: "playout/news"
+    #   loop: true
+    #   anchor: "2026-01-01T00:00:00Z"
+    #   items:
+    #     - title: Headlines
+    #       file: "news/headlines.mp4"
+    #       duration: 1h
+    #     - recording: "live/demo.flv"
+    #       description: Recorded show
+    #       duration: 30m
+    #     - title: Studio DVR
+    #       dvr: "live/studio"
+    #       duration: 30m
 metrics:
     enabled: false
     listen: ":9090"

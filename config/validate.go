@@ -141,6 +141,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateRestreamConfig(cfg.Restream); err != nil {
 		return err
 	}
+	if err := ValidatePlayoutConfig(cfg.Playout); err != nil {
+		return err
+	}
 	if err := ValidateClusterPeersConfig(cfg.Cluster); err != nil {
 		return err
 	}

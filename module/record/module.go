@@ -337,6 +337,20 @@ func (m *Module) OpenRecording(ctx context.Context, id string) (ReadSeekCloser, 
 	return runtime.storage.Open(ctx, id)
 }
 
+// LocalRecordingPath returns the absolute filesystem path of a completed
+// recording stored on local disk. Remote backends report ErrRecordingNotLocal.
+func (m *Module) LocalRecordingPath(id string) (string, error) {
+	runtime := m.runtime.Load()
+	if runtime == nil || runtime.storage == nil {
+		return "", errors.New("record module is not initialized")
+	}
+	local, ok := runtime.storage.(*LocalStorage)
+	if !ok {
+		return "", ErrRecordingNotLocal
+	}
+	return local.LocalPath(id)
+}
+
 // DeleteRecording deletes one finalized recording and its metadata.
 func (m *Module) DeleteRecording(ctx context.Context, id string) error {
 	runtime := m.runtime.Load()

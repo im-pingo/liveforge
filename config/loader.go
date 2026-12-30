@@ -475,6 +475,13 @@ func defaults() *Config {
 				PBKeyLen: 16,
 			},
 		},
+		Playout: PlayoutConfig{
+			MediaDir:       PlayoutDefaultMediaDir,
+			FFmpegPath:     PlayoutDefaultFFmpegPath,
+			PublishBaseURL: PlayoutDefaultPublishBaseURL,
+			RestartDelay:   PlayoutDefaultRestartDelay,
+			EPGWindow:      PlayoutDefaultEPGWindow,
+		},
 		GB28181: GB28181Config{
 			MaxLabSessions: 16,
 			VoiceBroadcast: GB28181VoiceBroadcastConfig{

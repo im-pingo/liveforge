@@ -669,6 +669,84 @@
         "test": "TestValidateRestreamConfig"
       }
     ],
+    "playout": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleAutoStartsLoopingChannel"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleSwitchRestartsFromChosenItem"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleStopAndStart"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleRestartsAfterProcessFailure"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleStartFailureRetries"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleNonLoopingFinishesAfterCleanExit"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleNonLoopingScheduledStart"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleDisabledChannel"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleResolvesRecordingAndDVRItems"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleReportsUnresolvableItems"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestEPGJSONEndpoint"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestEPGXMLTVEndpoint"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestEPGTruncated"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestSwitchValidation"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestRoutesAndPermissions"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/playout",
+        "test": "TestModuleCloseStopsProcesses"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/record",
+        "test": "TestModuleLocalRecordingPath"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestPlayoutPermissionForRequest"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestValidatePlayoutConfigAcceptsValidChannels"
+      }
+    ],
     "chat": [
       {
         "package": "github.com/im-pingo/liveforge/config",

@@ -30,6 +30,7 @@ import (
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
 	moderationmod "github.com/im-pingo/liveforge/module/moderation"
 	"github.com/im-pingo/liveforge/module/notify"
+	playoutmod "github.com/im-pingo/liveforge/module/playout"
 	privacymod "github.com/im-pingo/liveforge/module/privacy"
 	"github.com/im-pingo/liveforge/module/quota"
 	"github.com/im-pingo/liveforge/module/record"
@@ -248,6 +249,12 @@ func main() {
 	// available when the API module snapshots routes.
 	if cfg.Restream.Enabled {
 		s.RegisterModule(restreammod.NewModule())
+	}
+
+	// Playout must be registered before API so its EPG and control handlers
+	// are available when the API module snapshots routes.
+	if cfg.Playout.Enabled {
+		s.RegisterModule(playoutmod.NewModule())
 	}
 
 	if cfg.AlarmEnrich.Enabled {

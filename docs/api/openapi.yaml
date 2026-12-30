@@ -53,6 +53,7 @@ tags:
   - {name: recording}
   - {name: dvr}
   - {name: restream, description: Multi-destination restreaming status.}
+  - {name: playout, description: 24/7 scheduled playout channels (VOD-as-live), EPG, and channel control.}
   - {name: gb28181}
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
@@ -1162,6 +1163,140 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/playout/status:
+    get:
+      tags: [playout]
+      operationId: getPlayoutStatus
+      summary: Read playout channels, current and next programs
+      description: Returns module settings and every configured channel. Requires playout.enabled. Channel state is disabled, stopped, scheduled, running, restarting, or finished; current and next programs are projected from the schedule at read time; last_error is bounded and scrubbed. Cache-Control is no-store.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Playout status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutStatusResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/playout/epg:
+    get:
+      tags: [playout]
+      operationId: getPlayoutEPG
+      summary: Read the JSON electronic program guide
+      description: Returns programs overlapping [now, now + hours) for enabled channels. Requires playout.enabled. Programs are sorted by start, channel, and item index and capped at 4096 with truncated=true. Cache-Control is no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: hours, in: query, schema: {type: integer, minimum: 1}, description: Window length in hours, at most playout.epg_window (default 24h). Defaults to epg_window.}
+        - {name: channel, in: query, schema: {type: string}, description: Restrict to one enabled channel name.}
+      responses:
+        '200':
+          description: EPG programs.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutEPGResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/epg.xml:
+    get:
+      tags: [playout]
+      operationId: getPlayoutEPGXML
+      summary: Read the XMLTV electronic program guide
+      description: Returns the same programs as /api/v1/playout/epg as XMLTV (application/xml; charset=utf-8). Channel ids are stream keys, display names are channel names, and times are UTC in YYYYMMDDhhmmss +0000 form. Cache-Control is no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: hours, in: query, schema: {type: integer, minimum: 1}, description: Window length in hours, at most playout.epg_window (default 24h). Defaults to epg_window.}
+        - {name: channel, in: query, schema: {type: string}, description: Restrict to one enabled channel name.}
+      responses:
+        '200':
+          description: XMLTV document.
+          content:
+            application/xml:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/start:
+    post:
+      tags: [playout]
+      operationId: startPlayoutChannel
+      summary: Start or resume a playout channel
+      description: Starts a stopped channel at its current schedule position or a finished channel from item 0; a no-op while running. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/stop:
+    post:
+      tags: [playout]
+      operationId: stopPlayoutChannel
+      summary: Stop a playout channel
+      description: Stops the channel's ffmpeg process and enters the stopped state; idempotent. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/switch:
+    post:
+      tags: [playout]
+      operationId: switchPlayoutChannel
+      summary: Jump to a playlist item
+      description: Stops and relaunches the channel's ffmpeg process at the chosen item and re-anchors the schedule so the EPG matches the airing item. Supply either index or next=true, not both. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                index: {type: integer, minimum: 0, description: Zero-based playlist item index.}
+                next: {type: boolean, description: Jump to the item after the one airing now.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/privacy/status:
     get:
       tags: [privacy]
@@ -3845,6 +3980,54 @@ components:
         connected_at: {type: string, format: date-time}
         reconnects: {type: integer, format: int64}
         last_error: {type: string, description: Bounded, redacted last error.}
+    PlayoutStatusResponse:
+      type: object
+      description: Playout module settings and channel states. Disabled playout returns enabled=false with channels in state disabled.
+      properties:
+        enabled: {type: boolean}
+        media_dir: {type: string}
+        ffmpeg_path: {type: string}
+        publish_base_url: {type: string}
+        restart_delay_ms: {type: integer, format: int64}
+        epg_window_seconds: {type: integer, format: int64}
+        running: {type: integer, description: Number of channels with a running ffmpeg process.}
+        channels: {type: array, items: {$ref: '#/components/schemas/PlayoutChannelStatus'}}
+    PlayoutChannelStatus:
+      type: object
+      properties:
+        name: {type: string}
+        stream_key: {type: string}
+        enabled: {type: boolean}
+        loop: {type: boolean}
+        state: {type: string, enum: [disabled, stopped, scheduled, running, restarting, finished]}
+        anchor: {type: string, format: date-time, description: Start of the repeating schedule; re-anchored on every launch so the EPG matches the airing item.}
+        item_index: {type: integer, description: Current playlist item index, or -1 when no item is airing.}
+        item_count: {type: integer}
+        current: {oneOf: [{$ref: '#/components/schemas/PlayoutProgram'}, {type: 'null'}]}
+        next: {oneOf: [{$ref: '#/components/schemas/PlayoutProgram'}, {type: 'null'}]}
+        pid: {type: integer, description: ffmpeg process ID while running.}
+        started_at: {type: string, format: date-time}
+        restarts: {type: integer, format: int64}
+        switches: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded last ffmpeg or item resolution error.}
+    PlayoutProgram:
+      type: object
+      properties:
+        channel: {type: string}
+        stream_key: {type: string}
+        title: {type: string}
+        description: {type: string}
+        source: {type: string, enum: [file, recording, dvr]}
+        item_index: {type: integer}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+    PlayoutEPGResponse:
+      type: object
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        truncated: {type: boolean, description: True when more than 4096 programs overlap the window.}
+        programs: {type: array, items: {$ref: '#/components/schemas/PlayoutProgram'}}
     ModerationHit:
       type: object
       properties:

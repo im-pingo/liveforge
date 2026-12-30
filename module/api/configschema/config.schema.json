@@ -82,6 +82,9 @@
     "restream": {
       "$ref": "#/$defs/restream"
     },
+    "playout": {
+      "$ref": "#/$defs/playout"
+    },
     "metrics": {
       "$ref": "#/$defs/metrics",
       "x-liveforge-reload": "restart_required"
@@ -3787,6 +3790,121 @@
             },
             "required": [
               "name"
+            ]
+          }
+        }
+      }
+    },
+    "playout": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "24/7 scheduled playout channels (VOD-as-live). Each channel runs an external ffmpeg process that reads a concat list of playlist items at native frame rate and publishes it to the local RTMP listener, so DVR, recording, restream, and AI pipelines see an ordinary live publisher. LiveForge never decodes or transcodes playout media in-process. Requires restart to change.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable scheduled playout. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "media_dir": {
+          "type": "string",
+          "description": "Root directory that relative file items resolve under. Defaults to ./playout.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "description": "ffmpeg executable used to publish each channel. Defaults to ffmpeg.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "publish_base_url": {
+          "type": "string",
+          "description": "Local RTMP ingest base URL; the channel stream key is appended as the URL path. Defaults to rtmp://127.0.0.1:1935.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "restart_delay": {
+          "$ref": "#/$defs/duration",
+          "description": "Delay before retrying a channel after its ffmpeg process exits unexpectedly, 0s-1h. Defaults to 2s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "epg_window": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum time span one EPG query may request, 1h-7d. Defaults to 24h.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "channels": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Playout channels. Names and resolved stream keys must be unique; at least one channel is required when playout is enabled.",
+          "x-liveforge-reload": "restart_required",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Unique channel name."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Disabled channels are not started. Defaults to true."
+              },
+              "stream_key": {
+                "type": "string",
+                "description": "Publishing stream key in <app>/<stream> form. Defaults to playout/<name>."
+              },
+              "loop": {
+                "type": "boolean",
+                "description": "Repeat the playlist forever. Defaults to true; false plays the playlist once and finishes."
+              },
+              "anchor": {
+                "type": "string",
+                "description": "RFC 3339 timestamp that starts the repeating EPG schedule. Defaults to the playout module start time."
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 256,
+                "description": "Playlist items played in order. Their declared durations define one EPG schedule cycle.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "description": "Display title shown in the EPG. Defaults to a name derived from the media source."
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1024,
+                      "description": "EPG program description."
+                    },
+                    "file": {
+                      "type": "string",
+                      "description": "Relative path below playout.media_dir."
+                    },
+                    "recording": {
+                      "type": "string",
+                      "description": "Completed recording ID from the record module. Only local storage recordings can be played."
+                    },
+                    "dvr": {
+                      "type": "string",
+                      "description": "Stream key whose retained local DVR segments are played."
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/duration",
+                      "description": "Scheduled slot length, greater than 0 and at most 24h. Keep it close to the media's real duration."
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "items"
             ]
           }
         }
