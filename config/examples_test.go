@@ -287,13 +287,13 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if compose.Name != "liveforge-ai-backends" {
 		t.Errorf("compose name = %q, want liveforge-ai-backends", compose.Name)
 	}
-	for _, name := range []string{"liveforge", "analyze-backend", "asr-backend", "voice-backend", "chat-bot", "dub-backend", "dub-publisher", "publisher", "pipecat-bot"} {
+	for _, name := range []string{"liveforge", "analyze-backend", "asr-backend", "voice-backend", "chat-bot", "dub-backend", "dub-publisher", "publisher", "pipecat-bot", "realtime-bot"} {
 		if _, ok := compose.Services[name]; !ok {
 			t.Errorf("compose service %q missing", name)
 		}
 	}
-	if len(compose.Services) != 9 {
-		t.Errorf("compose services = %d, want 9", len(compose.Services))
+	if len(compose.Services) != 10 {
+		t.Errorf("compose services = %d, want 10", len(compose.Services))
 	}
 
 	liveforge := compose.Services["liveforge"]
@@ -357,7 +357,10 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if asr.Environment["ASR_MODE"] == "" || asr.Environment["ASR_PORT"] != "9201" {
 		t.Errorf("asr-backend env = %v", asr.Environment)
 	}
-	for _, key := range []string{"WHISPER_BASE_URL", "WHISPER_API_KEY", "WHISPER_MODEL", "WHISPER_LANGUAGE"} {
+	for _, key := range []string{
+		"WHISPER_BASE_URL", "WHISPER_API_KEY", "WHISPER_MODEL", "WHISPER_LANGUAGE",
+		"DEEPGRAM_BASE_URL", "DEEPGRAM_API_KEY", "DEEPGRAM_MODEL", "DEEPGRAM_LANGUAGE",
+	} {
 		if _, ok := asr.Environment[key]; !ok {
 			t.Errorf("asr-backend env missing %s", key)
 		}
@@ -390,8 +393,8 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if !chatBot.publishes("9400:9400") {
 		t.Errorf("chat-bot ports = %v, want 9400:9400", chatBot.Ports)
 	}
-	if chatBot.dependsOn(t)["liveforge"] != "service_started" {
-		t.Errorf("chat-bot depends_on[liveforge] = %q, want service_started", chatBot.dependsOn(t)["liveforge"])
+	if dep, ok := chatBot.dependsOn(t)["liveforge"]; ok {
+		t.Errorf("chat-bot depends_on[liveforge] = %q; liveforge already waits for chat-bot health, so the reverse edge forms a Compose dependency cycle", dep)
 	}
 	if chatBot.Restart == "" {
 		t.Errorf("chat-bot must restart with the stack")
@@ -410,7 +413,10 @@ func TestAIExampleComposeStack(t *testing.T) {
 	if dub.Environment["DUB_MODE"] == "" || dub.Environment["DUB_PORT"] != "9300" {
 		t.Errorf("dub-backend env = %v", dub.Environment)
 	}
-	for _, key := range []string{"TTS_BASE_URL", "TTS_API_KEY", "TTS_MODEL", "TTS_VOICE"} {
+	for _, key := range []string{
+		"TTS_BASE_URL", "TTS_API_KEY", "TTS_MODEL", "TTS_VOICE",
+		"ELEVENLABS_BASE_URL", "ELEVENLABS_API_KEY", "ELEVENLABS_MODEL_ID", "ELEVENLABS_VOICE_ID",
+	} {
 		if _, ok := dub.Environment[key]; !ok {
 			t.Errorf("dub-backend env missing %s", key)
 		}
@@ -493,6 +499,49 @@ func TestAIExampleComposeStack(t *testing.T) {
 		t.Errorf("pipecat-bot must depend on liveforge")
 	}
 
+	realtime := compose.Services["realtime-bot"]
+	if len(realtime.Profiles) != 1 || realtime.Profiles[0] != "realtime" {
+		t.Errorf("realtime-bot profiles = %v, want [realtime]", realtime.Profiles)
+	}
+	if realtime.Build == nil || realtime.Build.Context != "./voice" || realtime.Build.Dockerfile != "Dockerfile.realtime" {
+		t.Errorf("realtime-bot build = %+v, want ./voice Dockerfile.realtime", realtime.Build)
+	}
+	if realtime.Image == "" {
+		t.Errorf("realtime-bot image must be configurable")
+	}
+	for _, key := range []string{
+		"LIVEFORGE_BASE_URL",
+		"TWILIO_ACCOUNT_SID",
+		"TWILIO_AUTH_TOKEN",
+		"REALTIME_PROVIDER",
+		"OPENAI_API_KEY",
+		"OPENAI_REALTIME_MODEL",
+		"GOOGLE_API_KEY",
+		"GEMINI_LIVE_MODEL",
+		"GEMINI_LIVE_VOICE",
+		"VOICE_AGENT_INSTRUCTION",
+		"VOICE_AGENT_GREETING",
+	} {
+		if _, ok := realtime.Environment[key]; !ok {
+			t.Errorf("realtime-bot env missing %s", key)
+		}
+	}
+	if realtime.Environment["LIVEFORGE_BASE_URL"] != "http://liveforge:8090" {
+		t.Errorf("realtime-bot LIVEFORGE_BASE_URL = %q, want http://liveforge:8090", realtime.Environment["LIVEFORGE_BASE_URL"])
+	}
+	if realtime.Environment["PIPECAT_PORT"] != "9200" {
+		t.Errorf("realtime-bot PIPECAT_PORT = %q, want 9200", realtime.Environment["PIPECAT_PORT"])
+	}
+	if !realtime.publishes("9202:9200") {
+		t.Errorf("realtime-bot ports = %v, want 9202:9200", realtime.Ports)
+	}
+	if _, ok := realtime.dependsOn(t)["liveforge"]; !ok {
+		t.Errorf("realtime-bot must depend on liveforge")
+	}
+	if realtime.Restart == "" {
+		t.Errorf("realtime-bot must restart with the stack")
+	}
+
 	// Every build context must contain the referenced Dockerfile so the stack
 	// stays buildable when the compose file is edited.
 	for name, service := range compose.Services {
@@ -523,10 +572,13 @@ func TestAIExampleComposeStack(t *testing.T) {
 		"reframe/reframe_backend.py",
 		"voice/Dockerfile",
 		"voice/Dockerfile.pipecat",
+		"voice/Dockerfile.realtime",
 		"voice/voice_backend.py",
 		"voice/websocket_mini.py",
 		"voice/pipecat_twilio_bot.py",
 		"voice/requirements-pipecat.txt",
+		"voice/pipecat_realtime_bot.py",
+		"voice/requirements-realtime.txt",
 		"liveforge.Dockerfile",
 		"publisher/Dockerfile",
 		".env.example",

@@ -16,6 +16,10 @@
 #
 #   docker compose --profile multilingual up -d --build
 #
+# The optional Pipecat bots that replace the beep voice_backend.py with a real
+# speech agent are behind the "pipecat" and "realtime" profiles (they need
+# provider API keys).
+#
 # The LiveForge image is built from the repository root Dockerfile; it is the
 # same image as the repository's docker-compose.yaml. The stock runtime image
 # has no ffmpeg binary: the default mock analysis backend works on raw encoded
@@ -89,8 +93,9 @@ services:
   # pcm16k audio windows into transcript events that feed the transcript store
   # and the HLS subtitle bridge. "mock" returns deterministic transcript events
   # without a model; "whisper" calls an OpenAI-compatible /audio/transcriptions
-  # endpoint. It listens on 9201 because the optional pipecat-bot publishes
-  # host port 9200.
+  # endpoint; "deepgram" calls Deepgram's pre-recorded /v1/listen endpoint.
+  # It listens on 9201 because the optional pipecat-bot and realtime-bot
+  # publish host ports 9200 and 9202.
   asr-backend:
     image: ${ASR_BACKEND_IMAGE:-liveforge-asr-backend:local}
     build:
@@ -102,6 +107,10 @@ services:
       WHISPER_API_KEY: ${WHISPER_API_KEY:-}
       WHISPER_MODEL: ${WHISPER_MODEL:-whisper-1}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-}
+      DEEPGRAM_BASE_URL: ${DEEPGRAM_BASE_URL:-https://api.deepgram.com}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      DEEPGRAM_LANGUAGE: ${DEEPGRAM_LANGUAGE:-}
     ports:
       - "9201:9201"
     restart: unless-stopped
@@ -128,9 +137,9 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
     ports:
       - "9400:9400"
-    depends_on:
-      liveforge:
-        condition: service_started
+    # No depends_on: liveforge waits for chat-bot health, so a reverse edge
+    # would be a Compose dependency cycle. chat-bot only calls the API when a
+    # webhook arrives, after liveforge is running.
     restart: unless-stopped
 
   # Optional multilingual dubbing stack, behind the "multilingual" profile:
@@ -151,6 +160,10 @@ services:
       TTS_API_KEY: ${TTS_API_KEY:-}
       TTS_MODEL: ${TTS_MODEL:-tts-1}
       TTS_VOICE: ${TTS_VOICE:-alloy}
+      ELEVENLABS_BASE_URL: ${ELEVENLABS_BASE_URL:-https://api.elevenlabs.io}
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_MODEL_ID: ${ELEVENLABS_MODEL_ID:-eleven_multilingual_v2}
+      ELEVENLABS_VOICE_ID: ${ELEVENLABS_VOICE_ID:-21m00Tcm4TlvDq8ikWAM}
     ports:
       - "9300:9300"
     restart: unless-stopped
@@ -230,6 +243,39 @@ services:
       PIPECAT_PORT: "9200"
     ports:
       - "9200:9200"
+    depends_on:
+      - liveforge
+    restart: unless-stopped
+
+  # Optional Pipecat speech-to-speech bot: OpenAI Realtime or Gemini Live
+  # behind the same Twilio serializer, so there is no separate STT/LLM/TTS
+  # chain. It is behind the "realtime" profile because it needs one provider
+  # API key and a heavier image:
+  #   docker compose --profile realtime up -d --build realtime-bot
+  # Then point voiceai.endpoint at ws://realtime-bot:9200/voice and set
+  # REALTIME_PROVIDER=openai with OPENAI_API_KEY or REALTIME_PROVIDER=gemini
+  # with GOOGLE_API_KEY in .env.
+  realtime-bot:
+    profiles: ["realtime"]
+    image: ${REALTIME_BOT_IMAGE:-liveforge-realtime-bot:local}
+    build:
+      context: ./voice
+      dockerfile: Dockerfile.realtime
+    environment:
+      LIVEFORGE_BASE_URL: http://liveforge:8090
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      REALTIME_PROVIDER: ${REALTIME_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-}
+      GEMINI_LIVE_VOICE: ${GEMINI_LIVE_VOICE:-}
+      VOICE_AGENT_INSTRUCTION: ${VOICE_AGENT_INSTRUCTION:-}
+      VOICE_AGENT_GREETING: ${VOICE_AGENT_GREETING:-}
+      PIPECAT_PORT: "9200"
+    ports:
+      - "9202:9200"
     depends_on:
       - liveforge
     restart: unless-stopped

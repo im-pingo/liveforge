@@ -24,6 +24,24 @@ MCP is a management control plane, not a media transport. Tool calls and resourc
 
 The server does not issue or require `Mcp-Session-Id`. Each request is independent: every POST builds a fresh `mcp.Server` for the authenticated principal, so the advertised tools, resources, and prompts always match the caller's role and the modules loaded at that moment.
 
+## Protocol 2026-07-28 Alignment
+
+The `2026-07-28` revision (SEP-2575) replaces the `initialize` handshake with a stateless model. The endpoint is built on go-sdk v1.9.1, which implements that revision, and the table records how each part is handled.
+
+| Area | LiveForge behavior |
+| --- | --- |
+| Stateless lifecycle | Supported. The handler sets `StreamableHTTPOptions{Stateless: true}`, which the SDK requires before it serves `2026-07-28`. There is no `initialize`/`notifications/initialized` handshake on that version; clients negotiate an earlier version by sending `initialize` and the server answers with the version it accepts. Each `2026-07-28` request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `_meta`. The SDK validates the `Mcp-Protocol-Version`, `Mcp-Method`, and `Mcp-Name` headers against the body. |
+| `server/discover` | Served by the SDK on the same endpoint. It reports the supported protocol versions, the capabilities of the per-request server (which reflect the caller's role and loaded modules), the instructions, and the implementation name and version. Older clients keep using `initialize`. |
+| Multi-round-trip input (MRTR) | Supported for `liveforge_kick_publisher`, `liveforge_dial_voice_call`, and `liveforge_hangup_voice_call`. The first call returns `inputRequests.confirm` with `requestState`; the retry echoes both and the answer. See [Confirmation Through Multi-Round-Trip Input](#confirmation-through-multi-round-trip-input). |
+| `subscriptions/listen` | Supported for the resource URIs listed under [Subscriptions](#subscriptions). The stream starts with `notifications/subscriptions/acknowledged`, then each change arrives as `notifications/resources/updated`. Legacy `resources/subscribe` is not offered. |
+| OAuth protected-resource metadata (RFC 9728) | Opt-in through `api.oauth`. When enabled, the well-known endpoints publish `authorization_servers` and `scopes_supported`, and `401`/`403` responses carry the `WWW-Authenticate` challenge. See [OAuth Protected Resource Metadata](#oauth-protected-resource-metadata). |
+| Client ID Metadata Documents (CIMD) and issuer validation | Not performed by LiveForge. LiveForge is the resource server only: client registration through CIMD, authorization-server issuer validation (such as the RFC 9207 `iss` parameter), and token issuance belong to the authorization server that `authorization_servers` names. LiveForge does not fetch client metadata documents; it validates the bearer token it receives and checks `api.auth.tokens[].resources` against the request's resource identifier (RFC 8707). |
+| Caching hints | The SDK attaches the `2026-07-28` cache fields to list and discover results with the protocol default `cacheScope: "public"` and no `ttlMs` override, because LiveForge does not set `ServerOptions.SetCacheable`. Do not cache beyond the request: tool and resource results depend on the caller's role, modules, and live stream state. |
+| `ping` | Removed by `2026-07-28` (SEP-2575); the SDK returns `MethodNotFound` locally for that version. The endpoint is stateless, so no keepalive is needed. |
+| MCP Tasks | Not supported. go-sdk v1.9.1 has no Tasks API, so there is no `tasks/*` method. Slow operations stay bounded and synchronous (`liveforge_snapshot`, 15 seconds) or return immediately with a session identifier (analysis sessions). |
+| MCP Apps / UI extensions | Not implemented. The endpoint returns tools, JSON resources, prompts, and notifications only; there are no `ui://` resources or widgets. The Console is server-rendered HTML outside MCP. |
+| Sampling and roots | Not requested. LiveForge never sends `sampling/createMessage` or `roots/list`; every tool result is computed server-side. Elicitation is used only for the MRTR confirmation above. |
+
 ## Tools
 
 | Tool | Required permission | Roles | Behavior |
@@ -109,6 +127,38 @@ Notifications are driven by the internal event bus:
 - transcript updates notify `liveforge://transcripts/<stream_key>`.
 
 The endpoint stays stateless: the open listen stream is served by the per-request server that handled that POST, and the hub tracks listeners by server instance until the stream closes or the client unsubscribes. Delivery is bounded by a 5-second write timeout per notification; a slow or dead subscriber never blocks the event bus.
+
+### Stream Lifecycle Subscription Example
+
+`examples/mcp/subscribe_streams.py` is a standard-library client that opens one `subscriptions/listen` stream and prints stream lifecycle events without polling. Run it in one terminal, then publish to a stream key, for example with `ffmpeg -re -i sample.mp4 -c copy -f flv rtmp://127.0.0.1:1935/live/demo`:
+
+```bash
+export LIVEFORGE_MCP_URL=http://127.0.0.1:8090/mcp
+export LIVEFORGE_API_TOKEN=operator-token
+
+python3 examples/mcp/subscribe_streams.py liveforge://streams liveforge://streams/live/demo
+```
+
+Each event prints one line, and the stream ends with `ended` when the server closes the listen request with a result:
+
+```
+acknowledged liveforge://streams liveforge://streams/live/demo
+update liveforge://streams
+update liveforge://streams/live/demo
+ended
+```
+
+- With no URI argument the script subscribes to `liveforge://streams`. URIs outside the server allowlist are rejected locally with exit code `2` before any request is sent.
+- `--json` prints each JSON-RPC message (acknowledgment, update notifications, final result) as one JSON line, including `params.uri` and `_meta.subscriptionId`.
+- Each request carries `Mcp-Protocol-Version: 2026-07-28`, `Mcp-Method: subscriptions/listen`, and `_meta` with `io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`, and `io.modelcontextprotocol/clientInfo`.
+- Exit codes: `0` when the server ends the subscription, `1` on an HTTP, JSON-RPC, or connection error (including a stream that closes without a result), `2` on invalid usage, and `130` on interrupt.
+- The script does not reconnect. The endpoint is stateless, so run it again after a disconnect.
+
+Standard-library tests cover the request shape, SSE framing, the URI allowlist, and a subprocess run:
+
+```bash
+python3 -m unittest discover -s examples/mcp/tests -v
+```
 
 ## Prompts
 
@@ -197,6 +247,8 @@ CGO_ENABLED=0 go test ./module/api -run 'TestMCP' -count=1
 
 - Stateless Streamable HTTP only. GET streams are not used; subscriptions use `subscriptions/listen` POST streams.
 - The MCP Tasks extension for long-running tool calls is not supported: go-sdk v1.9.1 has no Tasks API. Slow operations stay bounded and synchronous (snapshot 15 seconds) or return immediately with a session identifier (analysis sessions).
+- MCP Apps, sampling, and roots are not implemented; see [Protocol 2026-07-28 Alignment](#protocol-2026-07-28-alignment). Elicitation appears only in the MRTR confirmation.
+- LiveForge is an OAuth resource server, not an authorization server: CIMD, issuer validation, and token issuance belong to the authorization server named in `api.oauth.authorization_servers`.
 - Tools return management metadata. `liveforge_snapshot` is the only tool that returns media (bounded image content); audio clips and other media require the capture content endpoint or the media protocols.
 - Optional module tools and resources appear and disappear with module registration; there is no runtime registry beyond the loaded modules.
 - MCP tool calls do not replace the REST API, Console, or OpenAPI contract.

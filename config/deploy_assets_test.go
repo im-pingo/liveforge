@@ -276,6 +276,7 @@ func TestReleaseWorkflowSignsAndPublishesSBOMs(t *testing.T) {
 		"cosign sign --yes",
 		"cosign sign-blob --yes --bundle",
 		"anchore/sbom-action@",
+		"ghcr.io/im-pingo/liveforge-realtime-bot:${{ steps.tag.outputs.version }}",
 		"liveforge-image.spdx.json",
 		"liveforge-source.spdx.json",
 		"SHA256SUMS",

@@ -5,7 +5,7 @@ LiveForge posts bounded analysis jobs to ``POST /analyze``. This example
 implements the job contract for audio-only 16 kHz PCM jobs (``audio_format:
 pcm16k``) and returns ``transcript`` events that the transcript module
 collects, the subtitle bridge copies into per-language HLS subtitle tracks,
-and the dub publisher can translate. Two modes:
+and the dub publisher can translate. Three modes:
 
 ``mock``
     Deterministic transcript events derived from the job metadata. No model,
@@ -15,10 +15,15 @@ and the dub publisher can translate. Two modes:
     OpenAI-compatible ``/audio/transcriptions`` endpoint (Whisper, or a local
     whisper.cpp / faster-whisper server that speaks the same API), then turns
     the verbose JSON reply into bounded transcript events.
+``deepgram``
+    Posts the WAV container to Deepgram's pre-recorded ``POST /v1/listen``
+    API and turns the utterance (or channel alternative) reply into bounded
+    transcript events. The same request works against Deepgram-compatible
+    self-hosted endpoints through ``DEEPGRAM_BASE_URL``.
 
 Environment variables:
 
-``ASR_MODE``             ``mock`` (default) or ``whisper``
+``ASR_MODE``             ``mock`` (default), ``whisper``, or ``deepgram``
 ``ASR_BIND``             listen address (default ``0.0.0.0``)
 ``ASR_PORT``             listen port (default ``9200``)
 ``ASR_MAX_BODY_BYTES``   request body bound in bytes (default 16777216)
@@ -28,6 +33,11 @@ Environment variables:
 ``WHISPER_LANGUAGE``     optional language hint, for example ``en`` or ``ja``
 ``WHISPER_PROMPT``       optional decoding prompt (names, domain words)
 ``WHISPER_TIMEOUT``      upstream timeout in seconds (default 60)
+``DEEPGRAM_BASE_URL``    Deepgram API root (default https://api.deepgram.com)
+``DEEPGRAM_API_KEY``     Deepgram API key, sent as ``Authorization: Token`` (never logged)
+``DEEPGRAM_MODEL``       request model (default ``nova-3``)
+``DEEPGRAM_LANGUAGE``    optional language hint, for example ``en`` or ``multi``
+``DEEPGRAM_TIMEOUT``     upstream timeout in seconds (default 60)
 
 Endpoints:
 
@@ -47,6 +57,7 @@ import os
 import signal
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import wave
@@ -77,6 +88,11 @@ class Config:
     whisper_language: str = ""
     whisper_prompt: str = ""
     whisper_timeout: float = 60.0
+    deepgram_base_url: str = "https://api.deepgram.com"
+    deepgram_api_key: str = ""
+    deepgram_model: str = "nova-3"
+    deepgram_language: str = ""
+    deepgram_timeout: float = 60.0
 
     @classmethod
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> "Config":
@@ -96,11 +112,14 @@ class Config:
                 raise ValueError(f"{name} must be a number, got {raw!r}") from exc
 
         mode = text("ASR_MODE", "mock").lower()
-        if mode not in ("mock", "whisper"):
-            raise ValueError(f"ASR_MODE must be mock or whisper, got {mode!r}")
+        if mode not in ("mock", "whisper", "deepgram"):
+            raise ValueError(f"ASR_MODE must be mock, whisper, or deepgram, got {mode!r}")
         timeout = number("WHISPER_TIMEOUT", 60.0, float)
         if timeout <= 0:
             raise ValueError("WHISPER_TIMEOUT must be positive")
+        deepgram_timeout = number("DEEPGRAM_TIMEOUT", 60.0, float)
+        if deepgram_timeout <= 0:
+            raise ValueError("DEEPGRAM_TIMEOUT must be positive")
         return cls(
             mode=mode,
             bind=text("ASR_BIND", "0.0.0.0"),
@@ -112,6 +131,11 @@ class Config:
             whisper_language=text("WHISPER_LANGUAGE", ""),
             whisper_prompt=text("WHISPER_PROMPT", ""),
             whisper_timeout=timeout,
+            deepgram_base_url=text("DEEPGRAM_BASE_URL", "https://api.deepgram.com").rstrip("/"),
+            deepgram_api_key=env.get("DEEPGRAM_API_KEY", "").strip(),
+            deepgram_model=text("DEEPGRAM_MODEL", "nova-3"),
+            deepgram_language=text("DEEPGRAM_LANGUAGE", ""),
+            deepgram_timeout=deepgram_timeout,
         )
 
 
@@ -445,18 +469,200 @@ def extract_events(reply: Dict[str, Any], job: Dict[str, Any], cfg: Config) -> L
     return events
 
 
+def build_deepgram_url(cfg: Config) -> str:
+    """Return the pre-recorded listen URL with the configured options."""
+    params: List[Tuple[str, str]] = [
+        ("model", cfg.deepgram_model),
+        ("smart_format", "true"),
+        ("punctuate", "true"),
+        ("utterances", "true"),
+    ]
+    if cfg.deepgram_language:
+        params.append(("language", cfg.deepgram_language))
+    return cfg.deepgram_base_url + "/v1/listen?" + urllib.parse.urlencode(params)
+
+
+def call_deepgram(wav: bytes, cfg: Config) -> Dict[str, Any]:
+    """POST the WAV audio to Deepgram's pre-recorded listen endpoint."""
+    headers = {"Content-Type": "audio/wav", "Accept": "application/json"}
+    if cfg.deepgram_api_key:
+        headers["Authorization"] = f"Token {cfg.deepgram_api_key}"
+    request = urllib.request.Request(
+        build_deepgram_url(cfg),
+        data=wav,
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=cfg.deepgram_timeout) as response:
+            payload = response.read(MAX_UPSTREAM_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise BackendError(f"upstream returned HTTP {exc.code}", status=502) from exc
+    except TimeoutError as exc:
+        raise BackendError("upstream request timed out", status=504) from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, TimeoutError):
+            raise BackendError("upstream request timed out", status=504) from exc
+        raise BackendError("upstream request failed", status=502) from exc
+    if len(payload) > MAX_UPSTREAM_BYTES:
+        raise BackendError("upstream response exceeds the size limit", status=502)
+    try:
+        decoded = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise BackendError("upstream returned invalid JSON", status=502) from exc
+    if not isinstance(decoded, dict):
+        raise BackendError("upstream response must be a JSON object", status=502)
+    return decoded
+
+
+def _deepgram_offset_ms(value: Any) -> Optional[int]:
+    """Convert a Deepgram seconds offset to milliseconds, keeping negatives."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return int(round(number * 1000))
+
+
+def _unit_confidence(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return round(min(1.0, max(0.0, number)), 4)
+
+
+def _deepgram_language(channel: Dict[str, Any], cfg: Config) -> str:
+    raw = channel.get("detected_language")
+    value = raw.strip() if isinstance(raw, str) else ""
+    if not value:
+        value = cfg.deepgram_language
+    return _truncate_bytes(value, MAX_LANGUAGE)
+
+
+def extract_deepgram_events(reply: Dict[str, Any], job: Dict[str, Any], cfg: Config) -> List[Dict[str, Any]]:
+    """Turn a Deepgram listen reply into bounded transcript events."""
+    results = reply.get("results")
+    if not isinstance(results, dict):
+        raise BackendError("upstream response is missing results", status=502)
+    window = job["window"]
+    window_start = window["start_ms"]
+    window_end = window["end_ms"]
+    channels = results.get("channels")
+    channel: Dict[str, Any] = {}
+    if isinstance(channels, list) and channels and isinstance(channels[0], dict):
+        channel = channels[0]
+    language = _deepgram_language(channel, cfg)
+
+    def clamped(start_ms: int, end_ms: int) -> Tuple[int, int]:
+        return (
+            min(max(start_ms, window_start), window_end),
+            min(max(end_ms, window_start), window_end),
+        )
+
+    events: List[Dict[str, Any]] = []
+    utterances = results.get("utterances")
+    if isinstance(utterances, list) and window_end > window_start:
+        for utterance in utterances:
+            if len(events) >= MAX_EVENTS:
+                break
+            if not isinstance(utterance, dict):
+                continue
+            text = _clean_text(utterance.get("transcript"))
+            if not text:
+                continue
+            start = _deepgram_offset_ms(utterance.get("start"))
+            end = _deepgram_offset_ms(utterance.get("end"))
+            start_ms, end_ms = clamped(
+                window_start if start is None else window_start + start,
+                window_end if end is None else window_start + end,
+            )
+            if end_ms <= start_ms:
+                continue
+            events.append(
+                _transcript_event(
+                    job,
+                    len(events),
+                    text,
+                    start_ms,
+                    end_ms,
+                    language,
+                    confidence=_unit_confidence(utterance.get("confidence")),
+                )
+            )
+    if not events and window_end > window_start:
+        alternatives = channel.get("alternatives")
+        alternative = (
+            alternatives[0]
+            if isinstance(alternatives, list) and alternatives and isinstance(alternatives[0], dict)
+            else {}
+        )
+        text = _clean_text(alternative.get("transcript"))
+        if text:
+            start_ms = window_start
+            end_ms = window_end
+            words = alternative.get("words")
+            if isinstance(words, list):
+                offsets = []
+                for word in words:
+                    if not isinstance(word, dict):
+                        continue
+                    word_start = _deepgram_offset_ms(word.get("start"))
+                    word_end = _deepgram_offset_ms(word.get("end"))
+                    if word_start is not None and word_end is not None and word_end > word_start:
+                        offsets.append((word_start, word_end))
+                if offsets:
+                    start_ms, end_ms = clamped(
+                        window_start + offsets[0][0],
+                        window_start + max(offset[1] for offset in offsets),
+                    )
+            if end_ms > start_ms:
+                events.append(
+                    _transcript_event(
+                        job,
+                        0,
+                        text,
+                        start_ms,
+                        end_ms,
+                        language,
+                        confidence=_unit_confidence(alternative.get("confidence")),
+                    )
+                )
+    return events
+
+
+def _model_name(cfg: Config) -> str:
+    if cfg.mode == "deepgram":
+        return cfg.deepgram_model
+    return cfg.whisper_model
+
+
+def _upstream_settings(cfg: Config) -> Tuple[str, str]:
+    if cfg.mode == "deepgram":
+        return cfg.deepgram_base_url, cfg.deepgram_api_key
+    return cfg.whisper_base_url, cfg.whisper_api_key
+
+
 def analyze_job(job: Dict[str, Any], cfg: Config) -> Dict[str, Any]:
     """Run the configured mode and return the response document."""
     validate_asr_job(job)
-    if cfg.mode == "whisper":
+    if cfg.mode in ("whisper", "deepgram"):
         pcm = collect_pcm(job)
         if not pcm:
             return {"events": []}
         wav = build_wav(pcm)
-        reply = call_whisper(wav, cfg)
-        events = extract_events(reply, job, cfg)
+        if cfg.mode == "deepgram":
+            reply = call_deepgram(wav, cfg)
+            events = extract_deepgram_events(reply, job, cfg)
+        else:
+            reply = call_whisper(wav, cfg)
+            events = extract_events(reply, job, cfg)
         logging.info(
-            "whisper job=%s stream=%s samples=%d events=%d",
+            "%s job=%s stream=%s samples=%d events=%d",
+            cfg.mode,
             job.get("job_id", "?"),
             job.get("stream_key", "?"),
             len(pcm) // 2,
@@ -497,7 +703,7 @@ class ASRHandler(BaseHTTPRequestHandler):
         if path == "/healthz":
             self._send_json(
                 200,
-                {"status": "ok", "mode": self.config.mode, "model": self.config.whisper_model},
+                {"status": "ok", "mode": self.config.mode, "model": _model_name(self.config)},
             )
             return
         self._send_json(404, {"error": "not found"})
@@ -570,14 +776,15 @@ def main() -> int:
         logging.error("bind failed: %s", exc)
         return 1
     bound_host, bound_port = server.server_address[:2]
+    upstream_url, upstream_key = _upstream_settings(config)
     logging.info(
         "asr backend listening on http://%s:%d (mode=%s model=%s upstream=%s key=%s)",
         bound_host,
         bound_port,
         config.mode,
-        config.whisper_model,
-        config.whisper_base_url,
-        "set" if config.whisper_api_key else "unset",
+        _model_name(config),
+        upstream_url,
+        "set" if upstream_key else "unset",
     )
 
     def _stop_on_sigterm(signum: int, frame: Any) -> None:

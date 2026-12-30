@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import unittest
+import urllib.parse
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -78,6 +79,7 @@ class FakeHTTPUpstream:
                     "method": method,
                     "path": self.path,
                     "authorization": self.headers.get("Authorization"),
+                    "xi_api_key": self.headers.get("xi-api-key"),
                     "content_type": self.headers.get("Content-Type"),
                     "accept": self.headers.get("Accept"),
                     "body": raw,
@@ -178,6 +180,29 @@ class BackendConfigTests(unittest.TestCase):
         self.assertEqual(cfg.tts_model, "tts-1")
         self.assertEqual(cfg.tts_voice, "alloy")
         self.assertEqual(cfg.tts_timeout, 30.0)
+        self.assertEqual(cfg.elevenlabs_base_url, "https://api.elevenlabs.io")
+        self.assertEqual(cfg.elevenlabs_api_key, "")
+        self.assertEqual(cfg.elevenlabs_model_id, "eleven_multilingual_v2")
+        self.assertEqual(cfg.elevenlabs_voice_id, "21m00Tcm4TlvDq8ikWAM")
+        self.assertEqual(cfg.elevenlabs_timeout, 30.0)
+
+    def test_elevenlabs_overrides(self):
+        cfg = dub_backend.Config.from_env(
+            {
+                "DUB_MODE": "ElevenLabs",
+                "ELEVENLABS_BASE_URL": "http://127.0.0.1:5678/",
+                "ELEVENLABS_API_KEY": " el-key ",
+                "ELEVENLABS_MODEL_ID": "eleven_turbo_v2_5",
+                "ELEVENLABS_VOICE_ID": "JBFqnCBsd6RMkjVDRZzb",
+                "ELEVENLABS_TIMEOUT": "12",
+            }
+        )
+        self.assertEqual(cfg.mode, "elevenlabs")
+        self.assertEqual(cfg.elevenlabs_base_url, "http://127.0.0.1:5678")
+        self.assertEqual(cfg.elevenlabs_api_key, "el-key")
+        self.assertEqual(cfg.elevenlabs_model_id, "eleven_turbo_v2_5")
+        self.assertEqual(cfg.elevenlabs_voice_id, "JBFqnCBsd6RMkjVDRZzb")
+        self.assertEqual(cfg.elevenlabs_timeout, 12.0)
 
     def test_overrides(self):
         cfg = dub_backend.Config.from_env(
@@ -208,6 +233,10 @@ class BackendConfigTests(unittest.TestCase):
             dub_backend.Config.from_env({"DUB_MODE": "bogus"})
         with self.assertRaises(ValueError):
             dub_backend.Config.from_env({"TTS_TIMEOUT": "0"})
+        with self.assertRaises(ValueError):
+            dub_backend.Config.from_env({"ELEVENLABS_TIMEOUT": "0"})
+        with self.assertRaises(ValueError):
+            dub_backend.Config.from_env({"ELEVENLABS_TIMEOUT": "soon"})
         with self.assertRaises(ValueError):
             dub_backend.Config.from_env({"DUB_PORT": "nope"})
 
@@ -422,6 +451,152 @@ class BackendOpenAITests(unittest.TestCase):
         cfg = self.openai_config(f"http://127.0.0.1:{free_port()}", tts_timeout=1.0)
         with self.assertRaises(dub_backend.BackendError) as ctx:
             dub_backend.call_tts("hello", "", cfg)
+        self.assertEqual(ctx.exception.status, 502)
+
+
+class BackendElevenLabsTests(unittest.TestCase):
+    def elevenlabs_config(self, base_url: str, **overrides) -> dub_backend.Config:
+        cfg = dub_backend.Config(
+            mode="elevenlabs",
+            bind="127.0.0.1",
+            elevenlabs_base_url=base_url,
+            elevenlabs_api_key="el-test-key",
+            elevenlabs_model_id="eleven_multilingual_v2",
+            elevenlabs_voice_id="21m00Tcm4TlvDq8ikWAM",
+            elevenlabs_timeout=5.0,
+        )
+        for name, value in overrides.items():
+            setattr(cfg, name, value)
+        return cfg
+
+    def test_elevenlabs_roundtrip_raw_pcm(self):
+        pcm = tone_pcm(1600)
+
+        def respond(record):
+            return 200, pcm, "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                status, headers, body = post_dub(
+                    port,
+                    {"text": "hello", "language": "ja", "voice": "JBFqnCBsd6RMkjVDRZzb", "start_ms": 1000, "end_ms": 2000},
+                )
+            self.assertEqual(status, 200, body)
+            self.assertEqual(headers.get("Content-Type"), "audio/wav")
+            rate, channels, frames, wav_data = wav_pcm(body)
+            self.assertEqual((rate, channels, frames), (16000, 1, 1600))
+            self.assertEqual(wav_data, pcm)
+            self.assertEqual(len(upstream.requests), 1)
+            request = upstream.requests[0]
+            parsed = urllib.parse.urlsplit(request["path"])
+            self.assertEqual(parsed.path, "/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb")
+            self.assertEqual(parsed.query, "output_format=pcm_16000")
+            self.assertEqual(request["xi_api_key"], "el-test-key")
+            self.assertIsNone(request["authorization"])
+            self.assertEqual(request["content_type"], "application/json")
+            self.assertEqual(request["accept"], "audio/pcm")
+            self.assertEqual(
+                json.loads(request["body"]),
+                {"text": "hello", "model_id": "eleven_multilingual_v2"},
+            )
+
+    def test_elevenlabs_default_voice_odd_pcm_padding_and_no_key(self):
+        def respond(record):
+            return 200, b"\x01\x02\x03", "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url, elevenlabs_api_key="")
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hi"})
+                health_status, _, health_body = http_request(port, "GET", "/healthz")
+            self.assertEqual(status, 200, body)
+            request = upstream.requests[0]
+            self.assertEqual(urllib.parse.urlsplit(request["path"]).path, "/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM")
+            self.assertIsNone(request["xi_api_key"])
+            rate, channels, frames, wav_data = wav_pcm(body)
+            self.assertEqual((rate, channels, frames), (16000, 1, 1))
+            self.assertEqual(wav_data, b"\x01\x02")
+            self.assertEqual(health_status, 200)
+            self.assertEqual(
+                json.loads(health_body),
+                {"status": "ok", "mode": "elevenlabs", "model": "eleven_multilingual_v2", "voice": "21m00Tcm4TlvDq8ikWAM"},
+            )
+
+    def test_elevenlabs_accepts_wav_response(self):
+        audio = make_wav(tone_pcm(160), rate=16000)
+
+        def respond(record):
+            return 200, audio, "audio/wav"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hello"})
+            self.assertEqual(status, 200, body)
+            self.assertEqual(body, audio)
+
+    def test_elevenlabs_rejects_invalid_voice(self):
+        def respond(record):
+            return 200, tone_pcm(16), "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                for voice in ("../bogus", "bad voice", "v" * 65):
+                    with self.subTest(voice=voice):
+                        status, _, body = post_dub(port, {"text": "hello", "voice": voice})
+                        self.assertEqual(status, 422, body)
+            self.assertEqual(upstream.requests, [])
+
+    def test_elevenlabs_empty_response_is_502(self):
+        def respond(record):
+            return 200, b"", "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hello"})
+        self.assertEqual(status, 502, body)
+        self.assertIn(b"empty", body.lower())
+
+    def test_elevenlabs_oversized_response_is_502(self):
+        def respond(record):
+            return 200, b"\x00" * (dub_backend.MAX_AUDIO_BYTES + 1), "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hello"})
+        self.assertEqual(status, 502, body)
+        self.assertIn(b"size limit", body)
+
+    def test_elevenlabs_upstream_errors(self):
+        def respond(record):
+            return 401, {"detail": "invalid api key"}, "application/json"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url)
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hello"})
+        self.assertEqual(status, 502)
+        self.assertIn(b"HTTP 401", body)
+
+    def test_elevenlabs_timeout(self):
+        def respond(record):
+            time.sleep(1.0)
+            return 200, tone_pcm(16), "audio/pcm"
+
+        with FakeHTTPUpstream(respond) as upstream:
+            cfg = self.elevenlabs_config(upstream.base_url, elevenlabs_timeout=0.2)
+            with running_dub_server(cfg) as port:
+                status, _, body = post_dub(port, {"text": "hello"})
+        self.assertEqual(status, 504, body)
+
+    def test_elevenlabs_unreachable(self):
+        cfg = self.elevenlabs_config(f"http://127.0.0.1:{free_port()}", elevenlabs_timeout=1.0)
+        with self.assertRaises(dub_backend.BackendError) as ctx:
+            dub_backend.call_elevenlabs("hello", "", cfg)
         self.assertEqual(ctx.exception.status, 502)
 
 

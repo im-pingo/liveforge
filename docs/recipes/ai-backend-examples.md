@@ -1,27 +1,30 @@
 # Reference AI Backend Examples
 
-`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library: an analysis backend, a Whisper-compatible speech recognition (ASR) backend, a text-to-speech dubbing backend with a companion-stream publisher, a chat bot and moderation backend, a vertical reframe CLI, and the voice backend.
+`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library: an analysis backend, a Whisper- and Deepgram-compatible speech recognition (ASR) backend, an OpenAI- and ElevenLabs-compatible text-to-speech dubbing backend with a companion-stream publisher, a chat bot and moderation backend, a vertical reframe CLI, and the voice backend. Optional Pipecat bots (a separate STT/LLM/TTS chain and a single speech-to-speech realtime model) show the Twilio-compatible bridge with third-party packages.
 
-The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-asr-backend`, `ghcr.io/im-pingo/liveforge-dub-backend`, `ghcr.io/im-pingo/liveforge-dub-publisher`, `ghcr.io/im-pingo/liveforge-voice-backend`, `ghcr.io/im-pingo/liveforge-demo-publisher`, and `ghcr.io/im-pingo/liveforge-chat-bot` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`, `DUB_PUBLISHER_IMAGE`, `VOICE_BACKEND_IMAGE`, `PUBLISHER_IMAGE`, or `CHAT_BOT_IMAGE` with `docker compose up -d --no-build`.
+The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-asr-backend`, `ghcr.io/im-pingo/liveforge-dub-backend`, `ghcr.io/im-pingo/liveforge-dub-publisher`, `ghcr.io/im-pingo/liveforge-voice-backend`, `ghcr.io/im-pingo/liveforge-demo-publisher`, `ghcr.io/im-pingo/liveforge-chat-bot`, and `ghcr.io/im-pingo/liveforge-realtime-bot` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`, `DUB_PUBLISHER_IMAGE`, `VOICE_BACKEND_IMAGE`, `PUBLISHER_IMAGE`, `CHAT_BOT_IMAGE`, or `REALTIME_BOT_IMAGE` with `docker compose up -d --no-build`. See [voice agent quickstart](voice-agent-quickstart.md) for a published-image walkthrough.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
-| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `asr-backend`, `voice-backend`, `chat-bot`, the sample `publisher`, the optional `multilingual` profile (`dub-backend`, `dub-publisher`), and the optional `pipecat-bot` profile |
+| `docker-compose.yaml` | `liveforge`, `analyze-backend`, `asr-backend`, `voice-backend`, `chat-bot`, the sample `publisher`, the optional `multilingual` profile (`dub-backend`, `dub-publisher`), and the optional `pipecat-bot` and `realtime-bot` profiles |
 | `liveforge.example.yaml` | LiveForge configuration wired to the example services |
 | `liveforge.Dockerfile` | Optional derivative of the stock LiveForge image with the `ffmpeg` CLI installed |
-| `.env.example` | Copy to `.env`; holds optional OpenAI, Whisper, TTS, Twilio, and chat bot settings |
+| `.env.example` | Copy to `.env`; holds optional OpenAI, Whisper, Deepgram, TTS, ElevenLabs, realtime provider, Twilio, and chat bot settings |
 | `analyze/analyze_backend.py` | `POST /analyze` analysis job backend with `mock` and `vlm` modes |
-| `asr/asr_backend.py` | `POST /analyze` speech recognition backend with `mock` and `whisper` modes |
+| `asr/asr_backend.py` | `POST /analyze` speech recognition backend with `mock`, `whisper`, and `deepgram` modes |
 | `chatbot/chat_bot.py` | `POST /webhook` reply bot and `POST /moderate` classifier with `mock` and `openai` modes |
-| `dub/dub_backend.py` | `POST /dub` text-to-speech backend with `mock` and `openai` modes |
+| `dub/dub_backend.py` | `POST /dub` text-to-speech backend with `mock`, `openai`, and `elevenlabs` modes |
 | `dub/dub_publisher.py` | Companion-stream publisher that dubs transcript segments onto `<stream>@dub-<language>` |
 | `reframe/reframe_backend.py` | Vertical reframe CLI for capture and highlight clips (external `ffmpeg` and `ffprobe`) |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both the `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
-| `voice/pipecat_twilio_bot.py` | Optional Pipecat `TwilioFrameSerializer` bot |
+| `voice/pipecat_twilio_bot.py` | Optional Pipecat `TwilioFrameSerializer` bot (Deepgram STT + LLM + Cartesia TTS) |
+| `voice/pipecat_realtime_bot.py` | Optional Pipecat speech-to-speech bot (OpenAI Realtime or Gemini Live) |
+| `voice/requirements-pipecat.txt`, `voice/requirements-realtime.txt` | Pinned packages for the Pipecat bots |
+| `voice/Dockerfile.pipecat`, `voice/Dockerfile.realtime` | Images for the Pipecat bots |
 | `tests/` | Standard-library `unittest` suites for all backends and the reframe CLI |
 
 ## Quick Start
@@ -40,6 +43,7 @@ The default stack runs the mock analyze and mock ASR backends, so the transcript
 docker compose -f examples/ai-backends/docker-compose.yaml config --quiet
 docker compose -f examples/ai-backends/docker-compose.yaml --profile multilingual config --quiet
 docker compose -f examples/ai-backends/docker-compose.yaml --profile pipecat config --quiet
+docker compose -f examples/ai-backends/docker-compose.yaml --profile realtime config --quiet
 go test ./config -run TestAIExample -count=1
 ```
 
@@ -54,6 +58,7 @@ go test ./config -run TestAIExample -count=1
 | `dub-publisher` (profile `multilingual`) | none | Publishes `rtmp://liveforge:1935/live/demo@dub-ja` |
 | `publisher` | none | Loops a synthetic H.264/AAC stream to `rtmp://liveforge:1935/live/demo` |
 | `pipecat-bot` (profile `pipecat`) | 9200 | `ws://127.0.0.1:9200/voice`, `GET /healthz` |
+| `realtime-bot` (profile `realtime`) | 9202 | `ws://127.0.0.1:9202/voice`, `GET /healthz` |
 
 ## Example Configuration
 
@@ -116,13 +121,14 @@ Once the derivative image is in use and the analyze backend runs in `vlm` mode, 
 - `POST /analyze` accepts a bounded analysis job and returns `{"events": [...]}`; each event has `type: "transcript"` and a `data` object with `language`, optional `speaker` and `segment_id`, and `final` (`final: false` is ignored by the transcript module). `GET /healthz` returns `{"status":"ok","mode":...,"model":...}`.
 - `mock` (default) derives deterministic transcript events from the job metadata without a model or network call.
 - `whisper` wraps the decoded PCM frames in a WAV container and posts it as `multipart/form-data` to an OpenAI-compatible `/audio/transcriptions` endpoint (Whisper, or a local whisper.cpp or faster-whisper server that speaks the same API), then turns the verbose JSON segments into bounded transcript events whose offsets are relative to the job window.
+- `deepgram` posts the WAV container to Deepgram's pre-recorded `POST /v1/listen` endpoint (`model`, `smart_format=true`, `punctuate=true`, `utterances=true`, optional `language`) with `Authorization: Token <key>` and `Content-Type: audio/wav`. Utterances become transcript events with offsets relative to the job window; when a reply has no utterances, the first channel alternative's transcript is used and its word timings bound the event when present. `results.channels[0].detected_language` sets the event language, falling back to `DEEPGRAM_LANGUAGE`.
 - Error mapping: malformed jobs return `400`, a missing `Content-Length` returns `411`, an oversized body returns `413`, a job that is not an audio-only `pcm16k` window returns `422`, upstream failures return `502`, and upstream timeouts return `504`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ASR_MODE` | `mock` | `mock` or `whisper` |
+| `ASR_MODE` | `mock` | `mock`, `whisper`, or `deepgram` |
 | `ASR_BIND` | `0.0.0.0` | Listen address |
-| `ASR_PORT` | `9200` | Listen port (the compose service uses `9201` because `pipecat-bot` publishes host port 9200) |
+| `ASR_PORT` | `9200` | Listen port (the compose service uses `9201` because `pipecat-bot` and `realtime-bot` publish host ports 9200 and 9202) |
 | `ASR_MAX_BODY_BYTES` | `16777216` | Maximum request body size |
 | `WHISPER_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API root |
 | `WHISPER_API_KEY` | empty | Bearer token for the upstream API; never logged |
@@ -130,8 +136,13 @@ Once the derivative image is in use and the analyze backend runs in `vlm` mode, 
 | `WHISPER_LANGUAGE` | empty | Optional language hint, for example `en` or `ja` |
 | `WHISPER_PROMPT` | empty | Optional decoding prompt for names and domain words |
 | `WHISPER_TIMEOUT` | `60` | Upstream timeout in seconds |
+| `DEEPGRAM_BASE_URL` | `https://api.deepgram.com` | Deepgram API root |
+| `DEEPGRAM_API_KEY` | empty | Deepgram API key sent as `Authorization: Token`; never logged |
+| `DEEPGRAM_MODEL` | `nova-3` | Request model name |
+| `DEEPGRAM_LANGUAGE` | empty | Optional language hint, for example `en` or `multi` |
+| `DEEPGRAM_TIMEOUT` | `60` | Upstream timeout in seconds |
 
-Switch the compose stack to Whisper by setting `ASR_MODE=whisper`, `WHISPER_BASE_URL`, `WHISPER_API_KEY`, and optionally `WHISPER_MODEL` and `WHISPER_LANGUAGE` in `.env`, then recreate the service with `docker compose up -d --build asr-backend`.
+Switch the compose stack to Whisper by setting `ASR_MODE=whisper`, `WHISPER_BASE_URL`, `WHISPER_API_KEY`, and optionally `WHISPER_MODEL` and `WHISPER_LANGUAGE` in `.env`, then recreate the service with `docker compose up -d --build asr-backend`. For Deepgram set `ASR_MODE=deepgram`, `DEEPGRAM_API_KEY`, and optionally `DEEPGRAM_MODEL`, `DEEPGRAM_LANGUAGE`, and `DEEPGRAM_BASE_URL`; the compose file passes those variables through.
 
 ## Chat Bot And Moderation Backend
 
@@ -175,7 +186,7 @@ The `multilingual` compose profile turns transcript segments into a dubbed compa
 docker compose --profile multilingual up -d --build
 ```
 
-- `dub/dub_backend.py` implements `POST /dub` with a JSON body `{"text", "language", "voice", "start_ms", "end_ms"}` and replies with a 16-bit PCM mono WAV clip (`audio/wav`, `Cache-Control: no-store`). `mock` (default) synthesizes a deterministic tone whose duration follows the text length; `openai` calls an OpenAI-compatible `POST /audio/speech` endpoint with `response_format: "wav"`. `GET /healthz` reports the mode, model, and voice. Error mapping: malformed requests return `400`, semantic errors `422`, oversized bodies `413`, upstream failures `502`, and timeouts `504`.
+- `dub/dub_backend.py` implements `POST /dub` with a JSON body `{"text", "language", "voice", "start_ms", "end_ms"}` and replies with a 16-bit PCM mono WAV clip (`audio/wav`, `Cache-Control: no-store`). `mock` (default) synthesizes a deterministic tone whose duration follows the text length; `openai` calls an OpenAI-compatible `POST /audio/speech` endpoint with `response_format: "wav"`; `elevenlabs` calls `POST /v1/text-to-speech/{voice_id}?output_format=pcm_16000` with the `xi-api-key` header and wraps the raw 16 kHz PCM reply in a WAV container (a reply that is already RIFF/WAVE is returned as-is). In `elevenlabs` mode the request `voice` field is the ElevenLabs voice ID and must match `[A-Za-z0-9_-]{1,64}`, otherwise the request fails with `422`. `GET /healthz` reports the mode, model, and voice. Error mapping: malformed requests return `400`, semantic errors `422`, oversized bodies `413`, upstream failures `502`, and timeouts `504`.
 - `dub/dub_publisher.py` polls `GET /api/v1/transcripts/{stream_key}` every second, asks `dub-backend` for each new segment, resamples the WAV to 16 kHz mono PCM, schedules it on the primary stream's media timeline (silence between segments), and pipes the continuous audio to an external `ffmpeg` subprocess that encodes AAC and publishes the companion stream `live/demo@dub-ja` to the RTMP listener. The companion timeline starts at the first segment's `start_ms`; when the primary stream restarts and its transcript timestamps fall back near zero, the publisher restarts the companion from the new timeline.
 - With `http_stream.dubs` enabled (the example configuration sets `suffix: "@dub-"` and `max_renditions: 8`), LiveForge advertises publishing companions as `EXT-X-MEDIA TYPE=AUDIO` entries in `http://127.0.0.1:8080/live/demo/master.m3u8`. See [dub audio renditions](dub-audio-renditions.md).
 
@@ -183,7 +194,7 @@ docker compose --profile multilingual up -d --build
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DUB_MODE` | `mock` | `mock` or `openai` |
+| `DUB_MODE` | `mock` | `mock`, `openai`, or `elevenlabs` |
 | `DUB_BIND` | `0.0.0.0` | Listen address |
 | `DUB_PORT` | `9300` | Listen port |
 | `DUB_MAX_BODY_BYTES` | `65536` | Maximum request body size |
@@ -192,6 +203,11 @@ docker compose --profile multilingual up -d --build
 | `TTS_MODEL` | `tts-1` | Request model name |
 | `TTS_VOICE` | `alloy` | Default voice when the request omits one |
 | `TTS_TIMEOUT` | `30` | Upstream timeout in seconds |
+| `ELEVENLABS_BASE_URL` | `https://api.elevenlabs.io` | ElevenLabs API root |
+| `ELEVENLABS_API_KEY` | empty | ElevenLabs API key sent as `xi-api-key`; never logged |
+| `ELEVENLABS_MODEL_ID` | `eleven_multilingual_v2` | Request model |
+| `ELEVENLABS_VOICE_ID` | `21m00Tcm4TlvDq8ikWAM` | Default voice ID when the request omits one |
+| `ELEVENLABS_TIMEOUT` | `30` | Upstream timeout in seconds |
 
 `dub-publisher` environment:
 
@@ -214,7 +230,7 @@ docker compose --profile multilingual up -d --build
 | `DUB_START_OFFSET_MS` | `0` | Extra offset added to the first timeline anchor |
 | `DUB_RESET_TOLERANCE_MS` | `30000` | How far behind the timeline a segment may be before it starts a new timeline |
 
-Switch to a real TTS provider by setting `DUB_MODE=openai`, `TTS_BASE_URL`, `TTS_API_KEY`, and optionally `TTS_MODEL`, `TTS_VOICE`, and `DUB_LANGUAGE` in `.env`, then recreate the services with `docker compose --profile multilingual up -d --build`.
+Switch to a real TTS provider by setting `DUB_MODE=openai`, `TTS_BASE_URL`, `TTS_API_KEY`, and optionally `TTS_MODEL`, `TTS_VOICE`, and `DUB_LANGUAGE` in `.env`, then recreate the services with `docker compose --profile multilingual up -d --build`. For ElevenLabs set `DUB_MODE=elevenlabs`, `ELEVENLABS_API_KEY`, and optionally `ELEVENLABS_MODEL_ID`, `ELEVENLABS_VOICE_ID`, `DUB_VOICE`, and `DUB_LANGUAGE`; the compose file passes `ELEVENLABS_BASE_URL`, `ELEVENLABS_API_KEY`, `ELEVENLABS_MODEL_ID`, and `ELEVENLABS_VOICE_ID` through.
 
 ## Vertical Reframing CLI
 
@@ -265,6 +281,18 @@ docker compose --profile pipecat up -d --build pipecat-bot
 
 Then point `voiceai.endpoint` at `ws://pipecat-bot:9200/voice` and recreate `liveforge`. `LIVEFORGE_BASE_URL=http://liveforge:8090` makes the serializer's automatic hang-up REST call target LiveForge's compatibility endpoint instead of Twilio. The transport disables the `Origin` check (`allowed_origins=[]`) because LiveForge's WebSocket client sends no `Origin` header. The dependency-free `voice_backend.py` is the default service and the one covered by the self-tests; `pipecat_twilio_bot.py` is syntax-checked only.
 
+### Pipecat Realtime Bot
+
+`voice/pipecat_realtime_bot.py` is the speech-to-speech variant: instead of separate STT, LLM, and TTS services it connects the Twilio serializer to one realtime model selected with `REALTIME_PROVIDER` (`openai` for OpenAI Realtime, `gemini` for Gemini Live), so turn detection is server-side and the pipeline is only the transport, the context aggregator pair, and the realtime service. It requires `voice/requirements-realtime.txt` (`pipecat-ai[google,openai,websocket]==1.19.0`) and one provider API key, so it runs under the `realtime` compose profile:
+
+```bash
+# .env: set REALTIME_PROVIDER and OPENAI_API_KEY or GOOGLE_API_KEY, plus
+#      TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN (matching voiceai.twilio)
+docker compose --profile realtime up -d --build realtime-bot
+```
+
+Then point `voiceai.endpoint` at `ws://realtime-bot:9200/voice` and recreate `liveforge`. The service publishes host port 9202. The bot validates the provider and its API key at startup, reports `{"status":"ok","provider":...,"model":...}` on `GET /healthz`, and starts each call with a short greeting after the model's system instruction. Like the other Pipecat bot it is syntax-checked only. See [voice agent quickstart](voice-agent-quickstart.md) for the published-image walkthrough and the provider tables.
+
 ## Diagnostics And Verification
 
 Publish a test stream and inspect the running stack:
@@ -306,11 +334,12 @@ python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/reframe/reframe_backend.py \
   examples/ai-backends/voice/websocket_mini.py \
   examples/ai-backends/voice/voice_backend.py \
-  examples/ai-backends/voice/pipecat_twilio_bot.py
+  examples/ai-backends/voice/pipecat_twilio_bot.py \
+  examples/ai-backends/voice/pipecat_realtime_bot.py
 go test ./config -run TestAIExample -count=1
 ```
 
-The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the ASR `mock` and `whisper` modes against a fake transcription upstream, the chat bot webhook and moderation contracts (signature verification, reply posting, loop prevention, retry deduplication, mock and OpenAI modes against fake LiveForge and OpenAI-compatible servers), the dub backend `mock` and `openai` modes against a fake speech upstream, the companion publisher scheduler (segment placement, timeline reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and frame extraction, model focus, dry-run plans, exit codes), the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
+The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the ASR `mock`, `whisper`, and `deepgram` modes against fake transcription upstreams, the chat bot webhook and moderation contracts (signature verification, reply posting, loop prevention, retry deduplication, mock and OpenAI modes against fake LiveForge and OpenAI-compatible servers), the dub backend `mock`, `openai`, and `elevenlabs` modes against fake speech upstreams, the companion publisher scheduler (segment placement, timeline reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and frame extraction, model focus, dry-run plans, exit codes), the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
 
 ## Recovery And Rollback
 
@@ -329,7 +358,7 @@ The Python suites use only the standard library and loopback sockets (Python 3.1
 - Local development only: set `api.auth.bearer_token` or named tokens and enable TLS, and change the console credentials, before exposing the API.
 - Never commit a filled `.env`; `.gitignore` excludes it.
 - The analyze, ASR, dub, and chat bot backends accept unauthenticated `POST` requests. The chat bot verifies `X-Signature` on `/webhook` when `CHATBOT_WEBHOOK_SECRET` is set, but `/moderate` is unauthenticated. Keep them on a private network or behind an authenticating reverse proxy.
-- `OPENAI_API_KEY`, `WHISPER_API_KEY`, and `TTS_API_KEY` are sent only to their configured base URLs and are never logged (startup logs report `key=set` or `key=unset`).
+- `OPENAI_API_KEY`, `WHISPER_API_KEY`, `DEEPGRAM_API_KEY`, `TTS_API_KEY`, `ELEVENLABS_API_KEY`, and the realtime bot's provider keys are sent only to their configured base URLs and are never logged (startup logs report `key=set` or `key=unset`).
 - Jobs and voice streams carry media over plain HTTP/WebSocket in this local stack; use TLS (`https://`, `wss://`) and backend `headers` for credentials in production.
 
-Related recipes: [media analysis](analysis-backend.md), [sampling and image frames](analyze-sampling.md), [voice AI bridge](voice-ai-bridge.md), [AI latency metrics](ai-metrics.md), [automatic highlights](ai-highlights.md), [vertical reframing](vertical-reframing.md), [HLS subtitles](hls-subtitles.md), [dub audio renditions](dub-audio-renditions.md), [viewer chat](viewer-chat.md), [console AI operations](console-ai-operations.md), and [local Docker deployment](docker-local.md).
+Related recipes: [media analysis](analysis-backend.md), [sampling and image frames](analyze-sampling.md), [voice AI bridge](voice-ai-bridge.md), [voice agent quickstart](voice-agent-quickstart.md), [AI latency metrics](ai-metrics.md), [automatic highlights](ai-highlights.md), [vertical reframing](vertical-reframing.md), [HLS subtitles](hls-subtitles.md), [dub audio renditions](dub-audio-renditions.md), [viewer chat](viewer-chat.md), [console AI operations](console-ai-operations.md), and [local Docker deployment](docker-local.md).

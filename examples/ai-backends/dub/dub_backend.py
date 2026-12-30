@@ -5,7 +5,7 @@ The companion publisher (``dub_publisher.py``) turns transcript segments into
 a dubbed audio stream. For every segment it posts the text to ``POST /dub``
 and receives a WAV clip (16-bit PCM mono) that it schedules on the companion
 stream ``<stream_key><suffix><language>``. LiveForge advertises publishing
-companions as HLS audio renditions (``http_stream.dubs``). Two modes:
+companions as HLS audio renditions (``http_stream.dubs``). Three modes:
 
 ``mock``
     Synthesizes a deterministic tone whose duration follows the text length.
@@ -13,10 +13,15 @@ companions as HLS audio renditions (``http_stream.dubs``). Two modes:
 ``openai``
     Calls an OpenAI-compatible ``POST /audio/speech`` endpoint with
     ``response_format: wav`` and returns the WAV audio it replies with.
+``elevenlabs``
+    Calls ElevenLabs ``POST /v1/text-to-speech/{voice_id}?output_format=pcm_16000``
+    and wraps the raw 16 kHz PCM reply in a WAV container. The request
+    ``voice`` field is used as the ElevenLabs voice ID when set, otherwise
+    ``ELEVENLABS_VOICE_ID`` applies.
 
 Environment variables:
 
-``DUB_MODE``             ``mock`` (default) or ``openai``
+``DUB_MODE``             ``mock`` (default), ``openai``, or ``elevenlabs``
 ``DUB_BIND``             listen address (default ``0.0.0.0``)
 ``DUB_PORT``             listen port (default ``9300``)
 ``DUB_MAX_BODY_BYTES``   request body bound in bytes (default 65536)
@@ -25,6 +30,11 @@ Environment variables:
 ``TTS_MODEL``            request model (default ``tts-1``)
 ``TTS_VOICE``            default voice when the request omits one (default ``alloy``)
 ``TTS_TIMEOUT``          upstream timeout in seconds (default 30)
+``ELEVENLABS_BASE_URL``  ElevenLabs API root (default https://api.elevenlabs.io)
+``ELEVENLABS_API_KEY``   ElevenLabs API key, sent as ``xi-api-key`` (never logged)
+``ELEVENLABS_MODEL_ID``  request model (default ``eleven_multilingual_v2``)
+``ELEVENLABS_VOICE_ID``  default voice ID (default ``21m00Tcm4TlvDq8ikWAM``)
+``ELEVENLABS_TIMEOUT``   upstream timeout in seconds (default 30)
 
 Endpoints:
 
@@ -40,6 +50,7 @@ import json
 import logging
 import math
 import os
+import re
 import signal
 import sys
 import urllib.error
@@ -61,6 +72,7 @@ MAX_MOCK_SECONDS = 10.0
 MOCK_AMPLITUDE = 8000.0
 MOCK_BASE_HZ = 220
 MOCK_FADE_SECONDS = 0.01
+VOICE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 @dataclass
@@ -74,6 +86,11 @@ class Config:
     tts_model: str = "tts-1"
     tts_voice: str = "alloy"
     tts_timeout: float = 30.0
+    elevenlabs_base_url: str = "https://api.elevenlabs.io"
+    elevenlabs_api_key: str = ""
+    elevenlabs_model_id: str = "eleven_multilingual_v2"
+    elevenlabs_voice_id: str = "21m00Tcm4TlvDq8ikWAM"
+    elevenlabs_timeout: float = 30.0
 
     @classmethod
     def from_env(cls, env: Optional[Dict[str, str]] = None) -> "Config":
@@ -93,11 +110,14 @@ class Config:
                 raise ValueError(f"{name} must be a number, got {raw!r}") from exc
 
         mode = text("DUB_MODE", "mock").lower()
-        if mode not in ("mock", "openai"):
-            raise ValueError(f"DUB_MODE must be mock or openai, got {mode!r}")
+        if mode not in ("mock", "openai", "elevenlabs"):
+            raise ValueError(f"DUB_MODE must be mock, openai, or elevenlabs, got {mode!r}")
         timeout = number("TTS_TIMEOUT", 30.0, float)
         if timeout <= 0:
             raise ValueError("TTS_TIMEOUT must be positive")
+        elevenlabs_timeout = number("ELEVENLABS_TIMEOUT", 30.0, float)
+        if elevenlabs_timeout <= 0:
+            raise ValueError("ELEVENLABS_TIMEOUT must be positive")
         return cls(
             mode=mode,
             bind=text("DUB_BIND", "0.0.0.0"),
@@ -108,6 +128,11 @@ class Config:
             tts_model=text("TTS_MODEL", "tts-1"),
             tts_voice=text("TTS_VOICE", "alloy"),
             tts_timeout=timeout,
+            elevenlabs_base_url=text("ELEVENLABS_BASE_URL", "https://api.elevenlabs.io").rstrip("/"),
+            elevenlabs_api_key=env.get("ELEVENLABS_API_KEY", "").strip(),
+            elevenlabs_model_id=text("ELEVENLABS_MODEL_ID", "eleven_multilingual_v2"),
+            elevenlabs_voice_id=text("ELEVENLABS_VOICE_ID", "21m00Tcm4TlvDq8ikWAM"),
+            elevenlabs_timeout=elevenlabs_timeout,
         )
 
 
@@ -235,11 +260,67 @@ def call_tts(text: str, voice: str, cfg: Config) -> bytes:
     return audio
 
 
+def call_elevenlabs(text: str, voice: str, cfg: Config) -> bytes:
+    """POST to ElevenLabs text-to-speech and return WAV audio."""
+    voice_id = voice or cfg.elevenlabs_voice_id
+    if not VOICE_ID_RE.fullmatch(voice_id):
+        raise BackendError("voice must be an ElevenLabs voice ID ([A-Za-z0-9_-], 1-64 chars)", status=422)
+    payload = json.dumps({"text": text, "model_id": cfg.elevenlabs_model_id}).encode("utf-8")
+    headers = {"Content-Type": "application/json", "Accept": "audio/pcm"}
+    if cfg.elevenlabs_api_key:
+        headers["xi-api-key"] = cfg.elevenlabs_api_key
+    url = f"{cfg.elevenlabs_base_url}/v1/text-to-speech/{voice_id}?output_format=pcm_16000"
+    request = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=cfg.elevenlabs_timeout) as response:
+            audio = response.read(MAX_AUDIO_BYTES + 1)
+    except urllib.error.HTTPError as exc:
+        raise BackendError(f"upstream returned HTTP {exc.code}", status=502) from exc
+    except TimeoutError as exc:
+        raise BackendError("upstream request timed out", status=504) from exc
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, TimeoutError):
+            raise BackendError("upstream request timed out", status=504) from exc
+        raise BackendError("upstream request failed", status=502) from exc
+    if len(audio) > MAX_AUDIO_BYTES:
+        raise BackendError("upstream audio exceeds the size limit", status=502)
+    if not audio:
+        raise BackendError("upstream returned empty audio", status=502)
+    if len(audio) >= 12 and audio[:4] == b"RIFF" and audio[8:12] == b"WAVE":
+        return audio
+    if len(audio) % 2:
+        audio = audio[:-1]
+    if not audio:
+        raise BackendError("upstream returned empty audio", status=502)
+    return build_wav(audio)
+
+
 def dub(request: Dict[str, Any], cfg: Config) -> bytes:
     """Run the configured mode and return the WAV clip."""
     if cfg.mode == "openai":
         return call_tts(request["text"], request["voice"], cfg)
+    if cfg.mode == "elevenlabs":
+        return call_elevenlabs(request["text"], request["voice"], cfg)
     return mock_wav(request["text"])
+
+
+def _model_name(cfg: Config) -> str:
+    if cfg.mode == "elevenlabs":
+        return cfg.elevenlabs_model_id
+    return cfg.tts_model
+
+
+def _voice_name(cfg: Config) -> str:
+    if cfg.mode == "elevenlabs":
+        return cfg.elevenlabs_voice_id
+    return cfg.tts_voice
+
+
+def _upstream_settings(cfg: Config) -> Tuple[str, str]:
+    if cfg.mode == "elevenlabs":
+        return cfg.elevenlabs_base_url, cfg.elevenlabs_api_key
+    return cfg.tts_base_url, cfg.tts_api_key
 
 
 class DubHandler(BaseHTTPRequestHandler):
@@ -277,8 +358,8 @@ class DubHandler(BaseHTTPRequestHandler):
                 {
                     "status": "ok",
                     "mode": self.config.mode,
-                    "model": self.config.tts_model,
-                    "voice": self.config.tts_voice,
+                    "model": _model_name(self.config),
+                    "voice": _voice_name(self.config),
                 },
             )
             return
@@ -357,15 +438,16 @@ def main() -> int:
         logging.error("bind failed: %s", exc)
         return 1
     bound_host, bound_port = server.server_address[:2]
+    upstream_url, upstream_key = _upstream_settings(config)
     logging.info(
         "dub backend listening on http://%s:%d (mode=%s model=%s voice=%s upstream=%s key=%s)",
         bound_host,
         bound_port,
         config.mode,
-        config.tts_model,
-        config.tts_voice,
-        config.tts_base_url,
-        "set" if config.tts_api_key else "unset",
+        _model_name(config),
+        _voice_name(config),
+        upstream_url,
+        "set" if upstream_key else "unset",
     )
 
     def _stop_on_sigterm(signum: int, frame: Any) -> None:

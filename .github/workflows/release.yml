@@ -142,6 +142,20 @@ jobs:
           cache-from: type=gha,scope=example-chat-bot
           cache-to: type=gha,mode=max,scope=example-chat-bot
 
+      - name: Build and push example realtime bot image
+        id: image_realtime_bot
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/voice
+          file: examples/ai-backends/voice/Dockerfile.realtime
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-realtime-bot:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-realtime-bot:latest
+          cache-from: type=gha,scope=example-realtime-bot
+          cache-to: type=gha,mode=max,scope=example-realtime-bot
+
       - name: Install cosign
         uses: sigstore/cosign-installer@v4.1.4
 
@@ -155,8 +169,9 @@ jobs:
           VOICE_IMAGE: ghcr.io/im-pingo/liveforge-voice-backend@${{ steps.image_voice.outputs.digest }}
           PUBLISHER_IMAGE: ghcr.io/im-pingo/liveforge-demo-publisher@${{ steps.image_publisher.outputs.digest }}
           CHAT_BOT_IMAGE: ghcr.io/im-pingo/liveforge-chat-bot@${{ steps.image_chat_bot.outputs.digest }}
+          REALTIME_BOT_IMAGE: ghcr.io/im-pingo/liveforge-realtime-bot@${{ steps.image_realtime_bot.outputs.digest }}
         run: |
-          for ref in "$LIVEFORGE_IMAGE" "$ANALYZE_IMAGE" "$ASR_IMAGE" "$DUB_IMAGE" "$DUB_PUBLISHER_IMAGE" "$VOICE_IMAGE" "$PUBLISHER_IMAGE" "$CHAT_BOT_IMAGE"; do
+          for ref in "$LIVEFORGE_IMAGE" "$ANALYZE_IMAGE" "$ASR_IMAGE" "$DUB_IMAGE" "$DUB_PUBLISHER_IMAGE" "$VOICE_IMAGE" "$PUBLISHER_IMAGE" "$CHAT_BOT_IMAGE" "$REALTIME_BOT_IMAGE"; do
             cosign sign --yes "$ref"
           done
 

@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+
+# Optional image for the Pipecat speech-to-speech example
+# (pipecat_realtime_bot.py, OpenAI Realtime or Gemini Live). The default
+# compose stack uses the dependency-free voice_backend.py beep bot; this
+# image installs the packages pinned in requirements-realtime.txt and needs
+# one provider API key at runtime.
+
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY requirements-realtime.txt /app/requirements-realtime.txt
+RUN pip install --no-cache-dir -r /app/requirements-realtime.txt
+
+COPY pipecat_realtime_bot.py /app/pipecat_realtime_bot.py
+
+EXPOSE 9200
+
+ENTRYPOINT ["python3", "/app/pipecat_realtime_bot.py"]

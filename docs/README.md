@@ -53,8 +53,9 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Observability](recipes/observability.md) | QoE ranges and CMCD, `liveforge_qoe_*` metrics, `deploy/grafana/` dashboard and alerts, `tracing.*`, `server.log_format`, console operations overview |
 | [Viewer chat](recipes/viewer-chat.md) | Chat WebSocket, tokens, moderation, product cards, chat bots, `on_chat_message` |
 | [Browser camera publishing](recipes/browser-camera-publishing.md) | WHIP, SIP, and GB28181 capture from `/console/publish` |
-| [MCP control plane](recipes/mcp-control-plane.md) | Agent tools, resources, subscriptions, prompts, OAuth metadata |
-| [Reference AI backend examples](recipes/ai-backend-examples.md) | Local Compose stack with analyze, ASR, voice, chat bot, multilingual dubbing, reframing CLI, and demo publisher |
+| [MCP control plane](recipes/mcp-control-plane.md) | Agent tools, resources, subscriptions, protocol 2026-07-28 alignment, OAuth metadata, stream subscription example |
+| [Reference AI backend examples](recipes/ai-backend-examples.md) | Local Compose stack with analyze, ASR (mock/Whisper/Deepgram), voice, realtime and chat bots, multilingual dubbing (mock/OpenAI/ElevenLabs), reframing CLI, and demo publisher |
+| [Voice agent quickstart](recipes/voice-agent-quickstart.md) | Voice agent in five minutes: realtime bot image, Compose profile, and a SIP call |
 | [WHIP/WHEP conformance](recipes/webrtc-whip-whep-conformance.md) | RFC 9725 and draft-ietf-wish-whep-05 behavior |
 | [WHIP Simulcast](recipes/whip-simulcast.md) | RID layers and WHEP layer selection |
 | [WHIP H.265 + Opus playback](recipes/whip-h265-opus-playback.md) | HEVC/Opus bridging across outputs |
@@ -71,7 +72,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Analysis | [analysis-backend](recipes/analysis-backend.md), [analyze-streaming](recipes/analyze-streaming.md), [analyze-sampling](recipes/analyze-sampling.md) |
 | Evidence | [media-capture](recipes/media-capture.md), [AI highlights](recipes/ai-highlights.md), [vertical reframing](recipes/vertical-reframing.md), [artifact-storage](recipes/artifact-storage.md), [replay library](recipes/replay-library.md) |
 | Text and moderation | [transcript](recipes/transcript.md), [moderation](recipes/moderation.md), [pre-air-moderation](recipes/pre-air-moderation.md), [viewer chat](recipes/viewer-chat.md), [privacy-controls](recipes/privacy-controls.md), [aigc-labeling](recipes/aigc-labeling.md) |
-| Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md) |
+| Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md), [voice-agent-quickstart](recipes/voice-agent-quickstart.md) |
 | Viewer delivery | [HLS subtitles](recipes/hls-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |
 | Surveillance | [GB28181 alarms](recipes/gb28181-alarms.md), [alarm enrichment](recipes/alarm-enrichment.md) |
 | Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
@@ -85,7 +86,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | [REST API (OpenAPI 3.1)](api/openapi.yaml) | Management API contract |
 | [Configuration schema](config/config.schema.json) | Typed configuration schema used by Config Validate |
 | [Sample configuration](../configs/liveforge.yaml) | Local development reference (not for public exposure) |
-| [Agent manifest](../agent-manifest.json), [llms.txt](../llms.txt), [llms-full.txt](../llms-full.txt), [AGENTS.md](../AGENTS.md) | Machine-readable facts for coding agents |
+| [Agent manifest](../agent-manifest.json), [llms.txt](../llms.txt), [llms-full.txt](../llms-full.txt), [AGENTS.md](../AGENTS.md), [LiveForge agent skill](../skills/liveforge/SKILL.md) | Machine-readable facts and the operating manual for coding agents |
 | [Project progress](PROGRESS.md) | Source-aligned capability status |
 | [Technical risks](TECHNICAL-RISKS.md) | Performance, lifecycle, and security risk record |
 | [Changelog](../CHANGELOG.md) | Release history |

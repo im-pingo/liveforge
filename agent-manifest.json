@@ -11,6 +11,7 @@
   },
   "source_of_truth": {
     "agent_contract": "AGENTS.md",
+    "agent_skill": "skills/liveforge/SKILL.md",
     "short_summary": "llms.txt",
     "full_summary": "llms-full.txt",
     "api": "docs/api/openapi.yaml",
@@ -1487,6 +1488,7 @@
     "docs/recipes/replay-library.md",
     "docs/recipes/ai-highlights.md",
     "docs/recipes/vertical-reframing.md",
-    "docs/recipes/viewer-chat.md"
+    "docs/recipes/viewer-chat.md",
+    "docs/recipes/voice-agent-quickstart.md"
   ]
 }

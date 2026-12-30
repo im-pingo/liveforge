@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import unittest
+import urllib.parse
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -140,6 +141,7 @@ class FakeWhisper:
                     "path": self.path,
                     "authorization": self.headers.get("Authorization"),
                     "content_type": content_type,
+                    "body": raw,
                     "fields": parse_multipart(content_type, raw) if "boundary=" in content_type else {},
                 }
                 outer.requests.append(record)
@@ -228,6 +230,11 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.whisper_model, "whisper-1")
         self.assertEqual(cfg.whisper_language, "")
         self.assertEqual(cfg.whisper_timeout, 60.0)
+        self.assertEqual(cfg.deepgram_base_url, "https://api.deepgram.com")
+        self.assertEqual(cfg.deepgram_api_key, "")
+        self.assertEqual(cfg.deepgram_model, "nova-3")
+        self.assertEqual(cfg.deepgram_language, "")
+        self.assertEqual(cfg.deepgram_timeout, 60.0)
 
     def test_overrides(self):
         cfg = asr_backend.Config.from_env(
@@ -255,9 +262,31 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg.whisper_prompt, "LiveForge demo")
         self.assertEqual(cfg.whisper_timeout, 5.0)
 
+    def test_deepgram_overrides(self):
+        cfg = asr_backend.Config.from_env(
+            {
+                "ASR_MODE": "Deepgram",
+                "DEEPGRAM_BASE_URL": "http://127.0.0.1:5678/",
+                "DEEPGRAM_API_KEY": " dg-key ",
+                "DEEPGRAM_MODEL": "nova-3-medical",
+                "DEEPGRAM_LANGUAGE": "multi",
+                "DEEPGRAM_TIMEOUT": "12",
+            }
+        )
+        self.assertEqual(cfg.mode, "deepgram")
+        self.assertEqual(cfg.deepgram_base_url, "http://127.0.0.1:5678")
+        self.assertEqual(cfg.deepgram_api_key, "dg-key")
+        self.assertEqual(cfg.deepgram_model, "nova-3-medical")
+        self.assertEqual(cfg.deepgram_language, "multi")
+        self.assertEqual(cfg.deepgram_timeout, 12.0)
+
     def test_invalid_values(self):
         with self.assertRaises(ValueError):
             asr_backend.Config.from_env({"ASR_MODE": "bogus"})
+        with self.assertRaises(ValueError):
+            asr_backend.Config.from_env({"DEEPGRAM_TIMEOUT": "0"})
+        with self.assertRaises(ValueError):
+            asr_backend.Config.from_env({"DEEPGRAM_TIMEOUT": "soon"})
         with self.assertRaises(ValueError):
             asr_backend.Config.from_env({"WHISPER_TIMEOUT": "0"})
         with self.assertRaises(ValueError):
@@ -665,6 +694,238 @@ class HttpWhisperTests(unittest.TestCase):
         cfg = self.whisper_config(f"http://127.0.0.1:{free_port()}/v1", whisper_timeout=1.0)
         with self.assertRaises(asr_backend.BackendError) as ctx:
             asr_backend.call_whisper(asr_backend.build_wav(pcm16_const(0, 10)), cfg)
+        self.assertEqual(ctx.exception.status, 502)
+
+
+def deepgram_reply(utterances=None, *, transcript="", confidence=None, words=None, detected_language=""):
+    alternative = {"transcript": transcript}
+    if confidence is not None:
+        alternative["confidence"] = confidence
+    if words is not None:
+        alternative["words"] = words
+    channel = {"alternatives": [alternative]}
+    if detected_language:
+        channel["detected_language"] = detected_language
+    results = {"channels": [channel]}
+    if utterances is not None:
+        results["utterances"] = utterances
+    return {"metadata": {"request_id": "dg-1"}, "results": results}
+
+
+class HttpDeepgramTests(unittest.TestCase):
+    def deepgram_config(self, base_url: str, **overrides) -> asr_backend.Config:
+        cfg = asr_backend.Config(
+            mode="deepgram",
+            bind="127.0.0.1",
+            deepgram_base_url=base_url,
+            deepgram_api_key="dg-test-key",
+            deepgram_model="nova-3",
+            deepgram_language="en",
+            deepgram_timeout=5.0,
+        )
+        for name, value in overrides.items():
+            setattr(cfg, name, value)
+        return cfg
+
+    def test_deepgram_roundtrip(self):
+        def respond(record):
+            return 200, deepgram_reply(
+                [
+                    {"start": 0.2, "end": 0.9, "transcript": " hello there ", "confidence": 0.98},
+                    {"start": 0.9, "end": 1.4, "transcript": "general kenobi", "confidence": 1.5},
+                ],
+                detected_language="en",
+            )
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(2000, 16000))], start_ms=5000, end_ms=7000)
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+                health_status, health_body = http_request(port, "GET", "/healthz")
+            self.assertEqual(status, 200, body)
+            payload = json.loads(body)
+            self.assertEqual(
+                [(e["text"], e["start_ms"], e["end_ms"], e["confidence"]) for e in payload["events"]],
+                [("hello there", 5200, 5900, 0.98), ("general kenobi", 5900, 6400, 1.0)],
+            )
+            self.assertEqual(payload["events"][0]["data"]["language"], "en")
+            self.assertEqual(payload["events"][0]["data"]["segment_id"], "job-asr-1-seg-0")
+            self.assertTrue(payload["events"][0]["data"]["final"])
+            self.assertEqual(health_status, 200)
+            self.assertEqual(json.loads(health_body), {"status": "ok", "mode": "deepgram", "model": "nova-3"})
+            self.assertEqual(len(upstream.requests), 1)
+            request = upstream.requests[0]
+            parsed = urllib.parse.urlsplit(request["path"])
+            self.assertEqual(parsed.path, "/v1/listen")
+            self.assertEqual(
+                urllib.parse.parse_qs(parsed.query),
+                {
+                    "model": ["nova-3"],
+                    "smart_format": ["true"],
+                    "punctuate": ["true"],
+                    "utterances": ["true"],
+                    "language": ["en"],
+                },
+            )
+            self.assertEqual(request["authorization"], "Token dg-test-key")
+            self.assertEqual(request["content_type"], "audio/wav")
+            wav_bytes = request["body"]
+            self.assertEqual(wav_bytes[:4], b"RIFF")
+            with wave.open(io.BytesIO(wav_bytes), "rb") as reader:
+                self.assertEqual(reader.getframerate(), 16000)
+                self.assertEqual(reader.getnframes(), 16000)
+
+    def test_deepgram_utterances_are_clamped_and_bounded(self):
+        utterances = [{"start": -0.5, "end": 0.1, "transcript": "early", "confidence": 0.5}]
+        utterances += [
+            {"start": 1.2, "end": 5.0, "transcript": f"late {index}", "confidence": 0.7}
+            for index in range(asr_backend.MAX_EVENTS + 5)
+        ]
+        utterances.append({"start": 0.3, "end": 0.3, "transcript": "zero length"})
+        utterances.append({"start": 0.4, "end": 0.5, "transcript": "  "})
+
+        def respond(record):
+            return 200, deepgram_reply(utterances)
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(10, 160))], start_ms=1000, end_ms=20000)
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+        self.assertEqual(status, 200, body)
+        events = json.loads(body)["events"]
+        self.assertEqual(len(events), asr_backend.MAX_EVENTS)
+        self.assertEqual((events[0]["text"], events[0]["start_ms"], events[0]["end_ms"]), ("early", 1000, 1100))
+        self.assertEqual(
+            (events[1]["text"], events[1]["start_ms"], events[1]["end_ms"]),
+            ("late 0", 2200, 6000),
+        )
+        self.assertTrue(all(e["end_ms"] <= 20000 for e in events))
+        self.assertNotIn("zero length", [e["text"] for e in events])
+
+    def test_deepgram_channel_fallback_with_words(self):
+        def respond(record):
+            return 200, deepgram_reply(
+                transcript=" fallback words ",
+                confidence=0.9,
+                words=[
+                    {"word": "fallback", "start": 0.25, "end": 0.6, "confidence": 0.9},
+                    {"word": "words", "start": 0.6, "end": 1.0, "confidence": 0.9},
+                ],
+                detected_language="de",
+            )
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(10, 160))], start_ms=3000, end_ms=5000)
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}", deepgram_language="")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+        self.assertEqual(status, 200, body)
+        payload = json.loads(body)
+        self.assertEqual(
+            [(e["text"], e["start_ms"], e["end_ms"], e["confidence"]) for e in payload["events"]],
+            [("fallback words", 3250, 4000, 0.9)],
+        )
+        self.assertEqual(payload["events"][0]["data"]["language"], "de")
+        parsed = urllib.parse.urlsplit(upstream.requests[0]["path"])
+        self.assertNotIn("language", urllib.parse.parse_qs(parsed.query))
+
+    def test_deepgram_fallback_without_words_truthy_confidence_and_static_language(self):
+        empty = deepgram_reply(transcript="   ")
+
+        def respond(record):
+            return 200, empty
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(10, 160))], start_ms=1000, end_ms=2000)
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}", deepgram_language="ja")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["events"], [])
+
+        def respond_text(record):
+            return 200, deepgram_reply(transcript="plain text", confidence=0.42)
+
+        with FakeWhisper(respond_text) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}", deepgram_language="ja")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+        self.assertEqual(status, 200, body)
+        payload = json.loads(body)
+        self.assertEqual(
+            [(e["text"], e["start_ms"], e["end_ms"], e["confidence"]) for e in payload["events"]],
+            [("plain text", 1000, 2000, 0.42)],
+        )
+        self.assertEqual(payload["events"][0]["data"]["language"], "ja")
+
+    def test_deepgram_empty_audio_skips_upstream(self):
+        def respond(record):  # pragma: no cover - must not be called
+            return 200, deepgram_reply(transcript="unexpected")
+
+        job = make_job(audio_frames=[audio_frame(b"")])
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+            self.assertEqual(status, 200, body)
+            self.assertEqual(json.loads(body)["events"], [])
+            self.assertEqual(upstream.requests, [])
+
+    def test_deepgram_upstream_errors(self):
+        def respond(record):
+            return 401, {"err_msg": "invalid credentials"}
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(0, 160))])
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}")
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job)
+        self.assertEqual(status, 502)
+        self.assertIn(b"HTTP 401", body)
+
+    def test_deepgram_invalid_replies(self):
+        for payload in (b"not json", b"[1, 2]", b'{"results": []}', b'{"results": {"utterances": ["bad"]}}'):
+            def respond(record, payload=payload):
+                return 200, payload
+
+            job = make_job(audio_frames=[audio_frame(pcm16_const(0, 160))])
+            with FakeWhisper(respond) as upstream:
+                cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}")
+                with running_asr_server(cfg) as port:
+                    status, body = post_job(port, job)
+            if payload == b'{"results": {"utterances": ["bad"]}}':
+                self.assertEqual(status, 200, body)
+                self.assertEqual(json.loads(body)["events"], [])
+            else:
+                self.assertEqual(status, 502, body)
+
+    def test_deepgram_upstream_timeout(self):
+        def respond(record):
+            time.sleep(1.0)
+            return 200, deepgram_reply(transcript="late")
+
+        job = make_job(audio_frames=[audio_frame(pcm16_const(0, 160))])
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}", deepgram_timeout=0.2)
+            with running_asr_server(cfg) as port:
+                status, body = post_job(port, job, timeout=5.0)
+        self.assertEqual(status, 504, body)
+
+    def test_call_deepgram_without_key_and_unreachable(self):
+        def respond(record):
+            return 200, deepgram_reply(transcript="hello")
+
+        with FakeWhisper(respond) as upstream:
+            cfg = self.deepgram_config(f"http://127.0.0.1:{upstream.port}", deepgram_api_key="")
+            reply = asr_backend.call_deepgram(asr_backend.build_wav(pcm16_const(0, 10)), cfg)
+            self.assertEqual(reply["results"]["channels"][0]["alternatives"][0]["transcript"], "hello")
+            self.assertIsNone(upstream.requests[0]["authorization"])
+
+        cfg = self.deepgram_config(f"http://127.0.0.1:{free_port()}", deepgram_timeout=1.0)
+        with self.assertRaises(asr_backend.BackendError) as ctx:
+            asr_backend.call_deepgram(asr_backend.build_wav(pcm16_const(0, 10)), cfg)
         self.assertEqual(ctx.exception.status, 502)
 
 

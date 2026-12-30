@@ -110,7 +110,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 
 ### 发布镜像（Docker）
 
-发布工作流在 `v*` 标签完成后把带版本号的镜像推送到 `ghcr.io/im-pingo/liveforge`（以及可选的 analyze/asr/voice/dub/dub-publisher/demo-publisher 示例镜像）。把 GHCR 包设为 Public 后可匿名拉取，或先执行 `docker login ghcr.io`。使用具体版本而不是 `latest`。首次发布前可使用 [`docs/recipes/docker-local.md`](docs/recipes/docker-local.md) 在本地 Compose 构建。
+发布工作流在 `v*` 标签完成后把带版本号的镜像推送到 `ghcr.io/im-pingo/liveforge`（以及可选的 analyze/asr/voice/realtime-bot/dub/dub-publisher/demo-publisher/chat-bot 示例镜像）。把 GHCR 包设为 Public 后可匿名拉取，或先执行 `docker login ghcr.io`。使用具体版本而不是 `latest`。首次发布前可使用 [`docs/recipes/docker-local.md`](docs/recipes/docker-local.md) 在本地 Compose 构建。
 
 使用自定义配置：
 
@@ -187,9 +187,9 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 - [完整中文文档](docs/zh-CN/README.md)（快速上手 / 指南 / 操作手册 / 参考 / 概念）
 - [英文文档索引](docs/README.md)
 - 指南：[部署](docs/zh-CN/deployment.md)、[控制台](docs/zh-CN/console.md)、[配置](docs/zh-CN/configuration.md)、[AI 运维](docs/zh-CN/ai-operations.md)、[从 SRS/MediaMTX 迁移](docs/zh-CN/migrate-from-srs-mediamtx.md)、[常见问题与故障排查](docs/zh-CN/faq.md)
-- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[可观测性](docs/recipes/observability.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
+- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[可观测性](docs/recipes/observability.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[语音 Agent 五分钟上手](docs/recipes/voice-agent-quickstart.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
 - 参考：[REST API（OpenAPI 3.1）](docs/api/openapi.yaml)、[配置 Schema](docs/config/config.schema.json)、[示例配置](configs/liveforge.yaml)
-- 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)
+- 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)、[LiveForge Agent Skill](skills/liveforge/SKILL.md)
 
 ## 社区
 

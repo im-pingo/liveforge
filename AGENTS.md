@@ -9,6 +9,8 @@ This file is the repository contract for coding agents, including Codex, Claude 
 3. Read `llms-full.txt` and the linked recipe when the task changes runtime behavior, build requirements, an API, or configuration.
 4. Inspect the relevant source and tests. Do not infer support from names, stale plans, or an unverified README claim.
 
+`skills/liveforge/SKILL.md` is the Agent Skill operating manual for clients that load Agent Skills; it summarizes build, run, API, MCP, configuration, and example workflows and points back to these canonical sources. Keep it in sync when those workflows change. Clients without skills support can read it directly; Codex reads this file.
+
 ## Documentation synchronization is mandatory
 
 Every source change must include an explicit documentation impact check. A behavior, protocol, API, configuration, build, dependency, security, or release change must update the corresponding AI-facing documentation in the same change:
