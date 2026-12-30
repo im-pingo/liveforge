@@ -51,6 +51,11 @@ GitHub release notes contain the full merged pull request list for each tag.
 - AI participant example: `examples/ai-backends/avatar/avatar_publisher.py`
   synthesizes a script through the dubbing backend and publishes an avatar
   image, video, or color program over WHIP or RTMP.
+- Multi-camera layout compositor example:
+  `examples/ai-backends/layout/layout_compositor.py` composites 2 to 9 live
+  inputs into grid, hstack, vstack, picture-in-picture, or timed-switch
+  layouts with an external ffmpeg and publishes the result over WHIP or
+  RTMP.
 
 ### Changed
 

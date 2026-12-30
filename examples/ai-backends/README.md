@@ -9,8 +9,9 @@ speech recognition backend, a text-to-speech dubbing backend with a
 companion-stream publisher, a chat bot and moderation backend for viewer
 chat, a vertical reframe CLI for capture and highlight clips, a transcript
 summarizer CLI for the transcript insight API, a subtitle translator CLI for
-translated HLS subtitle tracks, an AI participant avatar publisher CLI,
-optional
+translated HLS subtitle tracks, an AI participant avatar publisher CLI, a
+multi-source layout compositor CLI for grid, stacked, picture-in-picture,
+and timed-switch feeds, optional
 Pipecat Twilio serializer bots (a separate STT/LLM/TTS chain and a single
 speech-to-speech realtime model), and a compose stack that wires everything
 together.
@@ -45,6 +46,8 @@ never expose it or the stack to a public network unchanged.
 | `translate/Dockerfile` | Image for the subtitle translator CLI |
 | `avatar/avatar_publisher.py` | AI participant publisher CLI that synthesizes script lines with the dub backend and publishes them over WHIP or RTMP |
 | `avatar/Dockerfile` | Image for the AI participant publisher (Python plus `ffmpeg`) |
+| `layout/layout_compositor.py` | Multi-source layout compositor CLI (grid, hstack, vstack, pip, switch) over WHIP or RTMP with external `ffmpeg` |
+| `layout/Dockerfile` | Image for the layout compositor (Python plus `ffmpeg`) |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -623,6 +626,46 @@ docker run --rm -e LIVEFORGE_TOKEN -v "$PWD:/work" liveforge-avatar:local \
 See the AI participant recipe for the script format, avatar inputs, and the
 voiceai interaction flow.
 
+## Layout Compositor
+
+`layout/layout_compositor.py` composites several live streams into one
+multi-source feed with an external `ffmpeg`:
+
+1. Give 2 to 9 live `--input` sources (RTMP, HTTP-FLV, RTSP, SRT).
+2. Choose `--layout grid` (default), `hstack`, `vstack`, `pip`, or
+   `switch`. Every layer is scaled and padded into its cell; `pip`
+   overlays input 1 in a corner of input 0 (`--pip-width`,
+   `--pip-position`, `--margin`), and `switch` overlays inputs 1..N-1
+   over input 0 during `--switch INDEX:START_MS-END_MS` windows.
+3. Map one input's audio (`--audio-input`, default `0`) and publish the
+   encoded H.264/AAC (RTMP) or H.264/Opus (WHIP) output to `--whip-url`
+   or `--rtmp-url`. `--dry-run` prints the redacted plan without
+   running ffmpeg.
+
+```bash
+python3 examples/ai-backends/layout/layout_compositor.py \
+  --stream-key live/mix --layout grid \
+  --input rtmp://127.0.0.1:1935/live/cam1 \
+  --input rtmp://127.0.0.1:1935/live/cam2 \
+  --whip-url http://127.0.0.1:8443/webrtc/whip --token "$LIVEFORGE_TOKEN"
+```
+
+Environment variables (used as option defaults): `LIVEFORGE_WHIP_URL`,
+`LIVEFORGE_RTMP_URL`, `LIVEFORGE_TOKEN`, and `FFMPEG_BIN`. The token is
+appended to the publish URL as `?token=` and is never printed.
+
+```bash
+docker build -t liveforge-layout:local examples/ai-backends/layout
+docker run --rm -e LIVEFORGE_TOKEN liveforge-layout:local \
+  --stream-key live/mix --layout pip \
+  --input rtmp://liveforge:1935/live/cam1 \
+  --input rtmp://liveforge:1935/live/cam2 \
+  --whip-url http://liveforge:8443/webrtc/whip
+```
+
+See the multi-camera layout recipe for every layout, the switch schedule
+rules, and the option reference.
+
 ## Voice Backend
 
 `voice/voice_backend.py` accepts one WebSocket connection per call at
@@ -776,8 +819,11 @@ python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/chatbot/chat_bot.py \
   examples/ai-backends/dub/dub_backend.py \
   examples/ai-backends/dub/dub_publisher.py \
+  examples/ai-backends/layout/layout_compositor.py \
   examples/ai-backends/reframe/reframe_backend.py \
   examples/ai-backends/summarize/summarize_backend.py \
+  examples/ai-backends/translate/translate_subtitles.py \
+  examples/ai-backends/avatar/avatar_publisher.py \
   examples/ai-backends/voice/websocket_mini.py \
   examples/ai-backends/voice/voice_backend.py \
   examples/ai-backends/voice/pipecat_twilio_bot.py \
@@ -802,7 +848,10 @@ companion publisher scheduler (segment placement, timeline reset, ffmpeg
 restarts, catch-up), the reframe CLI (crop geometry, probe and frame
 extraction, model focus, dry-run plans, exit codes), the summarize CLI
 (prompt building, reply parsing and bounds, transcript fetch, insight PUT,
-dry-run), the G.711 μ-law
+dry-run), the subtitle translator CLI, the AI participant publisher CLI,
+the layout compositor CLI (size and switch parsing, filtergraphs for grid,
+stacked, picture-in-picture, and timed-switch layouts, WHIP/RTMP commands,
+dry-run, exit codes), the G.711 μ-law
 codec, both voice wire protocols over a real WebSocket server (greeting,
 barge-in `clear` and beep, DTMF, cooldown, `mark` receipts, `stop`), and CLI
 smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml`
