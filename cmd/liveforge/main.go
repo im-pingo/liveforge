@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
@@ -42,6 +43,7 @@ import (
 	voiceaimod "github.com/im-pingo/liveforge/module/voiceai"
 	webrtcmod "github.com/im-pingo/liveforge/module/webrtc"
 	"github.com/im-pingo/liveforge/pkg/logger"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 // version is injected at link time with -X main.version=<value>.
@@ -67,7 +69,7 @@ func newRuntimeManager(cfg *config.Config, configPath string, server *core.Serve
 			if err := server.UpdateConfigSnapshot(snapshot); err != nil {
 				return fmt.Errorf("apply runtime config: %w", err)
 			}
-			logger.Init(server.Config().Server.LogLevel)
+			logger.InitWithFormat(server.Config().Server.LogLevel, server.Config().Server.LogFormat)
 			slog.Info("config snapshot published", "version", snapshot.Version.Value, "changes", len(changeSet.Changes), "restart_required", len(changeSet.Restart))
 			return nil
 		},
@@ -110,7 +112,15 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
-	logger.Init(cfg.Server.LogLevel)
+	logger.InitWithFormat(cfg.Server.LogLevel, cfg.Server.LogFormat)
+	if err := tracing.Configure(tracing.Config{
+		Enabled:     cfg.Tracing.Enabled,
+		Endpoint:    cfg.Tracing.Endpoint,
+		ServiceName: cfg.Tracing.ServiceName,
+		SampleRatio: cfg.Tracing.SampleRatio,
+	}); err != nil {
+		log.Fatalf("failed to configure tracing: %v", err)
+	}
 
 	s := core.NewServer(cfg)
 	manager, err := newRuntimeManager(cfg, *configPath, s)
@@ -289,5 +299,10 @@ func main() {
 
 	s.Shutdown()
 	_ = manager.Close()
+	shutdownTracing, cancelShutdownTracing := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShutdownTracing()
+	if err := tracing.Shutdown(shutdownTracing); err != nil {
+		slog.Warn("tracing shutdown incomplete", "error", err)
+	}
 	slog.Info("server stopped")
 }

@@ -68,6 +68,155 @@ function aiHitEvidence(hit) {
   return parts.join(" | ") || "-";
 }
 
+/* --- Operations overview --- */
+var aiOpsWindow = "15m";
+var aiOpsEventNames = {
+  on_analysis: true,
+  on_moderation: true,
+  on_alarm: true,
+  on_alarm_enriched: true,
+  on_aigc: true,
+  on_capture: true,
+  on_transcript: true,
+  on_highlight: true
+};
+
+function aiOpsPercent(numerator, denominator, digits) {
+  var bottom = Number(denominator) || 0;
+  if (bottom <= 0) return "-";
+  var value = (Number(numerator) || 0) / bottom * 100;
+  return value.toFixed(digits == null ? 2 : digits) + "%";
+}
+
+function aiOpsSum(rows, field) {
+  var total = 0;
+  for (var i = 0; i < rows.length; i++) total += Number(rows[i][field]) || 0;
+  return total;
+}
+
+function aiOpsEventSummary(events) {
+  var cutoff = Date.now() - 3600 * 1000;
+  var counts = Object.create(null);
+  var total = 0;
+  for (var i = 0; i < events.length; i++) {
+    var item = events[i] || {};
+    if (!aiOpsEventNames[item.event]) continue;
+    var when = Date.parse(item.time);
+    if (isNaN(when) || when < cutoff) continue;
+    counts[item.event] = (counts[item.event] || 0) + 1;
+    total++;
+  }
+  var names = Object.keys(counts).sort(function(a, b) {
+    if (counts[b] !== counts[a]) return counts[b] - counts[a];
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  var parts = [];
+  for (var j = 0; j < names.length; j++) parts.push(names[j] + " " + counts[names[j]]);
+  return { total: total, mix: parts.join(", ") || "-" };
+}
+
+function aiOpsRejects(counters) {
+  counters = counters || {};
+  return (Number(counters.rejected_publishers) || 0) +
+    (Number(counters.rejected_subscribers) || 0) +
+    (Number(counters.rejected_analyze) || 0) +
+    (Number(counters.rejected_voice) || 0) +
+    (Number(counters.rejected_capture) || 0) +
+    (Number(counters.rejected_restream) || 0);
+}
+
+function renderAIOps(streamsResponse, qoe, timeline, quota) {
+  var streams = (streamsResponse && streamsResponse.streams) || [];
+  var qoeStreams = (qoe && qoe.streams) || [];
+  var events = (timeline && timeline.events) || [];
+  var tenants = (quota && quota.tenants) || [];
+
+  var liveStreams = 0;
+  for (var i = 0; i < streams.length; i++) {
+    if (streams[i] && streams[i].state === "publishing") liveStreams++;
+  }
+  var watchMs = aiOpsSum(qoeStreams, "watch_ms_total");
+  var rebufferMs = aiOpsSum(qoeStreams, "rebuffer_ms_total");
+  var sessions = aiOpsSum(qoeStreams, "sessions");
+  var firstFrames = aiOpsSum(qoeStreams, "first_frames");
+  var startupSamples = aiOpsSum(qoeStreams, "startup_samples");
+  var startupMs = aiOpsSum(qoeStreams, "startup_ms_total");
+  var eventSummary = aiOpsEventSummary(events);
+  var totals = (quota && quota.totals) || {};
+  var analyzeBytes = 0, voiceSeconds = 0, captureBytes = 0;
+  for (var t = 0; t < tenants.length; t++) {
+    var usage = (tenants[t] && tenants[t].usage) || {};
+    analyzeBytes += Number(usage.analyze_bytes) || 0;
+    voiceSeconds += Number(usage.voice_seconds) || 0;
+    captureBytes += Number(usage.capture_bytes) || 0;
+  }
+
+  document.getElementById("ai-ops-streams").textContent = String(liveStreams);
+  document.getElementById("ai-ops-viewers").textContent = String(aiOpsSum(qoeStreams, "active_sessions"));
+  document.getElementById("ai-ops-unique").textContent = String(aiOpsSum(qoeStreams, "unique_viewers"));
+  document.getElementById("ai-ops-rebuffer").textContent = aiOpsPercent(rebufferMs, watchMs + rebufferMs);
+  document.getElementById("ai-ops-startup").textContent = startupSamples > 0 ? Math.round(startupMs / startupSamples) + " ms" : "-";
+  document.getElementById("ai-ops-events").textContent = String(eventSummary.total);
+  document.getElementById("ai-ops-window").textContent = "last " + aiOpsWindow;
+  document.getElementById("ai-ops-first-frame").textContent = aiOpsPercent(firstFrames, sessions, 1);
+  document.getElementById("ai-ops-errors").textContent = aiOpsSum(qoeStreams, "errors") + " / " + aiOpsSum(qoeStreams, "stall_count");
+  document.getElementById("ai-ops-reports").textContent = String((qoe && qoe.total_reports) || 0);
+  document.getElementById("ai-ops-qoe-streams").textContent = String(qoeStreams.length);
+  document.getElementById("ai-ops-rejects").textContent = String(aiOpsRejects(totals));
+  document.getElementById("ai-ops-usage").textContent = "analyze " + formatBytes(analyzeBytes) + " · voice " + voiceSeconds + " s · capture " + formatBytes(captureBytes);
+  document.getElementById("ai-ops-event-mix").textContent = eventSummary.mix;
+
+  var qoeTbody = document.getElementById("ai-ops-qoe-tbody");
+  qoeTbody.replaceChildren();
+  var qoeSorted = qoeStreams.slice().sort(function(a, b) {
+    var viewers = (Number(b.active_sessions) || 0) - (Number(a.active_sessions) || 0);
+    if (viewers !== 0) return viewers;
+    var aKey = a.stream_key || "", bKey = b.stream_key || "";
+    return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
+  }).slice(0, 10);
+  document.getElementById("ai-ops-qoe-empty").style.display = qoeSorted.length ? "none" : "block";
+  qoeSorted.forEach(function(item) {
+    var startup = (Number(item.startup_samples) || 0) > 0 && item.startup_ms_avg ? Math.round(item.startup_ms_avg) + " ms" : "-";
+    var row = qoeTbody.insertRow();
+    appendTextCell(row, item.stream_key || "-", "stream-key");
+    appendTextCell(row, item.tenant || "-", "mono");
+    appendTextCell(row, item.active_sessions || 0, "mono");
+    appendTextCell(row, item.unique_viewers || 0, "mono");
+    appendTextCell(row, aiOpsPercent(item.first_frames, item.sessions, 1), "mono");
+    appendTextCell(row, startup, "mono");
+    appendTextCell(row, aiOpsPercent(item.rebuffer_ms_total, (Number(item.watch_ms_total) || 0) + (Number(item.rebuffer_ms_total) || 0)), "mono");
+    appendTextCell(row, (item.errors || 0) + " / " + (item.stall_count || 0), "mono");
+  });
+
+  var tbody = document.getElementById("ai-ops-tbody");
+  tbody.replaceChildren();
+  document.getElementById("ai-ops-empty").style.display = tenants.length ? "none" : "block";
+  tenants.forEach(function(tenant) {
+    var usage = tenant.usage || {};
+    var row = tbody.insertRow();
+    appendTextCell(row, tenant.name || "-", "mono");
+    appendTextCell(row, formatBytes(usage.analyze_bytes), "mono");
+    appendTextCell(row, (usage.voice_seconds || 0) + " s", "mono");
+    appendTextCell(row, formatBytes(usage.capture_bytes), "mono");
+    appendTextCell(row, String(aiOpsRejects(tenant.counters)), "mono");
+  });
+}
+
+function refreshAIOps(signal) {
+  return Promise.all([
+    settledRequest(apiFetch("/api/v1/streams", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/qoe/summary", { signal: signal, query: { window: aiOpsWindow } })),
+    settledRequest(apiFetch("/api/v1/events/timeline", { signal: signal, query: { limit: 500 } })),
+    settledRequest(apiFetch("/api/v1/quota/status", { signal: signal }))
+  ]).then(function(results) {
+    for (var i = 0; i < results.length; i++) {
+      if (results[i].error && results[i].error.name !== "AbortError") return results[i].error;
+    }
+    renderAIOps(results[0].value || {}, results[1].value || {}, results[2].value || {}, results[3].value || {});
+    return null;
+  });
+}
+
 /* --- Moderation review queue --- */
 function aiModerationQuery() {
   var query = { status: document.getElementById("ai-moderation-status").value, limit: 100 };
@@ -963,6 +1112,7 @@ function refreshAIWorkspace(signal) {
     if (status.console_role) managementRole = status.console_role;
     applyManagementPermissions();
     return Promise.all([
+      refreshAIOps(signal),
       refreshAIModeration(signal),
       refreshAICaptures(signal),
       refreshAIHighlights(signal),

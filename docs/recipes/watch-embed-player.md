@@ -151,16 +151,36 @@ curl -sS -X POST http://127.0.0.1:8090/api/v1/qoe \
 # {"code":0,"message":"ok","data":{"accepted":true}}
 ```
 
-`GET /api/v1/qoe/summary` (`server:read`) returns aggregates sorted by stream key; `?stream_key=live/demo` selects one stream:
+### CMCD
+
+In addition to JSON beacons, authorized HTTP streaming requests can carry Common Media Client Data (CTA-5004) in the `CMCD` query parameter or the `CMCD`, `CMCD-Object`, `CMCD-Request`, `CMCD-Session`, and `CMCD-Status` headers on HLS, LL-HLS, DASH, fMP4, HTTP-FLV, and HTTP-TS requests. The official player sets hls.js `cmcd: {sessionId, contentId}` so hls.js attaches the data to its own playlist and segment requests. `sid` is required (same whitespace-free, at most 128-byte rule and shared session namespace as JSON beacons), `sf` maps to the session protocol (`h` → `hls`, `d` → `dash`, `s` → `smooth`, otherwise `cmcd`), `bl` contributes buffer-length samples, `mtp` contributes throughput samples, and `bs` counts a stall. Each accepted request counts as one report and one CMCD report. Requests without CMCD, or that fail subscribe authorization, are ignored. See [observability.md](observability.md#cmcd) for the full key table.
+
+### Summary query
+
+`GET /api/v1/qoe/summary` (`server:read`) returns aggregates sorted by stream key. Without time parameters it returns lifetime aggregates; with a time range it aggregates minute buckets retained for six hours (`core.QoERetention`). Reports are folded into the bucket of their arrival minute.
+
+| Parameter | Rule |
+| --- | --- |
+| `window` | Positive Go duration (for example `15m`, `1h`) up to `6h`. Cannot be combined with `from` or `to`. |
+| `from` | RFC 3339 start timestamp; `to` defaults to now. |
+| `to` | Optional RFC 3339 end timestamp; requires `from`, must not be before `from`, and the span must not exceed `6h`. |
+| `stream_key` | Exact stream key filter. |
+| `tenant` | Exact quota tenant filter (`default` when no tenant matches). |
+
+Invalid time parameters return `400`. Ranged responses include `from` and `to`; lifetime responses omit them. `total_reports` sums reports in the returned range (lifetime reports when no range is given).
 
 ```bash
 curl -sS 'http://127.0.0.1:8090/api/v1/qoe/summary?stream_key=live/demo' \
   -H 'Authorization: Bearer <admin-or-viewer-token>'
+curl -sS 'http://127.0.0.1:8090/api/v1/qoe/summary?window=15m&tenant=default' \
+  -H 'Authorization: Bearer <admin-or-viewer-token>'
 ```
 
-Each stream summary reports `sessions`, `active_sessions`, `first_frames`, `first_frame_rate`, `startup_ms_avg`, `rebuffer_ms_total`, `stall_count`, `rebuffer_ratio` (`rebuffer_ms / (watched_ms + rebuffer_ms)`), `errors`, `latency_ms_avg`, `watch_ms_total`, `protocols`, and `last_update`. `total_reports` counts accepted beacons since process start.
+Each stream summary reports `stream_key`, `tenant`, `reports`, `cmcd_reports`, `sessions`, `unique_viewers`, `active_sessions` (sessions that have not sent `ended` and last reported within 60 seconds before the range end), `first_frames`, `first_frame_rate`, `startup_samples`, `startup_ms_total`, `startup_ms_avg`, `rebuffer_ms_total`, `stall_count`, `rebuffer_ratio` (`rebuffer_ms / (watched_ms + rebuffer_ms)`, rounded to one decimal), `errors`, `latency_samples`, `latency_ms_total`, `latency_ms_avg`, `watch_ms_total`, `buffer_ms_avg`, `throughput_kbps_avg`, `protocols`, and `last_update`.
 
 The store is in memory and resets on restart. It retains at most 512 streams and 2048 sessions; the least recently updated session is evicted first while its stream totals are kept. A report for a new stream beyond the stream limit returns `429`, and beacon validation errors return `400`.
+
+Prometheus QoE series, Grafana assets, OTel traces, structured logs, and the console operations overview are covered in [observability.md](observability.md).
 
 ## SDK clients
 

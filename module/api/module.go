@@ -22,6 +22,7 @@ import (
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/ratelimit"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 // Module implements the management API as a standalone HTTP server.
@@ -68,6 +69,7 @@ func (m *Module) Init(s *core.Server) error {
 	m.permissionFor = newManagementPermissionResolver(mux, s)
 
 	var handler http.Handler = buildSecurityHandler(mux, s, m.audit, &m.security)
+	handler = tracing.HTTPMiddleware(handler, skipTraceRequest)
 	if rl := cfg.Limits.RateLimit; rl.Enabled && rl.Rate > 0 {
 		m.limiter = ratelimit.NewWithTrustedProxies(rl.Rate, rl.Burst, rl.TrustedProxies)
 	}

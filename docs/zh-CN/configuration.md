@@ -46,7 +46,7 @@ liveforge -c liveforge.yaml
 
 | 配置段 | 作用 |
 | --- | --- |
-| `server` | 服务名、日志级别（`server.name` 只读） |
+| `server` | 服务名、日志级别与格式（`server.log_level`、`server.log_format`: `text`/`json`，均可热更新；`server.name` 只读） |
 | `rtmp` | RTMP 推流/播放（默认 `:1935`） |
 | `rtsp` | RTSP 推流/播放，支持 TCP + UDP（默认 `:8554`） |
 | `http_stream` | HLS、LL-HLS、DASH、HTTP-FLV、HTTP-TS、FMP4、WebSocket（默认 `:8080`）；`llhls.segment_duration` 控制完整 LL-HLS 分片时长；`subtitles`、`dubs`、`metadata` 为可选观众侧功能 |
@@ -61,12 +61,15 @@ liveforge -c liveforge.yaml
 | `dvr` | 时移分片、保留窗口、存储与会话状态 |
 | `notify` | HTTP Webhook 与 WebSocket 通知；`notify.http.endpoints[].format` 可选 `json`、`slack`、`feishu`、`dingtalk`、`wecom` |
 | `cluster` | 多协议转发与回源拉流、调度器、节点间交换 |
-| `metrics` | Prometheus 指标端点（默认 `:9090`） |
+| `metrics` | Prometheus 指标端点（默认 `:9090`），含租户标签的 QoE 系列与可选的按流 QoE 系列 |
+| `tracing` | 可选的 OTLP/HTTP JSON 链路追踪（管理 API、事件总线、AI 会话），默认关闭，修改需重启 |
 | `limits` | 全局连接、流、订阅上限与按 IP 限流 |
 | `tls` | HTTPS/安全协议的证书与私钥，或 `tls.auto` 自签证书 |
 | `stream` | GOP 缓存、环形缓冲、空闲超时、慢消费者、观众延迟 `delay_ms`、Simulcast |
 | `runtime` | 后台配置刷新源：`file`、`http`/`https`、`consul`、`redis` |
 | `analyze` / `capture` / `moderation` / `transcript` / `voiceai` / `chat` / `quota` / `privacy` / `aigc` / `alarm_enrich` | 外置 AI 模块，默认全部关闭 |
+
+QoE、Prometheus、Grafana 面板与告警规则、OTel 追踪和结构化日志详见[可观测性](../recipes/observability.md)。
 
 ## 安全起步片段
 

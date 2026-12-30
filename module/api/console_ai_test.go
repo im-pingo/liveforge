@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"golang.org/x/net/html"
@@ -72,6 +73,25 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 		"btn-ai-workspace",
 		"ai-refresh",
 		"ai-error",
+		"ai-ops-section",
+		"ai-ops-streams",
+		"ai-ops-viewers",
+		"ai-ops-unique",
+		"ai-ops-rebuffer",
+		"ai-ops-startup",
+		"ai-ops-events",
+		"ai-ops-window",
+		"ai-ops-first-frame",
+		"ai-ops-errors",
+		"ai-ops-reports",
+		"ai-ops-rejects",
+		"ai-ops-usage",
+		"ai-ops-event-mix",
+		"ai-ops-qoe-streams",
+		"ai-ops-tbody",
+		"ai-ops-empty",
+		"ai-ops-qoe-tbody",
+		"ai-ops-qoe-empty",
 		"ai-moderation-filter",
 		"ai-moderation-status",
 		"ai-moderation-stream",
@@ -146,6 +166,9 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	}
 	for _, call := range []string{
 		`apiFetch("/api/v1/security/status"`,
+		`apiFetch("/api/v1/streams"`,
+		`apiFetch("/api/v1/qoe/summary"`,
+		`apiFetch("/api/v1/events/timeline"`,
 		`apiFetch("/api/v1/moderation/status"`,
 		`apiFetch("/api/v1/moderation/reviews"`,
 		`apiFetch("/api/v1/moderation/reviews/"`,
@@ -192,6 +215,9 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	}
 	refreshers := consoleFunctionSource(t, script, "refreshActiveView")
 	_ = refreshers
+	if !strings.Contains(consoleFunctionSource(t, script, "refreshAIWorkspace"), "refreshAIOps(signal)") {
+		t.Error("the AI workspace refresh must load the operations overview")
+	}
 	if !strings.Contains(script, `ai: function(signal) { return refreshAIWorkspace(signal); }`) {
 		t.Error("active view refreshers must refresh the AI workspace when the AI tab is active")
 	}
@@ -325,6 +351,28 @@ func (s *consoleAIStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"enabled": true, "endpoint": "ws://ai.local/ws", "protocol": "twilio", "sample_rate": 8000, "outbound_enabled": true, "active_calls": 1, "frames_sent": 50, "barge_ins": 1, "clears": 0, "reconnects": 0})
 	case r.URL.Path == "/api/v1/voiceai/calls":
 		write(map[string]any{"calls": []map[string]any{{"stream_key": "live/voice", "call_id": "call-1", "direction": "outbound", "state": "active", "started_at": "2026-12-24T10:00:00Z", "reconnects": 0, "frames_sent": 10}}})
+	case r.URL.Path == "/api/v1/streams":
+		write(map[string]any{"streams": []map[string]any{
+			{"key": "live/test", "state": "publishing", "subscribers": map[string]any{"rtmp": 2}},
+			{"key": "live/other", "state": "idle"},
+		}})
+	case r.URL.Path == "/api/v1/qoe/summary":
+		write(map[string]any{
+			"total_reports": 12,
+			"streams": []map[string]any{
+				{"stream_key": "live/test", "tenant": "default", "active_sessions": 3, "unique_viewers": 5, "sessions": 10, "first_frames": 9, "first_frame_rate": 0.9, "startup_ms_avg": 850, "startup_samples": 8, "startup_ms_total": 6800, "rebuffer_ms_total": 4000, "watch_ms_total": 96000, "rebuffer_ratio": 0.04, "errors": 2, "stall_count": 1},
+				{"stream_key": "live/other", "tenant": "acme", "active_sessions": 1, "unique_viewers": 2, "sessions": 4, "first_frames": 4, "first_frame_rate": 1.0, "startup_ms_avg": 700, "startup_samples": 4, "startup_ms_total": 2800, "rebuffer_ms_total": 0, "watch_ms_total": 50000, "rebuffer_ratio": 0, "errors": 0, "stall_count": 0},
+			},
+		})
+	case r.URL.Path == "/api/v1/events/timeline":
+		now := time.Now().UTC()
+		write(map[string]any{"events": []map[string]any{
+			{"seq": 1, "time": now.Add(-2 * time.Minute).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/test"},
+			{"seq": 2, "time": now.Add(-3 * time.Minute).Format(time.RFC3339), "event": "on_moderation", "stream_key": "live/test"},
+			{"seq": 3, "time": now.Add(-3 * time.Minute).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/other"},
+			{"seq": 4, "time": now.Add(-2 * time.Hour).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/test"},
+			{"seq": 5, "time": now.Add(-1 * time.Minute).Format(time.RFC3339), "event": "on_alarm", "stream_key": "live/test"},
+		}, "count": 5, "limit": 500})
 	case r.URL.Path == "/api/v1/quota/status":
 		write(map[string]any{
 			"enabled": true, "window": "1h",
@@ -402,6 +450,18 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 			QuotaRows      int    `json:"quotaRows"`
 			PrivacyRows    int    `json:"privacyRows"`
 			TranscriptNote string `json:"transcriptNote"`
+			OpsStreams     string `json:"opsStreams"`
+			OpsViewers     string `json:"opsViewers"`
+			OpsUnique      string `json:"opsUnique"`
+			OpsRebuffer    string `json:"opsRebuffer"`
+			OpsStartup     string `json:"opsStartup"`
+			OpsEvents      string `json:"opsEvents"`
+			OpsErrors      string `json:"opsErrors"`
+			OpsRejects     string `json:"opsRejects"`
+			OpsMix         string `json:"opsMix"`
+			OpsUsage       string `json:"opsUsage"`
+			OpsQoERows     int    `json:"opsQoERows"`
+			OpsTenantRows  int    `json:"opsTenantRows"`
 		}
 		if err := chromedp.Run(browserCtx, consoleAwait(`(function(){
 			return {
@@ -416,7 +476,19 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 				voiceRows: document.querySelectorAll("#ai-voice-tbody tr").length,
 				quotaRows: document.querySelectorAll("#ai-quota-tbody tr").length,
 				privacyRows: document.querySelectorAll("#ai-privacy-tbody tr").length,
-				transcriptNote: document.getElementById("ai-transcript-note").textContent
+				transcriptNote: document.getElementById("ai-transcript-note").textContent,
+				opsStreams: document.getElementById("ai-ops-streams").textContent,
+				opsViewers: document.getElementById("ai-ops-viewers").textContent,
+				opsUnique: document.getElementById("ai-ops-unique").textContent,
+				opsRebuffer: document.getElementById("ai-ops-rebuffer").textContent,
+				opsStartup: document.getElementById("ai-ops-startup").textContent,
+				opsEvents: document.getElementById("ai-ops-events").textContent,
+				opsErrors: document.getElementById("ai-ops-errors").textContent,
+				opsRejects: document.getElementById("ai-ops-rejects").textContent,
+				opsMix: document.getElementById("ai-ops-event-mix").textContent,
+				opsUsage: document.getElementById("ai-ops-usage").textContent,
+				opsQoERows: document.querySelectorAll("#ai-ops-qoe-tbody tr").length,
+				opsTenantRows: document.querySelectorAll("#ai-ops-tbody tr").length
 			};
 		})()`, &initial)); err != nil {
 			t.Fatalf("probe AI workspace render: %v", err)
@@ -426,6 +498,14 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 		}
 		if initial.ModOpen != "1" || initial.ModRows != 1 || initial.CaptureRows != 0 || initial.AnalyzeRows != 1 || initial.VoiceRows != 1 || initial.QuotaRows != 1 || initial.PrivacyRows != 1 {
 			t.Errorf("AI workspace rows = %#v", initial)
+		}
+		if initial.OpsStreams != "1" || initial.OpsViewers != "4" || initial.OpsUnique != "7" ||
+			initial.OpsRebuffer != "2.67%" || initial.OpsStartup != "800 ms" || initial.OpsEvents != "4" ||
+			initial.OpsErrors != "2 / 1" || initial.OpsRejects != "1" ||
+			initial.OpsMix != "on_analysis 2, on_alarm 1, on_moderation 1" ||
+			!strings.Contains(initial.OpsUsage, "1.0 KiB") || !strings.Contains(initial.OpsUsage, "5 s") ||
+			initial.OpsQoERows != 2 || initial.OpsTenantRows != 1 {
+			t.Errorf("AI operations overview = %#v", initial)
 		}
 
 		var switching struct {
@@ -580,6 +660,9 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 			{"POST", "/api/v1/captures/snapshot/live/test"},
 			{"POST", "/api/v1/captures/clips/live/test"},
 			{"GET", "/api/v1/transcripts/live/test"},
+			{"GET", "/api/v1/streams"},
+			{"GET", "/api/v1/qoe/summary"},
+			{"GET", "/api/v1/events/timeline"},
 		} {
 			if !stub.hasRequest(want[0], want[1]) {
 				t.Errorf("AI workspace did not send %s %s", want[0], want[1])

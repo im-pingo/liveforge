@@ -13,6 +13,7 @@ import (
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 // SessionInfo is the bounded operator view of one analysis session.
@@ -195,6 +196,25 @@ func (s *session) run() {
 		defer s.onDone()
 	}
 	defer s.cancel()
+	var span *tracing.Span
+	if tracing.Enabled() {
+		_, span = tracing.Start(context.Background(), tracing.SpanKindInternal, "ai.analyze.session",
+			tracing.String("ai.session.id", s.id),
+			tracing.String("ai.session.backend", s.backend),
+			tracing.String("ai.session.trigger", s.trigger),
+			tracing.String("stream.key", s.key),
+		)
+		defer func() {
+			span.SetAttribute("ai.session.windows_sent", int64(s.windowsSent.Load()))       // #nosec G115 -- bounded by session lifetime.
+			span.SetAttribute("ai.session.windows_dropped", int64(s.windowsDropped.Load())) // #nosec G115 -- bounded by session lifetime.
+			span.SetAttribute("ai.session.events", int64(s.events.Load()))                  // #nosec G115 -- bounded by session lifetime.
+			if lastErr, _ := s.lastError.Load().(string); lastErr != "" {
+				span.SetAttribute("ai.session.last_error", lastErr)
+				span.SetStatusError(lastErr)
+			}
+			span.End()
+		}()
+	}
 
 	snapshot, ok := s.stream.WaitForStartup(s.ctx)
 	if !ok {

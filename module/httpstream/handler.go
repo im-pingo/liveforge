@@ -174,6 +174,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		m.recordCMCD(r, streamKey)
 		switch route.Action {
 		case "master":
 			m.serveHLSMaster(w, r, streamKey)
@@ -204,6 +205,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			m.recordCMCD(r, streamKey)
 			// LL-HLS TS partial segment: segName = "MSN.partIdx"
 			if m.server.Config().HTTP.LLHLS.Enabled && m.server.Config().HTTP.LLHLS.Container == "ts" {
 				if strings.Contains(segName, ".") {
@@ -248,6 +250,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			m.recordCMCD(r, streamKey)
 			// LL-HLS partial segment: segName = "MSN.partIdx"
 			if strings.Contains(segName, ".") {
 				m4sParts := strings.SplitN(segName, ".", 2)
@@ -304,6 +307,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "forbidden", http.StatusForbidden)
 				return
 			}
+			m.recordCMCD(r, streamKey)
 			if segName == "vinit" {
 				m.serveDASHInit(w, r, streamKey)
 				return
@@ -342,6 +346,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		m.recordCMCD(r, streamKey)
 		m.serveHLSPlaylist(w, r, streamKey)
 		return
 	case "mpd":
@@ -349,6 +354,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
+		m.recordCMCD(r, streamKey)
 		m.serveDASHManifest(w, r, streamKey)
 		return
 	case "flv", "ts", "mp4":
@@ -370,6 +376,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	m.recordCMCD(r, streamKey)
 
 	// Look up stream
 	stream, found := m.server.StreamHub().Find(streamKey)

@@ -211,7 +211,7 @@ func TestClassifyClusterPeerPaths(t *testing.T) {
 
 func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
-		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
+		"server.log_level", "server.log_format", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
 		"stream.gop_cache_num", "auth.subscribe.callback.url", "notify.http.endpoints",
 		"dvr.window", "record.share.enabled", "record.share.secret", "record.share.default_ttl", "record.share.max_ttl",
 		"api.auth.tokens", "api.console.role",
@@ -238,6 +238,7 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
 		"quota.enabled", "quota.window", "quota.scope",
+		"tracing.enabled", "tracing.endpoint", "tracing.service_name", "tracing.sample_ratio",
 		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path", "record.storage", "dvr.storage",
 		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
 		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",

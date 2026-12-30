@@ -1,6 +1,9 @@
 server:
     name: "streamserver-01"
     log_level: info
+    # text (logfmt-style key=value, default) or json (one JSON object per line).
+    # Both log_level and log_format are hot-reloadable.
+    log_format: text
     drain_timeout: 30s
 # Runtime refresh reads this file in the background. Remote sources can be
 # selected after bootstrap; credentials should come from environment variables.
@@ -783,6 +786,14 @@ metrics:
     # backend calls (gen_ai_client_operation_duration_seconds and
     # gen_ai_client_token_usage). Requires a restart.
     otel_genai: false
+# OTLP/HTTP JSON traces for the management API, the event bus, and AI sessions.
+# Disabled by default; the endpoint must be an absolute http or https URL and
+# changes require a restart. See docs/recipes/observability.md.
+tracing:
+    enabled: false
+    endpoint: "http://localhost:4318/v1/traces"
+    service_name: "liveforge"
+    sample_ratio: 1
 api:
     enabled: true
     listen: ":8090"

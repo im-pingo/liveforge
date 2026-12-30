@@ -43,12 +43,14 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Multi-destination restream](recipes/restream.md) | Platform presets, URL templates, backup failover, dub targeting, status |
 | [Webhook notifications](recipes/notifications.md) | JSON/Slack/Feishu/DingTalk/WeCom templates, signing, test API |
 | [Console AI operations](recipes/console-ai-operations.md) | Moderation review, captures, highlights, transcript search, viewer chat, sessions, calls, quotas, consent |
+| [Observability](recipes/observability.md) | QoE beacons and CMCD, Prometheus QoE series, Grafana dashboard and alerts, OTLP traces, JSON logs, console operations overview |
 
 ### Build and integrate
 
 | Document | What it covers |
 | --- | --- |
 | [Watch, embed, player, and SDKs](recipes/watch-embed-player.md) | `/watch`, `/embed`, `liveforge-player.js`, viewer tokens, chat panel, QoE, Go/Python/JS SDKs |
+| [Observability](recipes/observability.md) | QoE ranges and CMCD, `liveforge_qoe_*` metrics, `deploy/grafana/` dashboard and alerts, `tracing.*`, `server.log_format`, console operations overview |
 | [Viewer chat](recipes/viewer-chat.md) | Chat WebSocket, tokens, moderation, product cards, chat bots, `on_chat_message` |
 | [Browser camera publishing](recipes/browser-camera-publishing.md) | WHIP, SIP, and GB28181 capture from `/console/publish` |
 | [MCP control plane](recipes/mcp-control-plane.md) | Agent tools, resources, subscriptions, prompts, OAuth metadata |
@@ -72,7 +74,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md) |
 | Viewer delivery | [HLS subtitles](recipes/hls-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |
 | Surveillance | [GB28181 alarms](recipes/gb28181-alarms.md), [alarm enrichment](recipes/alarm-enrichment.md) |
-| Tenancy and cost | [tenant quotas](recipes/tenant-quotas.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md) |
+| Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
 | Build and verification | [source build](recipes/source-build.md), [protocol input safety](recipes/protocol-input-safety.md), [loop executor](recipes/loop-executor.md), [project verification](recipes/project-verification.md), [release verification](recipes/release-verification.md), [review regression gate](recipes/review-regression-gate.md) |
 
 ## Reference

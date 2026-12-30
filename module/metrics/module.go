@@ -39,6 +39,7 @@ func (m *Module) Init(s *core.Server) error {
 
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(m.collector)
+	registry.MustRegister(NewQoECollector(s))
 	registry.MustRegister(collectors.NewGoCollector())
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	for _, name := range s.ModuleNames() {

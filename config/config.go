@@ -40,6 +40,7 @@ type Config struct {
 	Restream    RestreamConfig    `yaml:"restream"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
+	Tracing     TracingConfig     `yaml:"tracing"`
 	AudioCodec  AudioCodecConfig  `yaml:"audio_codec"`
 	Runtime     RuntimeConfig     `yaml:"runtime"`
 }
@@ -96,6 +97,7 @@ type AudioCodecConfig struct {
 type ServerConfig struct {
 	Name         string        `yaml:"name"`
 	LogLevel     string        `yaml:"log_level"`
+	LogFormat    string        `yaml:"log_format"`
 	DrainTimeout time.Duration `yaml:"drain_timeout"`
 }
 
@@ -1098,6 +1100,16 @@ type MetricsConfig struct {
 	StreamDetailLimit     int      `yaml:"stream_detail_limit"`
 	StreamDetailAllowlist []string `yaml:"stream_detail_allowlist"`
 	OtelGenAI             bool     `yaml:"otel_genai"`
+}
+
+// TracingConfig controls the OTLP/HTTP trace exporter used for management API
+// requests, stream lifecycle events, and AI sessions. Changes require a
+// restart.
+type TracingConfig struct {
+	Enabled     bool    `yaml:"enabled"`
+	Endpoint    string  `yaml:"endpoint"`
+	ServiceName string  `yaml:"service_name"`
+	SampleRatio float64 `yaml:"sample_ratio"`
 }
 
 // APIConfig holds the management API settings.

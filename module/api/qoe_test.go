@@ -2,9 +2,9 @@ package api
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -12,183 +12,6 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 )
-
-func TestQoEBeaconValidation(t *testing.T) {
-	cases := []struct {
-		name   string
-		beacon qoeBeacon
-		want   string
-	}{
-		{"missing stream key", qoeBeacon{SessionID: "s1", Event: "start"}, "stream_key is invalid"},
-		{"path stream key", qoeBeacon{StreamKey: "../x", SessionID: "s1", Event: "start"}, "stream_key is invalid"},
-		{"missing session id", qoeBeacon{StreamKey: "live/a", Event: "start"}, "session_id is required"},
-		{"session id with space", qoeBeacon{StreamKey: "live/a", SessionID: "s 1", Event: "start"}, "session_id is required"},
-		{"unknown event", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "bogus"}, "event must be one of"},
-		{"bad protocol", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "start", Protocol: "HLS!"}, "protocol must be a short lowercase identifier"},
-		{"bad resolution", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "sample", Resolution: "1280 720"}, "resolution is invalid"},
-		{"negative metric", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "first_frame", StartupMs: -1}, "quality metrics must be non-negative"},
-		{"huge metric", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "sample", WatchedMs: qoeMaxMetricValue + 1}, "quality metrics must be non-negative"},
-		{"negative stall count", qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "rebuffer", StallCount: -1}, "stall_count is out of range"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			store := NewQoEStore()
-			err := store.Record(tc.beacon, time.Unix(1700000000, 0))
-			if err == nil {
-				t.Fatal("expected error, got nil")
-			}
-			if !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %q, want substring %q", err.Error(), tc.want)
-			}
-			if got := store.Summary(); got.TotalReports != 0 || len(got.Streams) != 0 {
-				t.Fatalf("invalid beacon changed store: %+v", got)
-			}
-		})
-	}
-}
-
-func TestQoEStoreAggregatesSessions(t *testing.T) {
-	store := NewQoEStore()
-	t0 := time.Unix(1700000000, 0)
-	records := []struct {
-		at     time.Duration
-		beacon qoeBeacon
-	}{
-		{0, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "start"}},
-		{1 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "first_frame", StartupMs: 500}},
-		{2 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "first_frame", StartupMs: 999}},
-		{3 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "rebuffer", RebufferMs: 2000}},
-		{4 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "sample", LatencyMs: 120, WatchedMs: 3000, Resolution: "1280x720"}},
-		{14 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "sample", LatencyMs: 80, WatchedMs: 4000}},
-		{15 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "error", Error: "decoder\nfailed"}},
-		{16 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "webrtc", Event: "ended", WatchedMs: 5000}},
-		{0, qoeBeacon{StreamKey: "live/a", SessionID: "s2", Protocol: "hls", Event: "start"}},
-		{1 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s2", Protocol: "hls", Event: "first_frame", StartupMs: 800}},
-		{2 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s2", Protocol: "hls", Event: "rebuffer", RebufferMs: 1000, StallCount: 2}},
-		{3 * time.Second, qoeBeacon{StreamKey: "live/a", SessionID: "s2", Protocol: "hls", Event: "ended", WatchedMs: 2000}},
-		{0, qoeBeacon{StreamKey: "live/b", SessionID: "s3", Event: "start"}},
-	}
-	for _, rec := range records {
-		if err := store.Record(rec.beacon, t0.Add(rec.at)); err != nil {
-			t.Fatalf("Record(%+v): %v", rec.beacon, err)
-		}
-	}
-	summary := store.Summary()
-	if summary.TotalReports != uint64(len(records)) {
-		t.Fatalf("TotalReports = %d, want %d", summary.TotalReports, len(records))
-	}
-	if len(summary.Streams) != 2 {
-		t.Fatalf("streams = %d, want 2", len(summary.Streams))
-	}
-	a := summary.Streams[0]
-	if a.StreamKey != "live/a" {
-		t.Fatalf("streams not sorted: first = %q", a.StreamKey)
-	}
-	if a.Sessions != 2 || a.ActiveSessions != 0 {
-		t.Errorf("sessions = %d active = %d, want 2/0", a.Sessions, a.ActiveSessions)
-	}
-	if a.FirstFrames != 2 || a.FirstFrameRate != 1 {
-		t.Errorf("first frames = %d rate = %v, want 2/1", a.FirstFrames, a.FirstFrameRate)
-	}
-	if a.StartupMsAvg != 650 {
-		t.Errorf("StartupMsAvg = %v, want 650", a.StartupMsAvg)
-	}
-	if a.RebufferMsTotal != 3000 || a.StallCount != 3 {
-		t.Errorf("rebuffer = %d stall = %d, want 3000/3", a.RebufferMsTotal, a.StallCount)
-	}
-	if a.Errors != 1 {
-		t.Errorf("Errors = %d, want 1", a.Errors)
-	}
-	if a.LatencyMsAvg != 80 {
-		// Latency tracks the latest sample per session, so s1 contributes 80.
-		t.Errorf("LatencyMsAvg = %v, want 80", a.LatencyMsAvg)
-	}
-	if a.WatchMsTotal != 7000 {
-		t.Errorf("WatchMsTotal = %d, want 7000", a.WatchMsTotal)
-	}
-	if a.RebufferRatio != 0.3 {
-		t.Errorf("RebufferRatio = %v, want 0.3", a.RebufferRatio)
-	}
-	if a.Protocols["webrtc"] != 1 || a.Protocols["hls"] != 1 || len(a.Protocols) != 2 {
-		t.Errorf("Protocols = %+v", a.Protocols)
-	}
-	if !a.LastUpdate.Equal(t0.Add(3 * time.Second)) {
-		// The final live/a report in this sequence is s2's ended at +3s.
-		t.Errorf("LastUpdate = %v", a.LastUpdate)
-	}
-	b := summary.Streams[1]
-	if b.StreamKey != "live/b" || b.Sessions != 1 || b.ActiveSessions != 1 || b.Protocols["unknown"] != 1 {
-		t.Errorf("live/b summary = %+v", b)
-	}
-}
-
-func TestQoEStoreFirstFrameFallsBackToSessionAge(t *testing.T) {
-	store := NewQoEStore()
-	t0 := time.Unix(1700000000, 0)
-	if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "start"}, t0); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "first_frame"}, t0.Add(1200*time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	summary := store.Summary()
-	if summary.Streams[0].StartupMsAvg != 1200 {
-		t.Fatalf("StartupMsAvg = %v, want 1200", summary.Streams[0].StartupMsAvg)
-	}
-}
-
-func TestQoEStoreRejectsCrossStreamSessionReuse(t *testing.T) {
-	store := NewQoEStore()
-	t0 := time.Unix(1700000000, 0)
-	if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "start"}, t0); err != nil {
-		t.Fatal(err)
-	}
-	err := store.Record(qoeBeacon{StreamKey: "live/b", SessionID: "s1", Event: "start"}, t0)
-	if err == nil || !strings.Contains(err.Error(), "already belongs to another stream") {
-		t.Fatalf("err = %v", err)
-	}
-	summary := store.Summary()
-	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/a" {
-		t.Fatalf("rejected reuse polluted the store: %+v", summary.Streams)
-	}
-}
-
-func TestQoEStoreEvictsOldestSessionButKeepsTotals(t *testing.T) {
-	store := NewQoEStore()
-	store.maxSessions = 2
-	t0 := time.Unix(1700000000, 0)
-	for i, id := range []string{"s1", "s2", "s3"} {
-		if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: id, Protocol: "hls", Event: "start"}, t0.Add(time.Duration(i)*time.Second)); err != nil {
-			t.Fatalf("record %s: %v", id, err)
-		}
-	}
-	if len(store.sessions) != 2 {
-		t.Fatalf("sessions = %d, want 2 after eviction", len(store.sessions))
-	}
-	if _, ok := store.sessions["s1"]; ok {
-		t.Fatal("s1 should have been evicted as the oldest session")
-	}
-	if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "hls", Event: "start"}, t0.Add(10*time.Second)); err != nil {
-		t.Fatalf("re-record evicted session: %v", err)
-	}
-	summary := store.Summary()
-	if summary.Streams[0].Sessions != 4 {
-		t.Fatalf("Sessions = %d, want 4 (totals survive eviction)", summary.Streams[0].Sessions)
-	}
-}
-
-func TestQoEStoreStreamCapacity(t *testing.T) {
-	store := NewQoEStore()
-	store.maxStreams = 1
-	t0 := time.Unix(1700000000, 0)
-	if err := store.Record(qoeBeacon{StreamKey: "live/a", SessionID: "s1", Event: "start"}, t0); err != nil {
-		t.Fatal(err)
-	}
-	err := store.Record(qoeBeacon{StreamKey: "live/b", SessionID: "s2", Event: "start"}, t0)
-	if !errors.Is(err, errQoEFull) {
-		t.Fatalf("err = %v, want errQoEFull", err)
-	}
-}
 
 func TestHandleQoEReportAndSummary(t *testing.T) {
 	h, _ := newTestHandlers(t)
@@ -228,12 +51,18 @@ func TestHandleQoEReportAndSummary(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("summary status = %d", w.Code)
 	}
-	var summary QoESummary
+	var summary core.QoESummary
 	if err := json.Unmarshal(decodeAPIData(t, w.Body.Bytes()), &summary); err != nil {
 		t.Fatal(err)
 	}
 	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/a" {
 		t.Fatalf("filtered summary = %+v", summary.Streams)
+	}
+	if summary.Streams[0].Tenant != core.DefaultTenantName {
+		t.Fatalf("tenant = %q, want %q", summary.Streams[0].Tenant, core.DefaultTenantName)
+	}
+	if summary.From != nil || summary.To != nil {
+		t.Fatalf("lifetime summary must not include a range: %v %v", summary.From, summary.To)
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/qoe/summary", nil)
@@ -244,6 +73,168 @@ func TestHandleQoEReportAndSummary(t *testing.T) {
 	}
 	if len(summary.Streams) != 2 {
 		t.Fatalf("unfiltered summary streams = %d, want 2", len(summary.Streams))
+	}
+}
+
+func getQoESummary(t *testing.T, h *Handlers, query string) (*httptest.ResponseRecorder, core.QoESummary) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/qoe/summary?"+query, nil)
+	w := httptest.NewRecorder()
+	h.handleQoESummary(w, req)
+	var summary core.QoESummary
+	if w.Code == http.StatusOK {
+		if err := json.Unmarshal(decodeAPIData(t, w.Body.Bytes()), &summary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w, summary
+}
+
+func TestHandleQoESummaryTimeRange(t *testing.T) {
+	h, s := newTestHandlers(t)
+	t0 := time.Unix(1700000040, 0).UTC()
+	record := func(beacon core.QoEBeacon, at time.Time) {
+		t.Helper()
+		if err := s.QoE().Record(beacon, at); err != nil {
+			t.Fatalf("record: %v", err)
+		}
+	}
+	record(core.QoEBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "hls", Event: "start"}, t0)
+	record(core.QoEBeacon{StreamKey: "live/a", SessionID: "s1", Protocol: "hls", Event: "first_frame", StartupMs: 300}, t0.Add(10*time.Second))
+	record(core.QoEBeacon{StreamKey: "live/a", SessionID: "s2", Protocol: "webrtc", Event: "start"}, t0.Add(2*time.Minute))
+
+	q := url.Values{}
+	q.Set("from", t0.Format(time.RFC3339))
+	q.Set("to", t0.Add(time.Minute).Format(time.RFC3339))
+	w, summary := getQoESummary(t, h, q.Encode())
+	if w.Code != http.StatusOK {
+		t.Fatalf("range status = %d: %s", w.Code, w.Body.String())
+	}
+	if summary.From == nil || !summary.From.Equal(t0) || summary.To == nil || !summary.To.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("range bounds = %v %v", summary.From, summary.To)
+	}
+	if summary.TotalReports != 2 || len(summary.Streams) != 1 || summary.Streams[0].Sessions != 1 {
+		t.Fatalf("range summary = %+v", summary)
+	}
+	if summary.Streams[0].StartupMsAvg != 300 {
+		t.Fatalf("startup = %v, want 300", summary.Streams[0].StartupMsAvg)
+	}
+
+	// A window ending now includes reports just recorded through the API.
+	now := time.Now()
+	record(core.QoEBeacon{StreamKey: "live/c", SessionID: "s3", Protocol: "hls", Event: "start"}, now)
+	w, summary = getQoESummary(t, h, "window=5m")
+	if w.Code != http.StatusOK {
+		t.Fatalf("window status = %d: %s", w.Code, w.Body.String())
+	}
+	if summary.From == nil || summary.To == nil {
+		t.Fatal("window summary must report its bounds")
+	}
+	if got := summary.To.Sub(*summary.From); got != 5*time.Minute {
+		t.Fatalf("window span = %v, want 5m", got)
+	}
+	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/c" {
+		t.Fatalf("window streams = %+v", summary.Streams)
+	}
+
+	// from without to defaults to now.
+	w, summary = getQoESummary(t, h, "from="+url.QueryEscape(now.Add(-time.Minute).Format(time.RFC3339)))
+	if w.Code != http.StatusOK {
+		t.Fatalf("from-only status = %d: %s", w.Code, w.Body.String())
+	}
+	if summary.To == nil || time.Since(*summary.To) > time.Minute {
+		t.Fatalf("from-only to = %v, want ~now", summary.To)
+	}
+	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/c" {
+		t.Fatalf("from-only streams = %+v", summary.Streams)
+	}
+
+	// The maximum window is accepted.
+	if w, _ := getQoESummary(t, h, "window=6h"); w.Code != http.StatusOK {
+		t.Fatalf("window=6h status = %d", w.Code)
+	}
+}
+
+func TestHandleQoESummaryRejectsBadTimeParams(t *testing.T) {
+	h, _ := newTestHandlers(t)
+	t0 := time.Unix(1700000040, 0).UTC()
+	from := url.QueryEscape(t0.Format(time.RFC3339))
+	to := url.QueryEscape(t0.Add(time.Minute).Format(time.RFC3339))
+	cases := []struct {
+		query string
+		want  string
+	}{
+		{"window=abc", "window must be a positive duration"},
+		{"window=0s", "window must be a positive duration"},
+		{"window=-5m", "window must be a positive duration"},
+		{"window=6h1m", "window must not exceed"},
+		{"window=5m&from=" + from, "window cannot be combined"},
+		{"window=5m&to=" + to, "window cannot be combined"},
+		{"to=" + to, "to requires from"},
+		{"from=yesterday", "from must be an RFC3339 timestamp"},
+		{"from=" + from + "&to=yesterday", "to must be an RFC3339 timestamp"},
+		{"from=" + to + "&to=" + from, "to must not be before from"},
+		{"from=" + from + "&to=" + url.QueryEscape(t0.Add(7*time.Hour).Format(time.RFC3339)), "time range must not exceed"},
+	}
+	for _, tc := range cases {
+		w, _ := getQoESummary(t, h, tc.query)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%q status = %d, want 400", tc.query, w.Code)
+			continue
+		}
+		if !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%q body = %s, want %q", tc.query, w.Body.String(), tc.want)
+		}
+	}
+}
+
+type quotaTenantStub struct{ tenant string }
+
+func (q *quotaTenantStub) Name() string                   { return "quota" }
+func (q *quotaTenantStub) Init(*core.Server) error        { return nil }
+func (q *quotaTenantStub) Hooks() []core.HookRegistration { return nil }
+func (q *quotaTenantStub) Close() error                   { return nil }
+func (q *quotaTenantStub) TenantForStream(key string) string {
+	if strings.HasPrefix(key, "live/acme/") {
+		return q.tenant
+	}
+	return ""
+}
+
+func TestHandleQoESummaryTenantFilter(t *testing.T) {
+	h, s := newTestHandlers(t)
+	s.RegisterModule(&quotaTenantStub{tenant: "acme"})
+	for _, key := range []string{"live/acme/a", "live/b"} {
+		if err := s.QoE().Record(core.QoEBeacon{StreamKey: key, SessionID: "s-" + key, Protocol: "hls", Event: "start"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, summary := getQoESummary(t, h, "")
+	if w.Code != http.StatusOK || len(summary.Streams) != 2 {
+		t.Fatalf("summary = %d %+v", w.Code, summary)
+	}
+	tenants := map[string]string{}
+	for _, item := range summary.Streams {
+		tenants[item.StreamKey] = item.Tenant
+	}
+	if tenants["live/acme/a"] != "acme" || tenants["live/b"] != core.DefaultTenantName {
+		t.Fatalf("tenants = %+v", tenants)
+	}
+
+	_, summary = getQoESummary(t, h, "tenant=acme")
+	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/acme/a" {
+		t.Fatalf("tenant=acme streams = %+v", summary.Streams)
+	}
+	_, summary = getQoESummary(t, h, "tenant="+core.DefaultTenantName)
+	if len(summary.Streams) != 1 || summary.Streams[0].StreamKey != "live/b" {
+		t.Fatalf("tenant=default streams = %+v", summary.Streams)
+	}
+	w, summary = getQoESummary(t, h, "tenant=missing")
+	if w.Code != http.StatusOK || len(summary.Streams) != 0 {
+		t.Fatalf("tenant=missing = %d %+v", w.Code, summary)
+	}
+	if !strings.Contains(w.Body.String(), `"streams":[]`) {
+		t.Fatalf("empty filtered streams must serialize as []: %s", w.Body.String())
 	}
 }
 

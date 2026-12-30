@@ -1183,6 +1183,15 @@
           xhr.open("GET", withToken(targetURL, token), true);
         };
       }
+      if (this.qoeEnabled) {
+        // hls.js appends CMCD (CTA-5004) request metadata to its segment and
+        // playlist requests; the server folds it into QoE aggregates with the
+        // same session id as the JSON QoE beacons.
+        hlsConfig.cmcd = {
+          sessionId: this.sessionID,
+          contentId: this.streamKey
+        };
+      }
       var hls = new Hls(hlsConfig);
       this.hls = hls;
       hls.on(Hls.Events.MANIFEST_PARSED, function () {

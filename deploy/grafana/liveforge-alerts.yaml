@@ -1,0 +1,116 @@
+# Prometheus alerting rules for the LiveForge metrics listener.
+# Load with rule_files in prometheus.yml, or import the equivalent rules into
+# Grafana Alerting. Metric help and panel definitions live in
+# docs/recipes/observability.md and liveforge-overview.json.
+groups:
+  - name: liveforge.availability
+    interval: 1m
+    rules:
+      - alert: LiveForgeTargetDown
+        expr: up{job=~"liveforge.*"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "LiveForge instance {{ $labels.instance }} is not being scraped"
+          description: "Prometheus has failed to scrape this LiveForge metrics target for five minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+  - name: liveforge.qoe
+    interval: 1m
+    rules:
+      - alert: LiveForgeQoERebufferHigh
+        expr: max(liveforge_qoe_window_rebuffer_ratio) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Viewer rebuffer ratio is above 5%"
+          description: "At least one tenant has spent more than five percent of watch time rebuffering for ten minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeQoEFirstFrameLow
+        expr: min(liveforge_qoe_window_first_frame_rate) < 0.9 and sum(liveforge_qoe_window_unique_viewers) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Fewer than 90% of viewer sessions reach first frame"
+          description: "Playback starts are failing or stalling before the first frame for at least one tenant."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeQoEStartupSlow
+        expr: max(liveforge_qoe_window_startup_ms_avg) > 3000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Average viewer startup time is above 3 seconds"
+          description: "Viewers wait more than three seconds on average from play to first frame for at least one tenant."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeQoEPlaybackErrors
+        expr: sum(rate(liveforge_qoe_errors_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Playback errors are sustained above one per second"
+          description: "Viewers report more than one playback error per second across all tenants for ten minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeQoERebufferStalls
+        expr: sum(rate(liveforge_qoe_stalls_total[5m])) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rebuffer stalls are sustained above one every two seconds"
+          description: "Viewers report at least one rebuffer stall every two seconds across all tenants for ten minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+  - name: liveforge.ai
+    interval: 1m
+    rules:
+      - alert: LiveForgeAnalyzeBackendErrors
+        expr: sum(rate(liveforge_analyze_roundtrip_seconds_count{result="error"}[5m])) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Analysis backend errors are sustained"
+          description: "More than one in five analysis requests per second fail for ten minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeAnalyzeBackendSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(liveforge_analyze_roundtrip_seconds_bucket[5m]))) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Analysis backend p95 round-trip is above 5 seconds"
+          description: "The analysis backend is too slow to keep up with the configured sampling interval."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeVoiceTurnSlow
+        expr: histogram_quantile(0.95, sum(rate(liveforge_voiceai_turn_seconds_bucket[5m]))) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Voice AI turn latency p95 is above 1.5 seconds"
+          description: "Callers wait longer than 1.5 seconds for agent audio for ten minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+  - name: liveforge.config
+    interval: 1m
+    rules:
+      - alert: LiveForgeConfigPendingRestart
+        expr: liveforge_config_pending_restart > 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "A configuration change is waiting for a restart"
+          description: "A change classified as restart_required has been pending for thirty minutes."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md
+      - alert: LiveForgeAPIAuthFailureSpike
+        expr: sum(rate(liveforge_api_authentication_failures_total[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API authentication failures are sustained above one per second"
+          description: "Either a client is misconfigured or credentials are being guessed."
+          runbook_url: https://github.com/im-pingo/liveforge/blob/main/docs/recipes/observability.md

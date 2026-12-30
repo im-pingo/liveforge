@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/im-pingo/liveforge/pkg/tracing"
 	"gopkg.in/yaml.v3"
 )
 
@@ -161,8 +162,9 @@ func dereferenceYAMLAlias(node *yaml.Node) *yaml.Node {
 func defaults() *Config {
 	return &Config{
 		Server: ServerConfig{
-			Name:     "liveforge",
-			LogLevel: "info",
+			Name:      "liveforge",
+			LogLevel:  "info",
+			LogFormat: "text",
 		},
 		RTMP: RTMPConfig{
 			Listen:    ":1935",
@@ -269,6 +271,11 @@ func defaults() *Config {
 			Listen:            ":9090",
 			Path:              "/metrics",
 			StreamDetailLimit: 100,
+		},
+		Tracing: TracingConfig{
+			Endpoint:    tracing.DefaultEndpoint,
+			ServiceName: tracing.DefaultServiceName,
+			SampleRatio: 1,
 		},
 		Runtime: RuntimeConfig{
 			Source:       "file",
@@ -509,6 +516,10 @@ func normalize(cfg *Config) {
 	}
 	if cfg.API.Auth.BearerToken == "" && cfg.Auth.API.BearerToken != "" {
 		cfg.API.Auth.BearerToken = cfg.Auth.API.BearerToken
+	}
+	cfg.Server.LogFormat = strings.ToLower(strings.TrimSpace(cfg.Server.LogFormat))
+	if cfg.Server.LogFormat == "" {
+		cfg.Server.LogFormat = "text"
 	}
 }
 

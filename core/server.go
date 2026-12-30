@@ -32,6 +32,7 @@ type Server struct {
 	authorizer    atomic.Pointer[authorizerHolder]
 	eventBus      *EventBus
 	hub           *StreamHub
+	qoe           *QoEStore
 	modules       []Module
 	attempted     []Module
 	modulesMu     sync.RWMutex
@@ -58,6 +59,7 @@ func NewServer(cfg *config.Config) *Server {
 	s := &Server{
 		eventBus:    bus,
 		hub:         NewStreamHub(cfg.Stream, cfg.Limits, bus),
+		qoe:         NewQoEStore(),
 		startTime:   time.Now(),
 		done:        make(chan struct{}),
 		apiHandlers: make(map[string]http.Handler),
@@ -69,6 +71,12 @@ func NewServer(cfg *config.Config) *Server {
 // Config returns the server configuration.
 func (s *Server) Config() *config.Config {
 	return s.configPtr.Load()
+}
+
+// QoE returns the server-wide viewer quality store shared by the API
+// handlers, CMCD ingestion, and Prometheus export.
+func (s *Server) QoE() *QoEStore {
+	return s.qoe
 }
 
 // UpdateConfig atomically swaps the server configuration and notifies all

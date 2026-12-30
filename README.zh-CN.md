@@ -66,7 +66,7 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 | ⚡ | **LL-HLS** | 低延迟 HLS：fMP4 部分分片、阻塞式播放列表刷新（`_HLS_msn`/`_HLS_part`）与增量播放列表更新 |
 | 🖥️ | **Web 控制台** | 按权限显示的标签页：Streams、GB28181、AI Operations、Config、Cluster、SIP Calls、Storage 和 Security；Recent Audit 位于 Security 内，不是单独的标签页；按 Workspace、AI、Operations、System 分组；英文与简体中文界面、深色/浅色主题；Streams 提供稳定的行与四项指标的内联趋势；`/console/publish` 是 WHIP/SIP/GB28181 推流工作区；AI Operations 标签页覆盖审核队列（含截图/切片证据）、自动高光、转写实时视图与跨流搜索、观众聊天房间、分析会话、语音通话、配额与隐私授权 |
 | 🎬 | **观看与嵌入页** | 可分享的 `/watch/{stream}` 与 `/embed/{stream}` 页面，内置官方 `liveforge-player.js`（WebRTC → HLS → FLV 回退、simulcast 层选择、AIGC 标识、QoE 上报）、观众 Token，以及 Go、Python、JavaScript SDK |
-| 🛡️ | **生产可用** | 慢消费者保护（EWMA 丢帧）、GCC 拥塞控制、按 IP 限流、Prometheus 指标 |
+| 🛡️ | **生产可用** | 慢消费者保护（EWMA 丢帧）、GCC 拥塞控制、按 IP 限流、Prometheus 指标、Grafana 面板与告警、OTel 追踪、JSON 结构化日志 |
 
 ## 控制台
 
@@ -82,7 +82,7 @@ LiveForge 是一个模块化的直播流媒体服务器，实时接入、转封�
 
 - **Streams**：流状态、编解码、码率、FPS 与按需音频转码任务；选中一行可查看该流最近 60 秒的趋势图（码率、视频/音频 FPS、GOP 时长、观众数、观众延迟、AI 事件）和事件时间线；分享对话框提供观看/嵌入地址与观众 Token。
 - **发布工作区（`/console/publish`）**：用浏览器摄像头和麦克风通过 WHIP、SIP 或 GB28181 推流，带本地预览和发送统计。
-- **AI Operations（`/console/ai`）**：审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、自动高光（状态计数、按流/状态筛选、触发信息与切片链接）、转写实时视图与跨流搜索、观众聊天（状态计数、加载房间、发送机器/系统消息、置顶或取消商品卡片、删除消息）、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
+- **AI Operations（`/console/ai`）**：只读运营概览（直播中的流、实时/独立观众、QoE、最近一小时 AI 事件、配额拒绝、按租户的 AI 计费用量与前 10 路流 QoE）、审核队列（确认/解决/重新打开、截图与切片证据、擦除）、最近截图、自动高光（状态计数、按流/状态筛选、触发信息与切片链接）、转写实时视图与跨流搜索、观众聊天（状态计数、加载房间、发送机器/系统消息、置顶或取消商品卡片、删除消息）、分析会话的启动与停止、语音 AI 外呼与挂断、租户配额用量与拒绝统计、隐私授权加载/保存/撤回/擦除。
 - **Config**：查看脱敏后的配置与 Schema，校验并应用运行时配置（带版本检查，过期返回 409），支持 file、HTTP/HTTPS、Consul、Redis 配置源。
 - **Security**：安全态势、带命名角色的 API Token 与审计事件；**Storage**：录像与 DVR 的在线预览、下载和删除，以及已完成录像的回放分享链接（选择有效期、复制链接、撤销）。
 
@@ -187,7 +187,7 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 - [完整中文文档](docs/zh-CN/README.md)（快速上手 / 指南 / 操作手册 / 参考 / 概念）
 - [英文文档索引](docs/README.md)
 - 指南：[部署](docs/zh-CN/deployment.md)、[控制台](docs/zh-CN/console.md)、[配置](docs/zh-CN/configuration.md)、[AI 运维](docs/zh-CN/ai-operations.md)、[从 SRS/MediaMTX 迁移](docs/zh-CN/migrate-from-srs-mediamtx.md)、[常见问题与故障排查](docs/zh-CN/faq.md)
-- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
+- 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[可观测性](docs/recipes/observability.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
 - 参考：[REST API（OpenAPI 3.1）](docs/api/openapi.yaml)、[配置 Schema](docs/config/config.schema.json)、[示例配置](configs/liveforge.yaml)
 - 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)
 

@@ -32,6 +32,7 @@
 
 独立的 AI 运维工作区，从顶栏 AI Operations 进入，包含：
 
+- **运营概览**：只读展示直播中的流、实时/独立观众数、首帧率、平均启动、卡顿比、播放错误与卡顿、最近一小时 AI 事件与事件构成、配额拒绝统计，以及按租户的 AI 计费用量（分析字节、语音秒数、截图像素）；并列出最近 15 分钟按实时观众排序的前 10 路流 QoE。所有角色（含 viewer）都可只读查看。
 - **审核队列**：open / acknowledged / resolved 状态流转，支持确认、解决、重新打开、清除，以及快照/切片证据预览。
 - **最近截图**：带鉴权的内容链接。
 - **转写实时视图**：可选的自动跟随。
@@ -71,3 +72,4 @@
 - [RBAC 与审计](../recipes/rbac-audit.md)
 - [控制台 AI 工作区](../recipes/console-ai-operations.md)
 - [观看页、嵌入页、播放器与 SDK](../recipes/watch-embed-player.md)
+- [可观测性：QoE、指标、Grafana、追踪与日志](../recipes/observability.md)

@@ -594,3 +594,115 @@ func TestClusterTransportConfigDefaults(t *testing.T) {
 		t.Errorf("RTP.Timeout = %v, want 15s", cfg.Cluster.RTP.Timeout)
 	}
 }
+
+func TestServerLogFormatDefaultsAndValidation(t *testing.T) {
+	cfg := Defaults()
+	if cfg.Server.LogFormat != "text" {
+		t.Fatalf("default server.log_format = %q, want text", cfg.Server.LogFormat)
+	}
+	cfg.Server.LogFormat = "json"
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("Validate() rejected server.log_format=json: %v", err)
+	}
+	cfg.Server.LogFormat = " JSON "
+	if err := Validate(cfg); err != nil {
+		t.Fatalf("Validate() rejected padded server.log_format: %v", err)
+	}
+	cfg.Server.LogFormat = "xml"
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "server.log_format must be text or json") {
+		t.Fatalf("Validate() error = %v, want server.log_format rejection", err)
+	}
+}
+
+func TestTracingConfigDefaultsAndValidation(t *testing.T) {
+	cfg := Defaults()
+	if cfg.Tracing.Enabled {
+		t.Fatal("tracing must be disabled by default")
+	}
+	if cfg.Tracing.Endpoint != "http://localhost:4318/v1/traces" {
+		t.Fatalf("default tracing.endpoint = %q", cfg.Tracing.Endpoint)
+	}
+	if cfg.Tracing.ServiceName != "liveforge" {
+		t.Fatalf("default tracing.service_name = %q", cfg.Tracing.ServiceName)
+	}
+	if cfg.Tracing.SampleRatio != 1 {
+		t.Fatalf("default tracing.sample_ratio = %v, want 1", cfg.Tracing.SampleRatio)
+	}
+	valid := Defaults()
+	valid.Tracing.Enabled = true
+	if err := Validate(valid); err != nil {
+		t.Fatalf("Validate() rejected enabled tracing defaults: %v", err)
+	}
+	zero := Defaults()
+	zero.Tracing.SampleRatio = 0
+	if err := Validate(zero); err != nil {
+		t.Fatalf("Validate() rejected sample_ratio 0: %v", err)
+	}
+	httpsEndpoint := Defaults()
+	httpsEndpoint.Tracing.Endpoint = "https://collector.example.com:4318/v1/traces"
+	if err := Validate(httpsEndpoint); err != nil {
+		t.Fatalf("Validate() rejected https endpoint: %v", err)
+	}
+	emptyEndpoint := Defaults()
+	emptyEndpoint.Tracing.Enabled = true
+	emptyEndpoint.Tracing.Endpoint = ""
+	if err := Validate(emptyEndpoint); err != nil {
+		t.Fatalf("Validate() rejected empty endpoint (default applies): %v", err)
+	}
+	badEndpoint := Defaults()
+	badEndpoint.Tracing.Endpoint = "collector:4318"
+	if err := Validate(badEndpoint); err == nil || !strings.Contains(err.Error(), "tracing.endpoint must be an http or https URL") {
+		t.Fatalf("Validate() error = %v, want tracing.endpoint rejection", err)
+	}
+	badRatio := Defaults()
+	badRatio.Tracing.SampleRatio = 1.5
+	if err := Validate(badRatio); err == nil || !strings.Contains(err.Error(), "tracing.sample_ratio must be between 0 and 1") {
+		t.Fatalf("Validate() error = %v, want tracing.sample_ratio rejection", err)
+	}
+	negativeRatio := Defaults()
+	negativeRatio.Tracing.SampleRatio = -0.1
+	if err := Validate(negativeRatio); err == nil || !strings.Contains(err.Error(), "tracing.sample_ratio must be between 0 and 1") {
+		t.Fatalf("Validate() error = %v, want tracing.sample_ratio rejection", err)
+	}
+}
+
+func TestLoadTracingAndLogFormatConfig(t *testing.T) {
+	yaml := `
+server:
+  log_format: json
+tracing:
+  enabled: true
+  endpoint: http://127.0.0.1:4318/v1/traces
+  service_name: edge-live
+  sample_ratio: 0.25
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte(yaml), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load error: %v", err)
+	}
+	if cfg.Server.LogFormat != "json" {
+		t.Fatalf("server.log_format = %q, want json", cfg.Server.LogFormat)
+	}
+	if !cfg.Tracing.Enabled || cfg.Tracing.Endpoint != "http://127.0.0.1:4318/v1/traces" || cfg.Tracing.ServiceName != "edge-live" || cfg.Tracing.SampleRatio != 0.25 {
+		t.Fatalf("tracing = %+v", cfg.Tracing)
+	}
+}
+
+func TestNormalizeCanonicalizesLogFormat(t *testing.T) {
+	cfg := Defaults()
+	cfg.Server.LogFormat = " JSON "
+	Normalize(cfg)
+	if cfg.Server.LogFormat != "json" {
+		t.Fatalf("normalized log_format = %q, want json", cfg.Server.LogFormat)
+	}
+	cfg.Server.LogFormat = ""
+	Normalize(cfg)
+	if cfg.Server.LogFormat != "text" {
+		t.Fatalf("empty log_format normalized to %q, want text", cfg.Server.LogFormat)
+	}
+}

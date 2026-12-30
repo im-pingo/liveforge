@@ -19,7 +19,6 @@ import (
 type Handlers struct {
 	server       *core.Server
 	audit        *AuditStore
-	qoe          *QoEStore
 	timeline     *eventTimeline
 	redactor     core.TextRedactor
 	redactorOnce sync.Once
@@ -34,7 +33,7 @@ func newHandlersWithAudit(s *core.Server, audit *AuditStore) *Handlers {
 	if audit == nil {
 		audit = NewAuditStore(s.Config().API.Audit.MaxEntries)
 	}
-	h := &Handlers{server: s, audit: audit, qoe: NewQoEStore()}
+	h := &Handlers{server: s, audit: audit}
 	h.timeline = newEventTimeline(timelineCapacity, timelineMaxExtraBytes)
 	h.registerTimelineHooks()
 	return h

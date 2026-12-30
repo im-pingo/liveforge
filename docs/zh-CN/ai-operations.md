@@ -92,4 +92,5 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 - [AI 架构与能力（README）](../../README.zh-CN.md#ai-架构与能力)
 - [参考 AI 后端示例](../recipes/ai-backend-examples.md)
 - [AI 指标](../recipes/ai-metrics.md)
+- [可观测性：QoE、指标、Grafana、追踪与日志](../recipes/observability.md)
 - [AI 数据持久化](../recipes/ai-data-persistence.md)

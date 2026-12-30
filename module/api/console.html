@@ -1843,6 +1843,32 @@ textarea:focus-visible,
     </div>
     <div class="ops-error" id="ai-error" role="alert"></div>
 
+    <section class="ops-section" id="ai-ops-section">
+      <div class="ops-section-title">Operations overview</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Live streams</div><div class="stat-value accent" id="ai-ops-streams">0</div></div>
+        <div class="stat-card"><div class="stat-label">Live viewers</div><div class="stat-value" id="ai-ops-viewers">0</div></div>
+        <div class="stat-card"><div class="stat-label">Unique viewers</div><div class="stat-value" id="ai-ops-unique">0</div></div>
+        <div class="stat-card"><div class="stat-label">Rebuffer ratio</div><div class="stat-value" id="ai-ops-rebuffer">-</div></div>
+        <div class="stat-card"><div class="stat-label">Avg startup</div><div class="stat-value" id="ai-ops-startup">-</div></div>
+        <div class="stat-card"><div class="stat-label">AI events (1h)</div><div class="stat-value" id="ai-ops-events">0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">QoE window</span><span class="ops-field-value" id="ai-ops-window">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">First-frame rate</span><span class="ops-field-value" id="ai-ops-first-frame">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Playback errors / stalls</span><span class="ops-field-value mono" id="ai-ops-errors">0 / 0</span></div>
+        <div class="ops-field"><span class="ops-field-label">QoE reports</span><span class="ops-field-value mono" id="ai-ops-reports">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">QoE streams</span><span class="ops-field-value mono" id="ai-ops-qoe-streams">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">Quota rejects</span><span class="ops-field-value mono" id="ai-ops-rejects">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">AI billable usage</span><span class="ops-field-value mono" id="ai-ops-usage">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">AI event mix (last hour)</span><span class="ops-field-value" id="ai-ops-event-mix">-</span></div>
+      </div>
+      <div class="ops-section-title">Stream QoE (last 15 minutes)</div>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Tenant</th><th>Live viewers</th><th>Unique viewers</th><th>First-frame rate</th><th>Startup</th><th>Rebuffer ratio</th><th>Errors / stalls</th></tr></thead><tbody id="ai-ops-qoe-tbody"></tbody></table><div id="ai-ops-qoe-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No QoE reports in the last 15 minutes</div></div></div>
+      <div class="ops-section-title">AI usage and quota rejects by tenant</div>
+      <div class="table-wrap"><table><thead><tr><th>Tenant</th><th>Analyze bytes</th><th>Voice seconds</th><th>Capture bytes</th><th>Quota rejects</th></tr></thead><tbody id="ai-ops-tbody"></tbody></table><div id="ai-ops-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No quota tenants</div></div></div>
+    </section>
+
     <section class="ops-section" id="ai-moderation-section">
       <div class="ops-section-title">Moderation review queue</div>
       <div class="stats">

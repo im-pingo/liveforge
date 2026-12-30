@@ -261,7 +261,7 @@ func classifyPath(path string) ChangeClass {
 		return ChangeImmutable
 	}
 	switch {
-	case path == "server.log_level", path == "server.drain_timeout":
+	case path == "server.log_level", path == "server.log_format", path == "server.drain_timeout":
 		return ChangeHot
 	case strings.HasPrefix(path, "limits."):
 		return ChangeHot

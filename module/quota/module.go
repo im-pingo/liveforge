@@ -393,6 +393,12 @@ func (m *Module) tenantNameFor(streamKey string) string {
 	return name
 }
 
+// TenantForStream implements core.TenantResolver: it returns the configured
+// tenant name matching streamKey, or "" when no tenant matches.
+func (m *Module) TenantForStream(streamKey string) string {
+	return m.tenantNameFor(streamKey)
+}
+
 // onPublish admits a new publisher and reserves its tenant slot until the
 // publisher attaches. Verified cluster relays and unmanaged streams are
 // exempt. A stream that already holds a slot (an attached tenant publisher or

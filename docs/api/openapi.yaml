@@ -462,11 +462,17 @@ paths:
       tags: [qoe]
       operationId: getQoESummary
       summary: Read aggregated viewer playback quality
+      description: Without time parameters returns lifetime aggregates. With window, from, or to, aggregates the minute buckets retained for six hours; reports are folded into the bucket of their arrival minute. Ranged responses include from and to. active_sessions counts sessions that have not sent ended and last reported within 60 seconds before the range end.
       x-liveforge-permission: server:read
       parameters:
+        - {name: window, in: query, required: false, description: 'Positive Go duration such as 15m or 1h, up to 6h. Cannot be combined with from or to.', schema: {type: string, example: 15m}}
+        - {name: from, in: query, required: false, description: RFC 3339 start timestamp of a ranged query; to defaults to now. The span must not exceed 6h., schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: false, description: Optional RFC 3339 end timestamp; requires from, must not be before from, and the span must not exceed 6h., schema: {type: string, format: date-time}}
         - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: tenant, in: query, required: false, description: Exact quota tenant filter resolved from quota.tenants; unmatched streams report the default tenant., schema: {type: string}}
       responses:
         '200': {description: QoE aggregates sorted by stream key, content: {application/json: {schema: {$ref: '#/components/schemas/QoESummaryResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -3129,27 +3135,39 @@ components:
     QoEReportAcceptedResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [accepted], properties: {accepted: {type: boolean, const: true}}}}}]}
     QoEStreamSummary:
       type: object
-      required: [stream_key, sessions, active_sessions, first_frames, first_frame_rate, startup_ms_avg, rebuffer_ms_total, stall_count, rebuffer_ratio, errors, latency_ms_avg, watch_ms_total, last_update]
+      required: [stream_key, tenant, reports, cmcd_reports, sessions, unique_viewers, active_sessions, first_frames, first_frame_rate, startup_samples, startup_ms_total, startup_ms_avg, rebuffer_ms_total, stall_count, rebuffer_ratio, errors, latency_samples, latency_ms_total, latency_ms_avg, watch_ms_total, buffer_ms_avg, throughput_kbps_avg, last_update]
       properties:
         stream_key: {type: string}
-        sessions: {type: integer, description: Sessions observed for the stream, including evicted ones.}
-        active_sessions: {type: integer, description: Retained sessions that have not sent ended.}
+        tenant: {type: string, description: Quota tenant resolved from quota.tenants; default when no tenant matches.}
+        reports: {type: integer, format: int64, description: Accepted beacon reports in the range (lifetime when no range is given).}
+        cmcd_reports: {type: integer, format: int64, description: CMCD requests folded into aggregates.}
+        sessions: {type: integer, description: Sessions started in the range (lifetime counts every session observed, including evicted ones).}
+        unique_viewers: {type: integer, description: Distinct sessions seen in the range, including sessions that started earlier.}
+        active_sessions: {type: integer, description: Sessions that have not sent ended and last reported within 60 seconds before the range end; for lifetime queries, non-ended retained sessions.}
         first_frames: {type: integer}
         first_frame_rate: {type: number, description: First frames divided by sessions, rounded to one decimal.}
+        startup_samples: {type: integer, format: int64}
+        startup_ms_total: {type: integer, format: int64}
         startup_ms_avg: {type: number, description: Mean startup time of first_frame events, rounded to one decimal.}
         rebuffer_ms_total: {type: integer, format: int64}
         stall_count: {type: integer, format: int64}
         rebuffer_ratio: {type: number, description: Rebuffer milliseconds divided by watched plus rebuffer milliseconds, rounded to one decimal.}
         errors: {type: integer}
+        latency_samples: {type: integer, format: int64}
+        latency_ms_total: {type: integer, format: int64}
         latency_ms_avg: {type: number, description: Mean of each session's latest latency sample, rounded to one decimal.}
         watch_ms_total: {type: integer, format: int64}
+        buffer_ms_avg: {type: number, description: Mean buffer length from CMCD bl samples in milliseconds, rounded to one decimal.}
+        throughput_kbps_avg: {type: number, description: Mean measured throughput from CMCD mtp samples, rounded to one decimal.}
         protocols: {type: object, additionalProperties: {type: integer}, description: Sessions per playback protocol.}
         last_update: {type: string, format: date-time}
     QoESummary:
       type: object
       required: [total_reports, streams]
       properties:
-        total_reports: {type: integer, format: int64, description: Accepted beacons since process start.}
+        total_reports: {type: integer, format: int64, description: Accepted beacon and CMCD reports in the range; lifetime reports since process start when no range is given.}
+        from: {type: string, format: date-time, description: Range start; present only for ranged queries.}
+        to: {type: string, format: date-time, description: Range end; present only for ranged queries.}
         streams: {type: array, items: {$ref: '#/components/schemas/QoEStreamSummary'}}
     QoESummaryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/QoESummary'}}}]}
     TimelineEvent:

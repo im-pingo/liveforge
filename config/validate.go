@@ -159,6 +159,12 @@ func Validate(cfg *Config) error {
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
 	}
+	if err := ValidateLogFormat(cfg.Server.LogFormat); err != nil {
+		return err
+	}
+	if err := ValidateTracingConfig(cfg.Tracing); err != nil {
+		return err
+	}
 	for i, value := range cfg.Limits.RateLimit.TrustedProxies {
 		value = strings.TrimSpace(value)
 		if value == "" {

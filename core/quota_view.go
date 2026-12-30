@@ -76,3 +76,27 @@ type QuotaTotals struct {
 type QuotaStatusReader interface {
 	QuotaStatus() QuotaSnapshot
 }
+
+// DefaultTenantName labels streams and QoE metrics that do not match any
+// configured quota tenant.
+const DefaultTenantName = "default"
+
+// TenantResolver maps a stream key to the quota tenant that owns it. Modules
+// that implement it let observability label per-tenant series without
+// importing the quota module.
+type TenantResolver interface {
+	TenantForStream(streamKey string) string
+}
+
+// StreamTenant returns the quota tenant name owning streamKey, or
+// DefaultTenantName when quota is unavailable or no tenant matches.
+func (s *Server) StreamTenant(streamKey string) string {
+	if m := s.ModuleByName("quota"); m != nil {
+		if resolver, ok := m.(TenantResolver); ok {
+			if name := resolver.TenantForStream(streamKey); name != "" {
+				return name
+			}
+		}
+	}
+	return DefaultTenantName
+}

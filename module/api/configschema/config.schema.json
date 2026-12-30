@@ -86,6 +86,10 @@
       "$ref": "#/$defs/metrics",
       "x-liveforge-reload": "restart_required"
     },
+    "tracing": {
+      "$ref": "#/$defs/tracing",
+      "x-liveforge-reload": "restart_required"
+    },
     "api": {
       "$ref": "#/$defs/api"
     },
@@ -298,6 +302,16 @@
             "warn",
             "error"
           ],
+          "x-liveforge-reload": "hot_reload"
+        },
+        "log_format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "json"
+          ],
+          "default": "text",
+          "description": "Log output format: text (logfmt-style key=value) or json (one JSON object per line). Changing it reconfigures the default logger immediately.",
           "x-liveforge-reload": "hot_reload"
         },
         "drain_timeout": {
@@ -2400,6 +2414,34 @@
           "type": "boolean",
           "default": false,
           "description": "Opt in to OpenTelemetry GenAI semantic-convention histograms (gen_ai_client_operation_duration_seconds and gen_ai_client_token_usage) for AI backend calls. Requires a restart; metrics must be enabled."
+        }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Export sampled spans as OTLP/HTTP JSON to an OpenTelemetry Collector or compatible backend. Requires a restart."
+        },
+        "endpoint": {
+          "type": "string",
+          "default": "http://localhost:4318/v1/traces",
+          "description": "Full OTLP/HTTP traces URL (http or https). Defaults to the standard OpenTelemetry Collector receiver."
+        },
+        "service_name": {
+          "type": "string",
+          "default": "liveforge",
+          "description": "Resource service.name reported with every exported span."
+        },
+        "sample_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1,
+          "description": "Fraction of root traces to record, from 0 to 1. Incoming W3C traceparent sampling decisions are respected."
         }
       }
     },

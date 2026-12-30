@@ -778,6 +778,80 @@
         "package": "github.com/im-pingo/liveforge/sdk",
         "test": "TestJSChatClient"
       }
+    ],
+    "observability": [
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestQoERecordCMCD"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestQoESummaryRangeFiltersByTime"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestQoEStorePrunesBucketsOutsideRetention"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/pkg/cmcd",
+        "test": "TestParseRequestHeadersAndMerge"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestHandlerRecordsCMCDQueryAndHeaders"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleQoESummaryTimeRange"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleQoESummaryRejectsBadTimeParams"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestHandleQoESummaryTenantFilter"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/metrics",
+        "test": "TestQoECollectorExportsTenantAndStreamMetrics"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestGrafanaOverviewDashboard"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestGrafanaAlertRules"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/pkg/tracing",
+        "test": "TestHTTPMiddlewareRecordsServerSpans"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/pkg/tracing",
+        "test": "TestShutdownFlushesBatchedSpans"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestModuleTracingSkipsInfrastructureRequests"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestEventBusTracingRecordsDispatchSpans"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestTracingConfigDefaultsAndValidation"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/pkg/logger",
+        "test": "TestInitWithFormatJSON"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleAIWorkspaceContract"
+      }
     ]
   },
   "benchmarks": [
