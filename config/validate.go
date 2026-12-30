@@ -427,6 +427,36 @@ func ValidateAuditConfig(cfg AuditConfig) error {
 			return fmt.Errorf("api.audit.path must resolve to a file path")
 		}
 	}
+	return ValidateAuditSIEMConfig(cfg.SIEM)
+}
+
+// ValidateAuditSIEMConfig checks the optional syslog forwarding settings. The
+// defaults are applied when the configuration is loaded, so an enabled sink
+// must carry a complete address block.
+func ValidateAuditSIEMConfig(cfg AuditSIEMConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.Network != "udp" && cfg.Network != "tcp" {
+		return fmt.Errorf("api.audit.siem.network must be udp or tcp")
+	}
+	host, port, err := net.SplitHostPort(cfg.Address)
+	if err != nil || strings.TrimSpace(host) == "" {
+		return fmt.Errorf("api.audit.siem.address must be host:port")
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("api.audit.siem.address must use a port between 1 and 65535")
+	}
+	if cfg.Format != "json" && cfg.Format != "cef" {
+		return fmt.Errorf("api.audit.siem.format must be json or cef")
+	}
+	if cfg.Timeout < 100*time.Millisecond || cfg.Timeout > 30*time.Second {
+		return fmt.Errorf("api.audit.siem.timeout must be between 100ms and 30s")
+	}
+	if cfg.QueueSize < 16 || cfg.QueueSize > 65536 {
+		return fmt.Errorf("api.audit.siem.queue_size must be between 16 and 65536")
+	}
 	return nil
 }
 

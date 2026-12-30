@@ -924,6 +924,16 @@ api:
         role: admin
     audit:
         max_entries: 1000
+        # Optional syslog forwarding of sanitized audit events to a SIEM
+        # collector (UDP or TCP, JSON lines or ArcSight CEF, best effort over
+        # a bounded queue). Restart required. See docs/recipes/audit-siem.md.
+        siem:
+            enabled: false
+            network: udp
+            address: ""
+            format: json
+            timeout: 2s
+            queue_size: 1024
     # OAuth 2.1 protected-resource metadata (RFC 9728) for MCP clients. LiveForge
     # stays a resource server: api.auth tokens remain the credentials, and token
     # entries may bind an audience with resources. Hot reloadable.

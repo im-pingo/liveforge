@@ -2705,6 +2705,53 @@
                 }
               ],
               "description": "Maximum bytes per audit data file. Zero selects8MiB; retains at most two data files. Existing files above a tightened limit fail startup. Restart required."
+            },
+            "siem": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "restart_required",
+              "description": "Optional syslog forwarding of management audit events to a SIEM collector. Delivery is best effort over a bounded queue. Restart required.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Forward sanitized management audit events to the collector."
+                },
+                "network": {
+                  "type": "string",
+                  "enum": [
+                    "udp",
+                    "tcp"
+                  ],
+                  "default": "udp",
+                  "description": "Syslog transport."
+                },
+                "address": {
+                  "type": "string",
+                  "default": "",
+                  "description": "Collector host:port, for example 10.0.0.5:6514."
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "json",
+                    "cef"
+                  ],
+                  "default": "json",
+                  "description": "Wire format: one JSON object per line or ArcSight CEF."
+                },
+                "timeout": {
+                  "$ref": "#/$defs/duration",
+                  "description": "Dial and write timeout, 100ms to 30s. Default 2s."
+                },
+                "queue_size": {
+                  "type": "integer",
+                  "default": 1024,
+                  "minimum": 16,
+                  "maximum": 65536,
+                  "description": "Bounded in-memory queue; events are dropped when the queue is full."
+                }
+              }
             }
           }
         },

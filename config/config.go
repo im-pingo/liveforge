@@ -1209,9 +1209,29 @@ type ConsoleConfig struct {
 // AuditConfig controls the management audit trail. A non-empty Path enables
 // bounded persistence; all audit storage settings require restart.
 type AuditConfig struct {
-	MaxEntries int    `yaml:"max_entries"`
-	Path       string `yaml:"path"`
-	MaxBytes   int64  `yaml:"max_bytes"`
+	MaxEntries int             `yaml:"max_entries"`
+	Path       string          `yaml:"path"`
+	MaxBytes   int64           `yaml:"max_bytes"`
+	SIEM       AuditSIEMConfig `yaml:"siem"`
 }
 
 const DefaultAuditMaxBytes int64 = 8 << 20
+
+// AuditSIEMConfig forwards management audit events to a syslog collector as
+// newline-delimited JSON or ArcSight CEF. Delivery is best effort over a
+// bounded queue; events are dropped while the collector is unreachable.
+type AuditSIEMConfig struct {
+	Enabled   bool          `yaml:"enabled"`
+	Network   string        `yaml:"network"`
+	Address   string        `yaml:"address"`
+	Format    string        `yaml:"format"`
+	Timeout   time.Duration `yaml:"timeout"`
+	QueueSize int           `yaml:"queue_size"`
+}
+
+const (
+	DefaultAuditSIEMNetwork   = "udp"
+	DefaultAuditSIEMFormat    = "json"
+	DefaultAuditSIEMTimeout   = 2 * time.Second
+	DefaultAuditSIEMQueueSize = 1024
+)

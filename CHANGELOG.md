@@ -37,6 +37,8 @@ GitHub release notes contain the full merged pull request list for each tag.
   `docs/zh-CN/` with a full `README.zh-CN.md`.
 - Release pipeline publishes SBOMs and cosign signatures for images and
   binaries.
+- Management audit SIEM export: `api.audit.siem` forwards sanitized audit
+  events to a syslog collector over UDP or TCP as JSON lines or ArcSight CEF.
 
 ### Changed
 

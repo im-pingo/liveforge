@@ -491,6 +491,7 @@ type SecurityStatus struct {
 	AuditEntries           int                    `json:"audit_entries"`
 	AuditEvents            uint64                 `json:"audit_events_total"`
 	AuditPersistence       AuditPersistenceStatus `json:"audit_persistence"`
+	AuditSIEM              AuditSIEMStatus        `json:"audit_siem"`
 	APIKeysEnabled         bool                   `json:"api_keys_enabled"`
 	APIKeysActive          int                    `json:"api_keys_active"`
 	MFAEnabled             bool                   `json:"mfa_enabled"`
@@ -525,6 +526,7 @@ func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) 
 		AuditEntries:           len(entries),
 		AuditEvents:            h.audit.Total(),
 		AuditPersistence:       h.audit.PersistenceStatus(),
+		AuditSIEM:              h.audit.SIEMStatus(),
 		APIKeysEnabled:         cfg.Auth.APIKeys.Enabled,
 		APIKeysActive:          apiKeysActive,
 		MFAEnabled:             cfg.Auth.MFA.Enabled,

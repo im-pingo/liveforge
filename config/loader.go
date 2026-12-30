@@ -276,7 +276,12 @@ func defaults() *Config {
 					SessionTTL:    12 * time.Hour,
 				},
 			},
-			Audit: AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes},
+			Audit: AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes, SIEM: AuditSIEMConfig{
+				Network:   DefaultAuditSIEMNetwork,
+				Format:    DefaultAuditSIEMFormat,
+				Timeout:   DefaultAuditSIEMTimeout,
+				QueueSize: DefaultAuditSIEMQueueSize,
+			}},
 		},
 		Metrics: MetricsConfig{
 			Listen:            ":9090",

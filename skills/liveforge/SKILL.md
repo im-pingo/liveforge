@@ -63,6 +63,7 @@ ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency
 ## REST API and authentication
 
 - Base URL `http://HOST:8090/api/v1`; the contract is `docs/api/openapi.yaml`.
+- Audit entries can be forwarded to a SIEM collector with `api.audit.siem` (syslog UDP/TCP, JSON or CEF, best effort, restart required); `GET /api/v1/security/status` reports `audit_siem` health and drop/failure counters. Recipe: `docs/recipes/audit-siem.md`.
 - `GET /api/v1/server/health` stays public for probes. When `api.auth.bearer_token` or `api.auth.tokens` is configured, every other management and GB28181 endpoint needs `Authorization: Bearer <token>` or a console session. Roles and permissions: `docs/recipes/rbac-audit.md`.
 - `GET /api/v1/streams` lists active streams; `GET /api/v1/streams/{streamKey}` reads one; `POST /api/v1/streams/{streamKey}/kick` disconnects the publisher (audited, `streams:kick`); `DELETE /api/v1/streams/{streamKey}` deletes the stream (`streams:delete`).
 - Keep destructive operations (kick, delete, erase) out of automated workflows unless the user explicitly requests them.

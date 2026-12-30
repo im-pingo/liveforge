@@ -35,6 +35,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Runtime configuration sources](recipes/runtime-config-sources.md) | File, HTTP/HTTPS, Consul, Redis; validate, apply, history |
 | [Authentication and TLS](recipes/auth-and-tls.md) | Publish/subscribe auth, API tokens, TLS |
 | [RBAC and audit](recipes/rbac-audit.md) | Named tokens, roles, console sessions, audit trail |
+| [Audit export to SIEM](recipes/audit-siem.md) | Syslog JSON/CEF forwarding, bounded queue, health status |
 | [Recording and DVR management](recipes/recording-dvr-management.md) | Recording formats, retention, download, time-shift |
 | [Replay library and share links](recipes/replay-library.md) | S3 recording/DVR storage, replay library, signed share links, public `/replay` routes |
 | [SIP Gateway management](recipes/sipgateway-management.md) | Inbound/outbound calls and call control |

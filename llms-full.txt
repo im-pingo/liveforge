@@ -316,6 +316,8 @@ and explicit audit_persistence health. It has no per-event fsync guarantee.
 Configured persistence on other operating systems fails explicitly; empty-path
 memory mode remains portable. See the RBAC/audit recipe for retention and recovery.
 
+Audit SIEM export: `api.audit.siem` forwards every sanitized audit entry to a syslog collector. `enabled` starts the sink at API module startup; `network` is `udp` (default) or `tcp`; `address` is `host:port`; `format` is `json` (default, one object per line) or `cef` (ArcSight Common Event Format with `rt`, `suser`, `cs1Label=role`, `cs2Label=tenant`, `cs3Label=requestId`, `cs4Label=resource`, `src`, `outcome`, `msg`, and `cs5Label=metadata`; severity 3 for success/allowed, 6 for denied, 7 for failure/failed/error, otherwise 5); `timeout` (default 2s, 100ms..30s) bounds dial and write; `queue_size` (default 1024, 16..65536) bounds the hand-off queue and events are dropped when it is full. TCP writes are newline-delimited, connections open lazily, failed writes retry once and reconnect on the next event; UDP sends one datagram per event and re-dials after a failure. Forwarding never blocks the request path. `GET /api/v1/security/status` adds `audit_siem` (`enabled`, `network`, `address`, `format`, `healthy`, `sent_total`, `failed_total`, `dropped_total`, `last_error`); after close it reports `enabled: false`. All `api.audit.siem.*` settings require a restart. See [docs/recipes/audit-siem.md](docs/recipes/audit-siem.md).
+
 Custom management authorization and mutation audit resolve the actual mux
 handler. core.WithAPIPermission declares module policy; unknown custom writes
 default to server:mutate even inside read/operator namespaces. Native GB28181

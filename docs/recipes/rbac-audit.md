@@ -49,6 +49,10 @@ before closing and syncing audit storage. A runtime persistence failure stops
 further disk appends until restart while memory and structured logging remain
 available. `GET /api/v1/security/status` exposes `audit_persistence` with
 `enabled`, `healthy`, bounded `error`, and `write_failures_total`, without a path.
+Optional syslog forwarding to a SIEM collector is configured under `api.audit.siem`
+(`enabled`, `network` udp/tcp, `address`, `format` json/cef, `timeout`,
+`queue_size`), reported as `audit_siem` in the same status response, and
+requires restart. See [audit-siem](audit-siem.md).
 
 The deprecated `auth.api.bearer_token` migrates only when `api.auth.bearer_token` is empty. If both exist, the current `api.auth.bearer_token` wins; they are not two active tokens. Migration is one move:
 

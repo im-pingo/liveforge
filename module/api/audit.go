@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -30,6 +31,7 @@ type AuditStore struct {
 	start      int
 	total      atomic.Uint64
 	persistent *auditPersistence
+	siem       *siemExporter
 	status     AuditPersistenceStatus
 	closed     bool
 	closeErr   error
@@ -66,7 +68,11 @@ func (s *AuditStore) Record(entry AuditEntry) {
 		}
 	}
 	s.total.Add(1)
+	siem := s.siem
 	s.mu.Unlock()
+	if siem != nil {
+		siem.enqueue(entry)
+	}
 	slog.Info("management audit", "request_id", entry.RequestID, "principal", entry.Principal,
 		"role", entry.Role, "action", entry.Action, "resource", entry.Resource, "result", entry.Result)
 }
@@ -131,6 +137,15 @@ func (s *AuditStore) PersistenceStatus() AuditPersistenceStatus {
 	return s.status
 }
 
+// SIEMStatus reports the optional syslog forwarding sink. A store without a
+// sink reports Enabled false and Healthy true.
+func (s *AuditStore) SIEMStatus() AuditSIEMStatus {
+	if s.siem == nil {
+		return AuditSIEMStatus{Healthy: true}
+	}
+	return s.siem.status()
+}
+
 func (s *AuditStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,6 +160,9 @@ func (s *AuditStore) Close() error {
 			s.status.Error = auditPersistenceError(s.closeErr)
 			slog.Error("audit persistence close failed", "error", s.status.Error)
 		}
+	}
+	if s.siem != nil {
+		s.closeErr = errors.Join(s.closeErr, s.siem.close())
 	}
 	return s.closeErr
 }

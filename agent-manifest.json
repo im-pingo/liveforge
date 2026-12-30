@@ -1408,7 +1408,7 @@
     ],
     "health_public": true,
     "console_session_cookie": "lf_session is HttpOnly, SameSite=Strict, path=/, and Secure when the API listener uses TLS",
-    "audit": "bounded sanitized in-memory entries plus structured logs; optional Linux/macOS private NDJSON via api.audit.path, active+one .1 file and empty .lock, max_bytes defaults8MiB/file and permits zero(default) or64KiB..1GiB; synchronous appends, sync on rotation/Close without per-event fsync, bounded startup recovery and explicit persistence health; path/max_bytes/max_entries require restart; configured persistence fails on other platforms, empty-path memory mode is portable",
+    "audit": "bounded sanitized in-memory entries plus structured logs; optional Linux/macOS private NDJSON via api.audit.path, active+one .1 file and empty .lock, max_bytes defaults8MiB/file and permits zero(default) or64KiB..1GiB; synchronous appends, sync on rotation/Close without per-event fsync, bounded startup recovery and explicit persistence health; path/max_bytes/max_entries require restart; configured persistence fails on other platforms, empty-path memory mode is portable; optional api.audit.siem forwards sanitized entries to a syslog collector over udp/tcp as newline-delimited JSON or ArcSight CEF through a bounded queue (queue_size default 1024, timeout default 2s), best effort with dropped_total/failed_total counters and audit_siem health in GET /api/v1/security/status; all siem settings require restart",
     "production_requirements": [
       "Change console credentials",
       "Enable TLS",
@@ -1518,6 +1518,7 @@
     "docs/recipes/ai-highlights.md",
     "docs/recipes/vertical-reframing.md",
     "docs/recipes/viewer-chat.md",
-    "docs/recipes/voice-agent-quickstart.md"
+    "docs/recipes/voice-agent-quickstart.md",
+    "docs/recipes/audit-siem.md"
   ]
 }
