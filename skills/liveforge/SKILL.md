@@ -87,7 +87,7 @@ ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency
 
 - YAML with environment expansion (`$VAR` or `${VAR}` only, no default syntax). Schema: `docs/config/config.schema.json`, embedded as `module/api/configschema/config.schema.json`; keep both files byte-identical.
 - The Console Config tab validates and applies hot-reloadable settings when the configuration source is writable. Restart-required settings and hot-reloadable settings are marked in the schema and recipes.
-- Optional modules are disabled by default: `analyze`, `moderation`, `transcript`, `voiceai`, `capture`, `highlight`, `restream`, `playout`, `quota`, `privacy`, `aigc`, `chat`, `gb28181`, and `http_stream.subtitles`. LiveForge runs no model in-process; AI modules call external backends; `playout` needs an external `ffmpeg`.
+- Optional modules are disabled by default: `analyze`, `moderation`, `transcript`, `voiceai`, `capture`, `highlight`, `restream`, `playout`, `quota`, `billing`, `privacy`, `aigc`, `chat`, `gb28181`, and `http_stream.subtitles`. LiveForge runs no model in-process; AI modules call external backends; `playout` needs an external `ffmpeg`.
 
 ## AI integration examples
 

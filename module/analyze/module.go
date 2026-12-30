@@ -697,19 +697,18 @@ func (m *Module) quotaService() core.QuotaService {
 	return service
 }
 
-// releaseSessionQuota returns the session slot and accounts the media bytes
-// consumed over the tenant's rolling cost window.
+// releaseSessionQuota returns the session slot and reports the media bytes
+// consumed to every registered usage recorder (quota rolling windows and
+// billing meters).
 func (m *Module) releaseSessionQuota(sess *session) {
 	if sess == nil {
 		return
 	}
-	quota := m.quotaService()
-	if quota == nil {
-		return
+	if quota := m.quotaService(); quota != nil {
+		quota.ReleaseAnalyzeSession(sess.id)
 	}
-	quota.ReleaseAnalyzeSession(sess.id)
 	if bytes := sess.mediaBytes.Load(); bytes > 0 {
-		quota.RecordAnalyzeBytes(sess.key, int64(bytes)) // #nosec G115 -- media bytes sum non-negative frame payload sizes.
+		m.server.RecordAnalyzeBytes(sess.key, int64(bytes)) // #nosec G115 -- media bytes sum non-negative frame payload sizes.
 	}
 }
 

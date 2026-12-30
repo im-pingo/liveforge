@@ -54,6 +54,7 @@ tags:
   - {name: dvr}
   - {name: restream, description: Multi-destination restreaming status.}
   - {name: playout, description: 24/7 scheduled playout channels (VOD-as-live), EPG, and channel control.}
+  - {name: billing, description: Per-tenant usage billing over calendar-month periods with priced statements and CSV export.}
   - {name: gb28181}
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
@@ -1297,6 +1298,62 @@ paths:
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/billing/status:
+    get:
+      tags: [billing]
+      operationId: getBillingStatus
+      summary: Read billing configuration, plans, bindings, and current period
+      description: Returns the effective currency and timezone, current period bounds, configured plans and tenant bindings, retained history periods, and persist health. Registered even when billing is disabled, in which case enabled=false. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      responses:
+        '200':
+          description: Billing status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BillingStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/billing/usage:
+    get:
+      tags: [billing]
+      operationId: getBillingUsage
+      summary: Read priced statements for one billing period
+      description: Returns priced statements and totals for the current period (default) or a closed period in history. A malformed or future period returns 400. Tenant-bound principals may only request their own tenant. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      parameters:
+        - {name: period, in: query, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Billing period in YYYY-MM form; defaults to the current period.}
+        - {name: tenant, in: query, schema: {type: string}, description: Restrict statements to one tenant name.}
+      responses:
+        '200':
+          description: Billing period view.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BillingPeriodView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/billing/usage.csv:
+    get:
+      tags: [billing]
+      operationId: getBillingUsageCSV
+      summary: Download priced statements as CSV
+      description: Returns the same statements as /api/v1/billing/usage as UTF-8 text/csv with Content-Disposition attachment filename billing-<period>.csv. Query parameters match the JSON endpoint; validation errors are JSON. Tenant-bound principals may only request their own tenant. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      parameters:
+        - {name: period, in: query, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Billing period in YYYY-MM form; defaults to the current period.}
+        - {name: tenant, in: query, schema: {type: string}, description: Restrict rows to one tenant name.}
+      responses:
+        '200':
+          description: CSV statements.
+          content:
+            text/csv:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/privacy/status:
     get:
       tags: [privacy]
@@ -3499,6 +3556,7 @@ components:
         tokens: {type: array, items: {type: string}, description: Management token names bound to the tenant.}
         api_keys: {type: integer, description: API keys bound to the tenant.}
         audit_entries: {type: integer, description: Audit entries recorded for the tenant.}
+        billing: {$ref: '#/components/schemas/BillingSummary'}
     TenantsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [tenants], properties: {tenants: {type: array, items: {$ref: '#/components/schemas/TenantSummary'}}}}}}]}
     AuditPersistenceStatus:
       type: object
@@ -4021,6 +4079,109 @@ components:
         item_index: {type: integer}
         start: {type: string, format: date-time}
         end: {type: string, format: date-time}
+    BillingUsage:
+      type: object
+      properties:
+        publisher_seconds: {type: integer, format: int64}
+        subscriber_seconds: {type: integer, format: int64}
+        voice_seconds: {type: integer, format: int64}
+        analyze_bytes: {type: integer, format: int64}
+        capture_bytes: {type: integer, format: int64}
+    BillingCharge:
+      type: object
+      properties:
+        quantity: {type: integer, format: int64, description: Metered quantity in seconds or bytes.}
+        included: {type: integer, format: int64, description: Plan allowance in the same unit.}
+        billable: {type: integer, format: int64, description: 'max(quantity - included, 0).'}
+        micros: {type: integer, format: int64, description: Charge in micros, rounded down.}
+    BillingCharges:
+      type: object
+      properties:
+        publisher_hours: {$ref: '#/components/schemas/BillingCharge'}
+        subscriber_hours: {$ref: '#/components/schemas/BillingCharge'}
+        voice_hours: {$ref: '#/components/schemas/BillingCharge'}
+        analyze_gib: {$ref: '#/components/schemas/BillingCharge'}
+        capture_gib: {$ref: '#/components/schemas/BillingCharge'}
+    BillingStatement:
+      type: object
+      properties:
+        tenant: {type: string}
+        plan: {type: string}
+        base_fee_micros: {type: integer, format: int64}
+        usage: {$ref: '#/components/schemas/BillingUsage'}
+        charges: {$ref: '#/components/schemas/BillingCharges'}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
+    BillingTotals:
+      type: object
+      properties:
+        base_fee_micros: {type: integer, format: int64}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
+    BillingPeriodView:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        currency: {type: string}
+        timezone: {type: string}
+        period: {type: string, description: Billing period in YYYY-MM form.}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        current: {type: boolean}
+        statements: {type: array, items: {$ref: '#/components/schemas/BillingStatement'}}
+        totals: {$ref: '#/components/schemas/BillingTotals'}
+    BillingPlan:
+      type: object
+      properties:
+        name: {type: string}
+        base_fee_micros: {type: integer, format: int64}
+        included_publisher_hours: {type: integer, format: int64}
+        included_subscriber_hours: {type: integer, format: int64}
+        included_voice_hours: {type: integer, format: int64}
+        included_analyze_gib: {type: integer, format: int64}
+        included_capture_gib: {type: integer, format: int64}
+        publisher_hour_micros: {type: integer, format: int64}
+        subscriber_hour_micros: {type: integer, format: int64}
+        voice_hour_micros: {type: integer, format: int64}
+        analyze_gib_micros: {type: integer, format: int64}
+        capture_gib_micros: {type: integer, format: int64}
+    BillingTenantBinding:
+      type: object
+      properties:
+        tenant: {type: string}
+        plan: {type: string}
+    BillingPersistStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        healthy: {type: boolean}
+        last_saved_at: {type: string, format: date-time}
+        last_error: {type: string}
+    BillingStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        currency: {type: string}
+        timezone: {type: string}
+        default_plan: {type: string}
+        current_period: {type: string}
+        period_start: {type: string, format: date-time}
+        period_end: {type: string, format: date-time}
+        plans: {type: array, items: {$ref: '#/components/schemas/BillingPlan'}}
+        tenants: {type: array, items: {$ref: '#/components/schemas/BillingTenantBinding'}}
+        history_periods: {type: array, items: {type: string}}
+        history_limit: {type: integer}
+        persist: {$ref: '#/components/schemas/BillingPersistStatus'}
+    BillingSummary:
+      type: object
+      properties:
+        currency: {type: string}
+        period: {type: string}
+        plan: {type: string}
+        usage: {$ref: '#/components/schemas/BillingUsage'}
+        base_fee_micros: {type: integer, format: int64}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
     PlayoutEPGResponse:
       type: object
       properties:

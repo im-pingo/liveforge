@@ -138,6 +138,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
+	if err := ValidateBillingConfig(cfg.Billing); err != nil {
+		return err
+	}
 	if err := ValidateRestreamConfig(cfg.Restream); err != nil {
 		return err
 	}

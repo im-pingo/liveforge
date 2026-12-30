@@ -701,20 +701,19 @@ func (m *Module) quotaService() core.QuotaService {
 	return service
 }
 
-// finishBridgeQuota returns the call slot and accounts connected call time. It
-// is safe to call from teardown paths that race with an explicit hangup.
+// finishBridgeQuota returns the call slot and reports connected call time to
+// every registered usage recorder (quota rolling windows and billing meters).
+// It is safe to call from teardown paths that race with an explicit hangup.
 func (m *Module) finishBridgeQuota(b *bridge) {
 	if m == nil || b == nil || b.callID == "" {
 		return
 	}
-	quota := m.quotaService()
-	if quota == nil {
-		return
+	if quota := m.quotaService(); quota != nil {
+		quota.ReleaseVoiceCall(b.callID)
 	}
-	quota.ReleaseVoiceCall(b.callID)
 	if !b.startedAt.IsZero() {
 		if seconds := int64(time.Since(b.startedAt).Seconds()); seconds > 0 {
-			quota.RecordVoiceSeconds(b.key, seconds)
+			m.server.RecordVoiceSeconds(b.key, seconds)
 		}
 	}
 }

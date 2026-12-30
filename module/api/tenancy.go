@@ -13,14 +13,15 @@ import (
 // aggregates quota limits and usage, the management tokens and API keys bound
 // to the tenant, and the number of audit entries recorded for it.
 type TenantSummary struct {
-	Name          string              `json:"name"`
-	StreamPattern string              `json:"stream_pattern,omitempty"`
-	Limits        *core.QuotaLimits   `json:"limits,omitempty"`
-	Usage         *core.QuotaUsage    `json:"usage,omitempty"`
-	Counters      *core.QuotaCounters `json:"counters,omitempty"`
-	Tokens        []string            `json:"tokens,omitempty"`
-	APIKeys       int                 `json:"api_keys"`
-	AuditEntries  int                 `json:"audit_entries"`
+	Name          string               `json:"name"`
+	StreamPattern string               `json:"stream_pattern,omitempty"`
+	Limits        *core.QuotaLimits    `json:"limits,omitempty"`
+	Usage         *core.QuotaUsage     `json:"usage,omitempty"`
+	Counters      *core.QuotaCounters  `json:"counters,omitempty"`
+	Tokens        []string             `json:"tokens,omitempty"`
+	APIKeys       int                  `json:"api_keys"`
+	AuditEntries  int                  `json:"audit_entries"`
+	Billing       *core.BillingSummary `json:"billing,omitempty"`
 }
 
 // TenantsResponse is the response body for GET /api/v1/tenants.
@@ -45,6 +46,11 @@ func tenantAllowsRequest(server *core.Server, tenant string, r *http.Request) bo
 	case path == "/api/v1/qoe/summary" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		requested := r.URL.Query().Get("tenant")
 		return requested == "" || requested == tenant
+	case path == "/api/v1/billing/status" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		return true
+	case (path == "/api/v1/billing/usage" || path == "/api/v1/billing/usage.csv") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		requested := r.URL.Query().Get("tenant")
+		return requested != "" && requested == tenant
 	}
 	key, ok := tenantRequestStreamKey(r)
 	if !ok {
@@ -124,6 +130,9 @@ func (h *Handlers) tenantSummaries(now time.Time) []TenantSummary {
 		byName[name] = summary
 		return summary
 	}
+	for _, tenant := range cfg.Billing.Tenants {
+		ensure(tenant.Name)
+	}
 	for _, tenant := range cfg.Quota.Tenants {
 		summary := ensure(tenant.Name)
 		if summary == nil {
@@ -189,6 +198,16 @@ func (h *Handlers) tenantSummaries(now time.Time) []TenantSummary {
 			}
 			if summary, ok := byName[entry.Tenant]; ok {
 				summary.AuditEntries++
+			}
+		}
+	}
+	if m := h.server.ModuleByName("billing"); m != nil {
+		if reader, ok := m.(core.BillingReader); ok {
+			for _, summary := range byName {
+				if bill, ok := reader.BillingTenantSummary(summary.Name); ok {
+					billing := bill
+					summary.Billing = &billing
+				}
 			}
 		}
 	}

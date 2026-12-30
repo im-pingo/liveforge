@@ -118,6 +118,9 @@
     "quota": {
       "$ref": "#/$defs/quota"
     },
+    "billing": {
+      "$ref": "#/$defs/billing"
+    },
     "privacy": {
       "$ref": "#/$defs/privacy"
     },
@@ -3673,6 +3676,173 @@
               "type": "boolean",
               "default": false,
               "description": "Keep quota usage across restarts.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Usage state JSON file; trusted environment references and ~/ expand. Required when enabled.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "interval": {
+              "$ref": "#/$defs/nonnegative_duration",
+              "description": "Flush interval; zero selects 30s.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
+        }
+      }
+    },
+    "billing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-tenant usage billing over calendar-month periods. Meters publisher and subscriber hours, voice AI hours, analyzed bytes, and capture artifact bytes; enabled, currency, timezone, and persist require restart, while plans, default_plan, and tenants reload live. Amounts are integer micros (1e-6 currency units).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the billing module. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "currency": {
+          "type": "string",
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "description": "Three-letter uppercase currency code echoed in statements. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "timezone": {
+          "type": "string",
+          "default": "UTC",
+          "description": "IANA time zone name defining calendar-month period boundaries. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "default_plan": {
+          "type": "string",
+          "description": "Plan applied to tenants without an explicit binding. Empty leaves unbound tenants unmetered.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "plans": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Rate cards. Names must be unique. Time quantities are billed per hour and data quantities per GiB.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "description": "Unique plan name referenced by default_plan and tenants."
+              },
+              "base_fee_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Flat fee charged every period. Defaults to 0."
+              },
+              "included_publisher_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Publisher hours included free each period. Defaults to 0."
+              },
+              "included_subscriber_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Subscriber hours included free each period. Defaults to 0."
+              },
+              "included_voice_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Voice AI call hours included free each period. Defaults to 0."
+              },
+              "included_analyze_gib": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Analyzed media GiB included free each period. Defaults to 0."
+              },
+              "included_capture_gib": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Capture artifact GiB included free each period. Defaults to 0."
+              },
+              "publisher_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable publisher hour. Defaults to 0."
+              },
+              "subscriber_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable subscriber hour. Defaults to 0."
+              },
+              "voice_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable voice AI hour. Defaults to 0."
+              },
+              "analyze_gib_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable analyzed GiB. Defaults to 0."
+              },
+              "capture_gib_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable capture artifact GiB. Defaults to 0."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "tenants": {
+          "type": "array",
+          "maxItems": 1024,
+          "description": "Tenant to plan bindings. Tenant names must be unique.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Tenant name as resolved by the quota module, or default for unmatched streams."
+              },
+              "plan": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Plan name from billing.plans."
+              }
+            },
+            "required": [
+              "name",
+              "plan"
+            ]
+          }
+        },
+        "persist": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Persist current-period usage and closed period history across restarts. The file is written with mode 0600.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep billing usage and history across restarts.",
               "x-liveforge-reload": "restart_required"
             },
             "path": {

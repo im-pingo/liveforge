@@ -66,6 +66,7 @@ var rolePermissions = map[string]map[string]bool{
 		"sip:read": true, "recordings:read": true, "audit:read": true, "gb28181:read": true,
 		"config:read":  true,
 		"apikeys:read": true, "mfa:read": true, "tenants:read": true,
+		"billing:read": true,
 	},
 	"operator": {
 		"server:read": true, "streams:read": true, "cluster:read": true,
@@ -89,6 +90,7 @@ var rolePermissions = map[string]map[string]bool{
 		"mfa:read":          true,
 		"mfa:write":         true,
 		"tenants:read":      true,
+		"billing:read":      true,
 	},
 	"admin": {"*": true},
 }
@@ -238,6 +240,11 @@ func permissionForRequest(r *http.Request) string {
 		return "server:mutate"
 	case r.Method == http.MethodPost && p == "/api/v1/watch/tokens":
 		return "streams:read"
+	case strings.HasPrefix(p, "/api/v1/billing"):
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+			return "billing:read"
+		}
+		return "server:mutate"
 	case strings.HasPrefix(p, "/api/v1/playout"):
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			return "playout:control"

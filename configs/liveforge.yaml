@@ -700,6 +700,41 @@ quota:
         enabled: false
         path: ""
         interval: 30s
+# Per-tenant usage billing over calendar-month periods in timezone. Meters
+# publisher hours, subscriber hours, voice AI hours, analyzed GiB, and capture
+# artifact GiB per tenant, prices them against the bound plan (or default_plan),
+# and keeps the 12 newest closed periods. Amounts are integer micros (1e-6
+# currency units). enabled, currency, timezone, and persist require restart;
+# plans, default_plan, and tenants reload live. Status and statements:
+# GET /api/v1/billing/status, GET /api/v1/billing/usage(?), GET
+# /api/v1/billing/usage.csv. See docs/recipes/billing.md.
+billing:
+    enabled: false
+    currency: USD
+    timezone: UTC
+    default_plan: ""
+    plans: []
+    # - name: pro
+    #   base_fee_micros: 49000000
+    #   included_publisher_hours: 100
+    #   included_subscriber_hours: 1000
+    #   included_voice_hours: 10
+    #   included_analyze_gib: 5
+    #   included_capture_gib: 2
+    #   publisher_hour_micros: 20000
+    #   subscriber_hour_micros: 1000
+    #   voice_hour_micros: 50000
+    #   analyze_gib_micros: 100000
+    #   capture_gib_micros: 10000
+    tenants: []
+    # - name: tenant-a
+    #   plan: pro
+    # Keeps current-period usage and closed period history across restarts.
+    # Restart setting.
+    persist:
+        enabled: false
+        path: ""
+        interval: 30s
 privacy:
     enabled: false
     redaction:

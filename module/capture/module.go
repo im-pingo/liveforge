@@ -281,15 +281,13 @@ func (m *Module) onArtifactReady(artifact Artifact) {
 	}
 }
 
-// recordArtifactBytes accounts completed artifact bytes against the tenant's
-// rolling cost window.
+// recordArtifactBytes reports completed artifact bytes to every registered
+// usage recorder (quota rolling windows and billing meters).
 func (m *Module) recordArtifactBytes(artifact Artifact) {
 	if artifact.SizeBytes <= 0 || artifact.StreamKey == "" {
 		return
 	}
-	if quota := m.quotaService(); quota != nil {
-		quota.RecordCaptureBytes(artifact.StreamKey, artifact.SizeBytes)
-	}
+	m.server.RecordCaptureBytes(artifact.StreamKey, artifact.SizeBytes)
 }
 
 func (m *Module) status() Status {

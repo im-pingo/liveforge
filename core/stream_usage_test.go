@@ -177,3 +177,55 @@ func assertUsageRecords(t *testing.T, got, want []usageRecord) {
 		}
 	}
 }
+
+func TestStreamHubAddsMultipleUsageObservers(t *testing.T) {
+	hub := NewStreamHub(newTestStreamConfig(), config.LimitsConfig{}, NewEventBus())
+	first := &recordingUsageObserver{}
+	second := &recordingUsageObserver{}
+	removeFirst := hub.AddUsageObserver(first)
+	hub.AddUsageObserver(second)
+
+	stream, err := hub.GetOrCreate("live/multi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.SetPublisher(&testPublisher{id: "pub-m", info: &avframe.MediaInfo{}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []usageRecord{{kind: "attach", streamKey: "live/multi", id: "pub-m"}}
+	assertUsageRecords(t, first.snapshot(), want)
+	assertUsageRecords(t, second.snapshot(), want)
+
+	removeFirst()
+	removeFirst() // idempotent
+	if err := stream.AddSubscriber("rtmp"); err != nil {
+		t.Fatal(err)
+	}
+	assertUsageRecords(t, first.snapshot(), want)
+	assertUsageRecords(t, second.snapshot(), []usageRecord{
+		{kind: "attach", streamKey: "live/multi", id: "pub-m"},
+		{kind: "subscribers", streamKey: "live/multi", protocol: "rtmp", delta: 1},
+	})
+}
+
+func TestStreamHubSetUsageObserverReplacesAddedObservers(t *testing.T) {
+	hub := NewStreamHub(newTestStreamConfig(), config.LimitsConfig{}, NewEventBus())
+	added := &recordingUsageObserver{}
+	hub.AddUsageObserver(added)
+	primary := &recordingUsageObserver{}
+	hub.SetUsageObserver(primary)
+
+	stream, err := hub.GetOrCreate("live/replace")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.AddSubscriber("rtmp"); err != nil {
+		t.Fatal(err)
+	}
+	if got := added.snapshot(); len(got) != 0 {
+		t.Fatalf("replaced observer still received records: %+v", got)
+	}
+	assertUsageRecords(t, primary.snapshot(), []usageRecord{
+		{kind: "subscribers", streamKey: "live/replace", protocol: "rtmp", delta: 1},
+	})
+}

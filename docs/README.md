@@ -42,6 +42,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Cluster relay operations](recipes/cluster-relay-operations.md) | Forward, origin pull, peer exchange, scheduler |
 | [Multi-destination restream](recipes/restream.md) | Platform presets, URL templates, backup failover, dub targeting, status |
 | [Scheduled playout and EPG](recipes/playout.md) | VOD-as-live channels, recording/DVR items, XMLTV/JSON EPG, start/stop/switch |
+| [Multi-tenant usage billing](recipes/billing.md) | Calendar-month metering, plan pricing, statements JSON/CSV, persistence, tenant scoping |
 | [Webhook notifications](recipes/notifications.md) | JSON/Slack/Feishu/DingTalk/WeCom templates, signing, test API |
 | [Console AI operations](recipes/console-ai-operations.md) | Moderation review, captures, highlights, transcript search, viewer chat, sessions, calls, quotas, consent |
 | [Observability](recipes/observability.md) | QoE beacons and CMCD, Prometheus QoE series, Grafana dashboard and alerts, OTLP traces, JSON logs, console operations overview |
@@ -76,7 +77,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md), [voice-agent-quickstart](recipes/voice-agent-quickstart.md) |
 | Viewer delivery | [HLS subtitles](recipes/hls-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |
 | Surveillance | [GB28181 alarms](recipes/gb28181-alarms.md), [alarm enrichment](recipes/alarm-enrichment.md) |
-| Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
+| Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [billing](recipes/billing.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
 | Playout | [playout and EPG](recipes/playout.md) |
 | Build and verification | [source build](recipes/source-build.md), [protocol input safety](recipes/protocol-input-safety.md), [loop executor](recipes/loop-executor.md), [project verification](recipes/project-verification.md), [release verification](recipes/release-verification.md), [review regression gate](recipes/review-regression-gate.md) |
 

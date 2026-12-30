@@ -942,6 +942,136 @@
         "package": "github.com/im-pingo/liveforge/module/api",
         "test": "TestConsoleAIWorkspaceContract"
       }
+    ],
+    "billing": [
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestDisabledModuleIsInert"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestMetersPublisherAndSubscriberSeconds"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestAccrualKeepsSubSecondRemainder"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestMeteringSkipsRelayTraffic"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestUnmeteredTenantIsNotBilled"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestDefaultPlanBillsUnboundTenants"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestStatementPricingAppliesIncludedAllowancesAndRates"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestChargeRoundsDownToWholeMicros"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestMulDivFloorHandlesLargeProducts"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPeriodRollsAtCalendarMonthBoundaryInTimezone"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPeriodBoundsRespectDaylightSavingTime"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestHistoryRetentionKeepsTwelvePeriods"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestReloadRebindsPlanAndReconcilesLiveUsage"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestReloadReconcilesQuotaTenantChanges"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestStatusAndRoutes"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestUsageEndpointReturnsPeriodView"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestUsageCSVEndpoint"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistSavesAndRestoresUsage"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistRestoresPeriodAcrossMonthBoundary"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistMovesEndedPeriodIntoHistory"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistRejectsInvalidState"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistDropsFutureHistoryAndTrimsRetention"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistPeriodicFlush"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistStatusReportsFailures"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/billing",
+        "test": "TestPersistDisabledStatusOmitted"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/config",
+        "test": "TestValidateBillingConfigAcceptsValidPlansAndTenants"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestServerRecordsUsageToEveryRecorder"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStreamHubUsageObserverReportsPublishersAndSubscribers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/core",
+        "test": "TestStreamHubAddsMultipleUsageObservers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestBillingPermissionForRequest"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestBillingMiddlewareAllowsViewerReadAndScopesTenantUsage"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestTenantsEndpointIncludesBillingSummary"
+      }
     ]
   },
   "benchmarks": [

@@ -20,6 +20,7 @@ import (
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
+	billingmod "github.com/im-pingo/liveforge/module/billing"
 	capturemod "github.com/im-pingo/liveforge/module/capture"
 	chatmod "github.com/im-pingo/liveforge/module/chat"
 	"github.com/im-pingo/liveforge/module/cluster"
@@ -197,6 +198,12 @@ func main() {
 	// HTTP handlers are available when the API module snapshots routes.
 	if cfg.Quota.Enabled {
 		s.RegisterModule(quota.NewModule())
+	}
+
+	// Billing must be registered after quota so quota's tenant table is
+	// reloaded before billing reconciles live usage against it.
+	if cfg.Billing.Enabled {
+		s.RegisterModule(billingmod.NewModule())
 	}
 
 	if cfg.Privacy.Enabled {

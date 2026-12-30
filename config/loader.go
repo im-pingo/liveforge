@@ -444,6 +444,11 @@ func defaults() *Config {
 			Scope:   QuotaScopeLocal,
 			Persist: QuotaPersistConfig{Interval: 30 * time.Second},
 		},
+		Billing: BillingConfig{
+			Currency: BillingDefaultCurrency,
+			Timezone: BillingDefaultTimezone,
+			Persist:  BillingPersistConfig{Interval: BillingDefaultPersistInterval},
+		},
 		Privacy: PrivacyConfig{
 			Redaction: PrivacyRedactionConfig{
 				Enabled:  true,
