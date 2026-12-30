@@ -44,6 +44,10 @@ GitHub release notes contain the full merged pull request list for each tag.
   rolling transcript with privacy redaction, consent, retention, export, and
   persistence; the `examples/ai-backends/summarize` CLI generates insights
   from an OpenAI-compatible model.
+- Translated subtitles example: `examples/ai-backends/translate/translate_subtitles.py`
+  polls the transcript API, translates new segments through an
+  OpenAI-compatible model, and posts per-language cues to the HLS subtitle
+  API.
 
 ### Changed
 

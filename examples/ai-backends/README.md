@@ -8,7 +8,8 @@ dependency-free Python implementations of both contracts, a Whisper-compatible
 speech recognition backend, a text-to-speech dubbing backend with a
 companion-stream publisher, a chat bot and moderation backend for viewer
 chat, a vertical reframe CLI for capture and highlight clips, a transcript
-summarizer CLI for the transcript insight API, optional
+summarizer CLI for the transcript insight API, a subtitle translator CLI for
+translated HLS subtitle tracks, optional
 Pipecat Twilio serializer bots (a separate STT/LLM/TTS chain and a single
 speech-to-speech realtime model), and a compose stack that wires everything
 together.
@@ -39,6 +40,8 @@ never expose it or the stack to a public network unchanged.
 | `reframe/Dockerfile` | Image for the reframe CLI |
 | `summarize/summarize_backend.py` | Transcript summarizer CLI that stores a summary and chapter outline through the insight API |
 | `summarize/Dockerfile` | Image for the transcript summarizer CLI |
+| `translate/translate_subtitles.py` | Subtitle translator CLI that turns new transcript segments into translated HLS subtitle cues |
+| `translate/Dockerfile` | Image for the subtitle translator CLI |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -543,6 +546,41 @@ docker run --rm liveforge-summarize:local \
 ```
 
 See the rolling transcript recipe for the insight API fields and limits.
+
+## Subtitle Translator CLI
+
+`translate/translate_subtitles.py` turns new transcript segments into
+translated subtitle tracks:
+
+1. Poll `GET /api/v1/transcripts/{stream_key}` for segments not seen before.
+2. Translate each batch of lines into the target languages through an
+   OpenAI-compatible `/chat/completions` endpoint, expecting a JSON
+   `{"lines": [...]}` reply.
+3. Post the translated cues per language to `POST /api/v1/subtitles/{stream_key}`
+   in requests of at most 32 cues, so the player offers each language as a
+   WebVTT track. `--dry-run` prints the cues without posting them.
+
+```bash
+python3 examples/ai-backends/translate/translate_subtitles.py \
+  --stream-key live/demo --languages ja,zh-Hans \
+  --model-url http://127.0.0.1:8000/v1 --once
+```
+
+Environment variables (used as option defaults): `LIVEFORGE_URL`,
+`LIVEFORGE_TOKEN`, `TRANSLATE_LANGUAGES`, `OPENAI_BASE_URL`,
+`OPENAI_API_KEY`, and `OPENAI_MODEL` (default `gpt-4o-mini`). The token is
+sent only to the LiveForge API root and the model key only to the model URL;
+neither is logged.
+
+```bash
+docker build -t liveforge-translate:local examples/ai-backends/translate
+docker run --rm -e LIVEFORGE_TOKEN -e OPENAI_API_KEY liveforge-translate:local \
+  --stream-key live/demo --base-url http://liveforge:8090 \
+  --languages ja,zh-Hans --model-url http://host.docker.internal:8000/v1
+```
+
+See the translated subtitles recipe for language tags, batching, and error
+handling.
 
 ## Voice Backend
 
