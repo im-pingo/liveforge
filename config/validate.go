@@ -32,6 +32,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAuditConfig(cfg.API.Audit); err != nil {
 		return err
 	}
+	if err := ValidateAPIAuthConfig(cfg.API.Auth); err != nil {
+		return err
+	}
 	if err := ValidateAPIOAuthConfig(cfg.API.OAuth); err != nil {
 		return err
 	}
@@ -246,6 +249,135 @@ func ValidateAPIOAuthConfig(cfg APIOAuthConfig) error {
 		if scope == "" || scope != raw || !validScopeToken(scope) {
 			return fmt.Errorf("api.oauth.scopes_supported[%d] must be a non-empty OAuth scope token", i)
 		}
+	}
+	return nil
+}
+
+// ValidateAPIAuthConfig checks management API auth settings, including the
+// self-service API key store, TOTP MFA, and OIDC console single sign-on.
+// Disabled features still validate configured values so a staged configuration
+// stays loadable only when it can be enabled safely.
+func ValidateAPIAuthConfig(cfg APIAuthConfig) error {
+	if cfg.StatePath != "" {
+		if err := validateStateFilePath("api.auth.state_path", cfg.StatePath); err != nil {
+			return err
+		}
+	}
+	if (cfg.APIKeys.Enabled || cfg.MFA.Enabled || cfg.OIDC.Enabled) && strings.TrimSpace(cfg.StatePath) == "" {
+		return fmt.Errorf("api.auth.state_path must be set when api.auth.api_keys, api.auth.mfa, or api.auth.oidc is enabled")
+	}
+	if cfg.APIKeys.MaxKeys < 0 || cfg.APIKeys.MaxKeys > 10000 {
+		return fmt.Errorf("api.auth.api_keys.max_keys must be between 0 and 10000")
+	}
+	if err := validateMFAConfig(cfg.MFA); err != nil {
+		return err
+	}
+	if err := ValidateOIDCConfig(cfg.OIDC); err != nil {
+		return err
+	}
+	for i, token := range cfg.Tokens {
+		if token.Tenant == "" {
+			continue
+		}
+		if token.Tenant != strings.TrimSpace(token.Tenant) || strings.ContainsAny(token.Tenant, "\t\n\r") {
+			return fmt.Errorf("api.auth.tokens[%d].tenant must not contain surrounding whitespace or control characters", i)
+		}
+		if len(token.Tenant) > 64 {
+			return fmt.Errorf("api.auth.tokens[%d].tenant must be at most 64 bytes", i)
+		}
+	}
+	return nil
+}
+
+func validateStateFilePath(field, raw string) error {
+	resolved, err := ResolveUserPath(raw)
+	if err != nil || strings.TrimSpace(resolved) == "" || filepath.Base(resolved) == "." || filepath.Base(resolved) == ".." || strings.HasSuffix(resolved, string(filepath.Separator)) {
+		return fmt.Errorf("%s must resolve to a file path", field)
+	}
+	return nil
+}
+
+func validateMFAConfig(cfg MFAConfig) error {
+	if cfg.Issuer == "" {
+		if cfg.Enabled {
+			return fmt.Errorf("api.auth.mfa.issuer must not be blank when api.auth.mfa.enabled is true")
+		}
+	} else {
+		if strings.TrimSpace(cfg.Issuer) == "" || cfg.Issuer != strings.TrimSpace(cfg.Issuer) {
+			return fmt.Errorf("api.auth.mfa.issuer must not be blank or contain surrounding whitespace")
+		}
+		if len(cfg.Issuer) > 64 {
+			return fmt.Errorf("api.auth.mfa.issuer must be at most 64 bytes")
+		}
+		for _, r := range cfg.Issuer {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("api.auth.mfa.issuer must not contain control characters")
+			}
+		}
+	}
+	if cfg.RecoveryCodes != 0 && (cfg.RecoveryCodes < 4 || cfg.RecoveryCodes > 20) {
+		return fmt.Errorf("api.auth.mfa.recovery_codes must be zero or between 4 and 20")
+	}
+	return nil
+}
+
+// ValidateOIDCConfig checks the console single sign-on settings. Disabled OIDC
+// still validates configured values so a staged configuration stays loadable
+// only when it can be enabled safely.
+func ValidateOIDCConfig(cfg OIDCConfig) error {
+	if cfg.Issuer == "" {
+		if cfg.Enabled {
+			return fmt.Errorf("api.auth.oidc.issuer must be set when api.auth.oidc.enabled is true")
+		}
+	} else {
+		u, err := url.Parse(cfg.Issuer)
+		https := err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := err == nil && strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (!https && !loopbackHTTP) {
+			return fmt.Errorf("api.auth.oidc.issuer must be an absolute https URL without query, fragment, or user info (http is allowed only for loopback development hosts)")
+		}
+	}
+	if cfg.Enabled && strings.TrimSpace(cfg.ClientID) == "" {
+		return fmt.Errorf("api.auth.oidc.client_id must be set when api.auth.oidc.enabled is true")
+	}
+	if cfg.RedirectURL != "" {
+		u, err := url.Parse(cfg.RedirectURL)
+		https := err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := err == nil && strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (!https && !loopbackHTTP) {
+			return fmt.Errorf("api.auth.oidc.redirect_url must be an absolute https URL without query, fragment, or user info (http is allowed only for loopback development hosts)")
+		}
+	}
+	for i, raw := range cfg.Scopes {
+		scope := strings.TrimSpace(raw)
+		if scope == "" || scope != raw || !validScopeToken(scope) {
+			return fmt.Errorf("api.auth.oidc.scopes[%d] must be a non-empty OAuth scope token", i)
+		}
+	}
+	if cfg.Enabled && cfg.UsernameClaim == "" && cfg.RoleClaim == "" && cfg.DefaultRole == "" && cfg.SessionTTL == 0 {
+		// Defaults fill these in when the config is loaded, so an enabled OIDC
+		// block only reaches this branch from a hand-built config; nothing to
+		// enforce here.
+		_ = cfg
+	}
+	for role, values := range cfg.RoleMapping {
+		if !validAPIRole(role) {
+			return fmt.Errorf("api.auth.oidc.role_mapping role %q must be viewer, operator, or admin", role)
+		}
+		if len(values) == 0 {
+			return fmt.Errorf("api.auth.oidc.role_mapping[%q] must list at least one claim value", role)
+		}
+		for _, value := range values {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("api.auth.oidc.role_mapping[%q] contains a blank claim value", role)
+			}
+		}
+	}
+	if cfg.DefaultRole != "" && !validAPIRole(cfg.DefaultRole) {
+		return fmt.Errorf("api.auth.oidc.default_role must be viewer, operator, or admin")
+	}
+	if cfg.SessionTTL != 0 && (cfg.SessionTTL < 5*time.Minute || cfg.SessionTTL > 7*24*time.Hour) {
+		return fmt.Errorf("api.auth.oidc.session_ttl must be between 5m and 168h")
 	}
 	return nil
 }
@@ -1262,6 +1394,9 @@ func ParseByteSize(value string) (int64, error) {
 // stream patterns must be valid globs, and limits must be non-negative. A zero
 // window selects the built-in default; positive windows are bounded.
 func ValidateQuotaConfig(cfg QuotaConfig) error {
+	if err := validateQuotaPersistConfig(cfg.Persist); err != nil {
+		return err
+	}
 	if cfg.Window != 0 && (cfg.Window < time.Minute || cfg.Window > 24*time.Hour) {
 		return fmt.Errorf("quota.window must be between 1m and 24h")
 	}
@@ -1294,6 +1429,21 @@ func ValidateQuotaConfig(cfg QuotaConfig) error {
 		if tenant.MaxCaptureBytes < 0 {
 			return fmt.Errorf("quota.tenants[%d].max_capture_bytes must not be negative", i)
 		}
+	}
+	return nil
+}
+
+func validateQuotaPersistConfig(cfg QuotaPersistConfig) error {
+	if cfg.Path != "" {
+		if err := validateStateFilePath("quota.persist.path", cfg.Path); err != nil {
+			return err
+		}
+	}
+	if cfg.Enabled && strings.TrimSpace(cfg.Path) == "" {
+		return fmt.Errorf("quota.persist.path must be set when quota.persist.enabled is true")
+	}
+	if cfg.Interval != 0 && (cfg.Interval < time.Second || cfg.Interval > time.Hour) {
+		return fmt.Errorf("quota.persist.interval must be between 1s and 1h")
 	}
 	return nil
 }

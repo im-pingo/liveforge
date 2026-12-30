@@ -694,6 +694,12 @@ quota:
     #   max_voice_calls: 4
     #   max_capture_bytes: 1073741824
     #   max_restream_destinations: 4
+    # Keeps admitted/rejected counters and the rolling usage window across
+    # restarts. Restart setting.
+    persist:
+        enabled: false
+        path: ""
+        interval: 30s
 privacy:
     enabled: false
     redaction:
@@ -809,6 +815,44 @@ api:
         #   token: "${MCP_AGENT_TOKEN}"
         #   role: operator
         #   resources: ["https://mcp.example.com/mcp"]
+        # Optional tenant binding: the token then lists and inspects only this
+        # quota tenant's streams, tenants, and QoE data.
+        #   tenant: tenant-a
+        #
+        # Enterprise auth state: one JSON file (mode 0600) for self-service API
+        # keys, MFA enrollment, and the generated console session secret.
+        # Required when api_keys, mfa, or oidc is enabled. Restart setting.
+        state_path: ""
+        # Self-service management API keys. Only hashes are stored in
+        # state_path. Hot reloadable.
+        api_keys:
+            enabled: false
+            max_keys: 100
+        # TOTP multi-factor authentication for console logins. Enrollment
+        # requires a session generated from the console password, then the
+        # login requires both the password and a 6-digit code. Hot reloadable.
+        mfa:
+            enabled: false
+            issuer: "LiveForge"
+            recovery_codes: 8
+        # OpenID Connect SSO for the console (authorization code + PKCE). The
+        # ID token is verified against the issuer JWKS; role_mapping maps claim
+        # values to viewer/operator/admin and the highest-ranked match wins.
+        # Hot reloadable.
+        oidc:
+            enabled: false
+            issuer: ""
+            client_id: ""
+            client_secret: "${OIDC_CLIENT_SECRET}"
+            redirect_url: ""
+            scopes: [openid, profile, email]
+            username_claim: preferred_username
+            role_claim: roles
+            # role_mapping:
+            #     admin: ["liveforge-admins"]
+            #     operator: ["liveforge-operators"]
+            default_role: viewer
+            session_ttl: 12h
     console:
         username: "admin"
         password: admin

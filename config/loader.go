@@ -265,7 +265,18 @@ func defaults() *Config {
 		},
 		API: APIConfig{
 			Listen: ":8090",
-			Audit:  AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes},
+			Auth: APIAuthConfig{
+				APIKeys: APIKeysConfig{MaxKeys: 100},
+				MFA:     MFAConfig{Issuer: "LiveForge", RecoveryCodes: 8},
+				OIDC: OIDCConfig{
+					Scopes:        []string{"openid", "profile", "email"},
+					UsernameClaim: "preferred_username",
+					RoleClaim:     "roles",
+					DefaultRole:   "viewer",
+					SessionTTL:    12 * time.Hour,
+				},
+			},
+			Audit: AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes},
 		},
 		Metrics: MetricsConfig{
 			Listen:            ":9090",
@@ -429,8 +440,9 @@ func defaults() *Config {
 			},
 		},
 		Quota: QuotaConfig{
-			Window: time.Hour,
-			Scope:  QuotaScopeLocal,
+			Window:  time.Hour,
+			Scope:   QuotaScopeLocal,
+			Persist: QuotaPersistConfig{Interval: 30 * time.Second},
 		},
 		Privacy: PrivacyConfig{
 			Redaction: PrivacyRedactionConfig{

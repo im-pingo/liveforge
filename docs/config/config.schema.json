@@ -2505,7 +2505,145 @@
                       "type": "string"
                     },
                     "description": "Optional RFC 8707 resource identifiers this token may access. Empty allows every management endpoint; a non-empty list restricts the token to requests whose resource identifier (api.oauth.resource for MCP, otherwise the server origin) matches one entry."
+                  },
+                  "tenant": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Optional quota tenant this token is restricted to. The token may then list or inspect only that tenant's streams, tenants, and QoE data."
                   }
+                }
+              }
+            },
+            "state_path": {
+              "type": "string",
+              "default": "",
+              "x-liveforge-reload": "restart_required",
+              "description": "JSON file holding self-service API keys, MFA enrollment, and the generated console session secret. Required when api_keys, mfa, or oidc is enabled. Trusted environment references and ~/ expand; the file is written with mode 0600."
+            },
+            "api_keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "Self-service management API keys. Only token hashes are stored in api.auth.state_path.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Allow creating, listing, and revoking management API keys through /api/v1/auth/api-keys."
+                },
+                "max_keys": {
+                  "type": "integer",
+                  "default": 100,
+                  "anyOf": [
+                    {
+                      "const": 0
+                    },
+                    {
+                      "minimum": 1,
+                      "maximum": 10000
+                    }
+                  ],
+                  "description": "Maximum active API keys; zero selects the default of 100."
+                }
+              }
+            },
+            "mfa": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "TOTP multi-factor authentication for console logins.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Require a TOTP code in addition to the console password once an authenticator is enrolled."
+                },
+                "issuer": {
+                  "type": "string",
+                  "default": "LiveForge",
+                  "maxLength": 64,
+                  "description": "Issuer label shown by authenticator apps."
+                },
+                "recovery_codes": {
+                  "type": "integer",
+                  "default": 8,
+                  "anyOf": [
+                    {
+                      "const": 0
+                    },
+                    {
+                      "minimum": 4,
+                      "maximum": 20
+                    }
+                  ],
+                  "description": "Single-use recovery codes issued at enrollment; zero selects the default of 8."
+                }
+              }
+            },
+            "oidc": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "OpenID Connect single sign-on for the console using the authorization code flow with PKCE. The ID token is verified against the issuer JWKS and mapped to an RBAC role.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "issuer": {
+                  "type": "string",
+                  "description": "OIDC issuer URL. Must use https except for loopback development hosts."
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "client_secret": {
+                  "type": "string",
+                  "writeOnly": true,
+                  "x-liveforge-secret": true
+                },
+                "redirect_url": {
+                  "type": "string",
+                  "description": "Redirect URI registered at the identity provider. Empty derives it from the request."
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Authorization scopes; openid is always requested."
+                },
+                "username_claim": {
+                  "type": "string",
+                  "default": "preferred_username"
+                },
+                "role_claim": {
+                  "type": "string",
+                  "default": "roles"
+                },
+                "role_mapping": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "description": "RBAC role to claim values that grant it. Supports dotted claim paths; the highest-ranked matching role wins."
+                },
+                "default_role": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "viewer",
+                    "operator",
+                    "admin"
+                  ],
+                  "default": "viewer"
+                },
+                "session_ttl": {
+                  "$ref": "#/$defs/nonnegative_duration",
+                  "description": "Console session lifetime after OIDC login; zero selects 12h."
                 }
               }
             }
@@ -3521,6 +3659,30 @@
               "name",
               "stream_pattern"
             ]
+          }
+        },
+        "persist": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Persist admitted and rejected counters plus the rolling usage window across restarts. The file is written with mode 0600.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep quota usage across restarts.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Usage state JSON file; trusted environment references and ~/ expand. Required when enabled.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "interval": {
+              "$ref": "#/$defs/nonnegative_duration",
+              "description": "Flush interval; zero selects 30s.",
+              "x-liveforge-reload": "restart_required"
+            }
           }
         }
       }

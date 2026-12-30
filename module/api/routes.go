@@ -14,7 +14,11 @@ func RegisterRoutes(mux *http.ServeMux, s *core.Server) {
 }
 
 func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
-	h := newHandlersWithAudit(s, audit)
+	registerRoutesWithAuth(mux, s, audit, nil)
+}
+
+func registerRoutesWithAuth(mux *http.ServeMux, s *core.Server, audit *AuditStore, auth *authState) {
+	h := newHandlersWithAuditAndAuth(s, audit, auth)
 	registerMCPRoute(mux, s, audit)
 	registerMCPOAuthRoutes(mux, s)
 	mux.HandleFunc("GET /api/v1/streams", h.handleStreams)
@@ -32,6 +36,14 @@ func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	mux.HandleFunc("GET /api/v1/server/health", h.handleHealth)
 	mux.HandleFunc("GET /api/v1/audit", h.handleAudit)
 	mux.HandleFunc("GET /api/v1/security/status", h.handleSecurityStatus)
+	mux.HandleFunc("GET /api/v1/auth/api-keys", h.handleAPIKeyList)
+	mux.HandleFunc("POST /api/v1/auth/api-keys", h.handleAPIKeyCreate)
+	mux.HandleFunc("DELETE /api/v1/auth/api-keys/{id}", h.handleAPIKeyRevoke)
+	mux.HandleFunc("GET /api/v1/auth/mfa/status", h.handleMFAStatus)
+	mux.HandleFunc("POST /api/v1/auth/mfa/enroll", h.handleMFAEnroll)
+	mux.HandleFunc("POST /api/v1/auth/mfa/activate", h.handleMFAActivate)
+	mux.HandleFunc("POST /api/v1/auth/mfa/disable", h.handleMFADisable)
+	mux.HandleFunc("GET /api/v1/tenants", h.handleTenants)
 	mux.HandleFunc("GET /api/v1/sipgateway/calls", h.handleSIPGatewayCalls)
 	mux.HandleFunc("GET /api/v1/sipgateway/test", h.handleSIPGatewaySelfTest)
 	mux.HandleFunc("GET /api/v1/sipgateway/lab/sessions", h.handleSIPGatewayLabSessions)
@@ -66,6 +78,8 @@ func registerRoutes(mux *http.ServeMux, s *core.Server, audit *AuditStore) {
 	mux.HandleFunc("GET /watch/{key...}", h.handleWatchPage)
 	mux.HandleFunc("GET /embed/{key...}", h.handleEmbedPage)
 	mux.Handle("GET /sdk/", sdkHandler())
+	mux.HandleFunc("GET /console/oidc/login", h.handleOIDCLogin)
+	mux.HandleFunc("GET /console/oidc/callback", h.handleOIDCCallback)
 	mux.HandleFunc("GET /console", h.handleConsole)
 	mux.HandleFunc("GET /console/publish", h.handleConsole)
 	mux.HandleFunc("GET /console/ai", h.handleConsole)

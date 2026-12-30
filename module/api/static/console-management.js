@@ -64,7 +64,8 @@ function createDynamicActionHandlers() {
     "gb-preview": function(value) { openPlayer(value); },
     "gb-close-session": function(value) { gbCloseSession(value); },
     "gb-lab-preview": function(value, button) { openPlayer(value, { video_codec: button.dataset.videoCodec || "H264", audio_codec: button.dataset.audioCodec || "G711A" }, button.playbackMetadata); },
-    "gb-lab-stop": function(value) { stopGBLab(value); }
+    "gb-lab-stop": function(value) { stopGBLab(value); },
+    "api-key-revoke": function(value) { revokeAPIKey(value); }
   };
 }
 
@@ -694,7 +695,9 @@ function refreshSecurity(signal) {
   clearManagementError("security");
   return Promise.all([
     settledRequest(apiFetch("/api/v1/security/status", { signal: signal })),
-    settledRequest(apiFetch("/api/v1/audit", { signal: signal, page:"audit", query:consoleAuditFilters() }))
+    settledRequest(apiFetch("/api/v1/audit", { signal: signal, page:"audit", query:consoleAuditFilters() })),
+    settledRequest(apiFetch("/api/v1/auth/api-keys", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/auth/mfa/status", { signal: signal }))
   ]).then(function(results) {
     if (results[0].error) {
       showManagementError("security", results[0].error);
@@ -710,6 +713,11 @@ function refreshSecurity(signal) {
     document.getElementById("security-console").textContent = consoleText(status.console_configured ? "Configured" : "Disabled");
     document.getElementById("security-legacy").textContent = consoleText(status.legacy_bearer_configured ? "Configured" : "Disabled");
     document.getElementById("security-audit").textContent = consoleText(status.audit_enabled ? "Enabled" : "Disabled");
+    document.getElementById("security-api-keys").textContent = consoleText(status.api_keys_enabled ? "Enabled" : "Disabled") + (status.api_keys_enabled ? " (" + (status.api_keys_active || 0) + ")" : "");
+    document.getElementById("security-mfa").textContent = consoleText(!status.mfa_enabled ? "Disabled" : status.mfa_enrolled ? "Enabled" : "Not enrolled");
+    var oidcField = document.getElementById("security-oidc");
+    oidcField.textContent = consoleText(status.oidc_enabled ? "Enabled" : "Disabled");
+    oidcField.title = status.oidc_issuer || "";
     var persistence = status.audit_persistence || {};
     var persistenceState = document.getElementById("security-audit-persistence");
     persistenceState.textContent = consoleText(!persistence.enabled ? "Disabled" : persistence.healthy ? "Healthy" : "Unhealthy");
@@ -723,6 +731,16 @@ function refreshSecurity(signal) {
       return "<tr><td class=\"mono\">" + esc(binding.name || "unnamed") + "</td><td>" + esc(binding.role || "-") + "</td></tr>";
     }).join("");
     renderEmptyTable("security-token-tbody", "security-token-empty", tokenRows);
+    if (results[2].error) {
+      showManagementError("security", results[2].error);
+    } else {
+      renderAPIKeyPanel(results[2].value || {});
+    }
+    if (results[3].error) {
+      showManagementError("security", results[3].error);
+    } else {
+      renderMFAPanel(results[3].value || {});
+    }
     if (results[1].error) {
       showManagementError("security", results[1].error);
       return;
@@ -734,6 +752,194 @@ function refreshSecurity(signal) {
       return "<tr><td>" + formatDate(entry.time) + "</td><td class=\"mono\">" + esc(entry.principal) + "</td><td>" + esc(entry.role || "-") + "</td><td class=\"mono\">" + esc(entry.action) + "</td><td class=\"mono\">" + esc(entry.resource) + "</td><td class=\"" + resultClass + "\">" + esc(entry.result) + "</td></tr>";
     }).join("");
     renderEmptyTable("audit-tbody", "audit-empty", auditRows);
+  });
+}
+
+function apiKeyStatusLabel(key) {
+  if (key.active) return "Active";
+  if (key.revoked_at) return "Revoked";
+  if (key.expires_at) return "Expired";
+  return "Inactive";
+}
+
+function renderAPIKeyPanel(list) {
+  list = list || {};
+  var tbody = document.getElementById("api-key-tbody");
+  tbody.innerHTML = "";
+  (list.keys || []).forEach(function(key) {
+    var row = document.createElement("tr");
+    appendTextCell(row, key.name || "unnamed");
+    appendTextCell(row, key.role || "-");
+    appendTextCell(row, (key.scopes || []).join(", ") || "-", "mono");
+    appendTextCell(row, key.tenant || "-");
+    var status = apiKeyStatusLabel(key);
+    appendTextCell(row, consoleText(status), status === "Active" ? "health-good" : status === "Inactive" ? "health-warn" : "health-bad");
+    appendTextCell(row, key.expires_at ? formatDate(key.expires_at) : consoleText("Never"));
+    appendTextCell(row, key.last_used_at ? formatDate(key.last_used_at) : consoleText("Never"));
+    var actions = row.insertCell();
+    if (status === "Active") appendActionButton(actions, "Revoke", "btn-danger", "api-key-revoke", key.id);
+    tbody.appendChild(row);
+  });
+  renderEmptyTable("api-key-tbody", "api-key-empty", tbody.innerHTML);
+}
+
+function refreshAPIKeys(signal) {
+  return apiFetch("/api/v1/auth/api-keys", { signal: signal }).then(function(list) {
+    renderAPIKeyPanel(list || {});
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function createAPIKey() {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return Promise.resolve();
+  }
+  var name = document.getElementById("api-key-name").value.trim();
+  if (!name) {
+    showToast("Enter a key name");
+    return Promise.resolve();
+  }
+  var body = {
+    name: name,
+    role: document.getElementById("api-key-role").value || "viewer"
+  };
+  var scopes = document.getElementById("api-key-scopes").value.split(",").map(function(scope) { return scope.trim(); }).filter(function(scope) { return scope !== ""; });
+  if (scopes.length) body.scopes = scopes;
+  var tenant = document.getElementById("api-key-tenant").value.trim();
+  if (tenant) body.tenant = tenant;
+  var expiresIn = document.getElementById("api-key-expires").value.trim();
+  if (expiresIn) body.expires_in = expiresIn;
+  return apiFetch("/api/v1/auth/api-keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }).then(function(created) {
+    created = created || {};
+    var tokenBox = document.getElementById("api-key-token");
+    tokenBox.textContent = consoleText("Copy this API key now. It will not be shown again.") + "\n" + (created.token || "");
+    tokenBox.hidden = false;
+    document.getElementById("api-key-name").value = "";
+    document.getElementById("api-key-scopes").value = "";
+    document.getElementById("api-key-tenant").value = "";
+    document.getElementById("api-key-expires").value = "";
+    showToast("API key created");
+    return refreshAPIKeys();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function revokeAPIKey(id) {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return;
+  }
+  showModal("Revoke API key", "Revoke this API key? Requests using it will fail immediately.", function() {
+    return apiFetch("/api/v1/auth/api-keys/" + encodeURIComponent(id), { method: "DELETE" })
+      .then(function() {
+        showToast("API key revoked");
+        return refreshAPIKeys();
+      })
+      .catch(function(err) { showManagementError("security", err); });
+  });
+}
+
+function refreshMFAStatus(signal) {
+  return apiFetch("/api/v1/auth/mfa/status", { signal: signal }).then(function(status) {
+    renderMFAPanel(status || {});
+  }).catch(function(err) {
+    if (err && err.name === "AbortError") return;
+    showManagementError("security", err);
+  });
+}
+
+function renderMFAPanel(status) {
+  status = status || {};
+  var state = document.getElementById("mfa-state");
+  var label = !status.enabled ? "Disabled" : status.enrolled ? "Enabled" : status.pending ? "Pending activation" : "Not enrolled";
+  state.textContent = consoleText(label);
+  state.className = "ops-field-value" + (!status.enabled ? "" : status.enrolled ? " health-good" : " health-warn");
+  document.getElementById("mfa-recovery-remaining").textContent = status.recovery_codes_remaining || 0;
+  document.getElementById("mfa-activated-at").textContent = formatDate(status.activated_at);
+  document.getElementById("mfa-enroll").hidden = !status.enabled || !!status.enrolled;
+  var activateForm = document.getElementById("mfa-activate-form");
+  var activate = !!status.enabled && !!status.pending && !status.enrolled;
+  activateForm.hidden = !activate;
+  if (!activate) document.getElementById("mfa-activate-code").value = "";
+  var disableForm = document.getElementById("mfa-disable-form");
+  var disable = !!status.enabled && !!status.enrolled;
+  disableForm.hidden = !disable;
+  if (!disable) document.getElementById("mfa-disable-code").value = "";
+}
+
+function enrollMFA() {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/enroll", { method: "POST" }).then(function(enrollment) {
+    enrollment = enrollment || {};
+    var box = document.getElementById("mfa-enrollment");
+    box.textContent = consoleText("Add this secret to your authenticator app:") + "\n" + (enrollment.secret || "") + "\n" + (enrollment.otpauth_url || "");
+    box.hidden = false;
+    document.getElementById("mfa-activate-form").hidden = false;
+    showToast("MFA enrollment started");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function activateMFA() {
+  var code = document.getElementById("mfa-activate-code").value.trim();
+  if (!code) {
+    showToast("Enter a verification code");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  }).then(function(result) {
+    result = result || {};
+    var codes = result.recovery_codes || [];
+    var box = document.getElementById("mfa-recovery-codes");
+    box.textContent = consoleText("Store these recovery codes now. They will not be shown again.") + (codes.length ? "\n" + codes.join("\n") : "");
+    box.hidden = false;
+    var enrollment = document.getElementById("mfa-enrollment");
+    enrollment.hidden = true;
+    enrollment.textContent = "";
+    document.getElementById("mfa-activate-form").hidden = true;
+    document.getElementById("mfa-activate-code").value = "";
+    showToast("MFA enabled");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function disableMFA() {
+  var code = document.getElementById("mfa-disable-code").value.trim();
+  if (!code) {
+    showToast("Enter a verification code");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/disable", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  }).then(function() {
+    document.getElementById("mfa-disable-form").hidden = true;
+    document.getElementById("mfa-disable-code").value = "";
+    var box = document.getElementById("mfa-recovery-codes");
+    box.hidden = true;
+    box.textContent = "";
+    showToast("MFA disabled");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
   });
 }
 

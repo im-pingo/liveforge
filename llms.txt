@@ -23,7 +23,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - Viewer chat WebSocket, chat tokens, external moderation, product cards, chat bots, and on_chat_message webhooks: [docs/recipes/viewer-chat.md](docs/recipes/viewer-chat.md)
 - Webhook notifications (Slack/Feishu/DingTalk/WeCom/JSON templates, signing, Console Config UI, test endpoint): [docs/recipes/notifications.md](docs/recipes/notifications.md)
 - Browser preview and listener troubleshooting: [docs/recipes/rtmp-to-hls.md](docs/recipes/rtmp-to-hls.md)
-- Authentication and RBAC recipes: [docs/recipes/auth-and-tls.md](docs/recipes/auth-and-tls.md), [docs/recipes/rbac-audit.md](docs/recipes/rbac-audit.md)
+- Authentication and RBAC recipes: [docs/recipes/auth-and-tls.md](docs/recipes/auth-and-tls.md) (bearer tokens, TLS, OIDC console SSO, TOTP MFA, self-service API keys), [docs/recipes/rbac-audit.md](docs/recipes/rbac-audit.md) (roles, scopes, tenant-bound principals), [docs/recipes/tenant-quotas.md](docs/recipes/tenant-quotas.md) (per-tenant limits, `GET /api/v1/tenants`, quota persistence)
 - MCP control plane (agent tools, resources, subscriptions, prompts, OAuth metadata): [docs/recipes/mcp-control-plane.md](docs/recipes/mcp-control-plane.md)
 - Out-of-process media analysis (ASR/vision backends): [docs/recipes/analysis-backend.md](docs/recipes/analysis-backend.md)
 - AI latency metrics and optional OTel GenAI semantics: [docs/recipes/ai-metrics.md](docs/recipes/ai-metrics.md)

@@ -147,6 +147,10 @@
       {
         "package": "github.com/im-pingo/liveforge/module/api",
         "test": "TestConsoleConfigAndSecurityFitDesktopAndMobile"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestConsoleEnterpriseMarkupContract"
       }
     ],
     "console_whep_audio": [
@@ -409,6 +413,14 @@
       {
         "package": "github.com/im-pingo/liveforge/core",
         "test": "TestStreamHubUsageObserverReportsPublishersAndSubscribers"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/quota",
+        "test": "TestQuotaPersistSavesAndRestoresState"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/api",
+        "test": "TestTenantsEndpointAggregatesTenantResources"
       }
     ],
     "voice_ai_bridge": [

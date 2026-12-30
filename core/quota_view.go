@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 // QuotaSnapshot is the bounded management view of tenant quotas: configured
 // limits, live admissions, rolling cost metrics, and lifetime counters.
 type QuotaSnapshot struct {
@@ -11,6 +13,18 @@ type QuotaSnapshot struct {
 	// Peers reports the freshness of each cluster peer's usage report. It is
 	// present when cluster.peers is enabled.
 	Peers []ClusterPeerStatus `json:"peers,omitempty"`
+	// Persist reports the quota state file writer. It is present when quota
+	// persistence is active.
+	Persist *QuotaPersistStatus `json:"persist,omitempty"`
+}
+
+// QuotaPersistStatus reports whether quota counters and rolling-window usage
+// are being written to the configured state file.
+type QuotaPersistStatus struct {
+	Enabled     bool       `json:"enabled"`
+	Healthy     bool       `json:"healthy"`
+	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
+	LastError   string     `json:"last_error,omitempty"`
 }
 
 // QuotaTenantStatus is one tenant's limits, live usage, and counters.

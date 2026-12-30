@@ -235,8 +235,19 @@ func TestConsoleLogoutClearsSessionCookie(t *testing.T) {
 		t.Fatalf("logout status=%d location=%q", w.Code, w.Header().Get("Location"))
 	}
 	cookies := w.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "lf_session" || cookies[0].Value != "" || cookies[0].MaxAge != -1 || !cookies[0].HttpOnly || cookies[0].Path != "/" || cookies[0].SameSite != http.SameSiteStrictMode {
-		t.Fatalf("logout cookie=%#v", cookies)
+	if len(cookies) != 2 {
+		t.Fatalf("logout cookies=%#v", cookies)
+	}
+	wantCookie := map[string]bool{"lf_session": false, "lf_mfa": false}
+	for _, cookie := range cookies {
+		seen, known := wantCookie[cookie.Name]
+		if !known || seen {
+			t.Fatalf("unexpected logout cookie=%#v", cookie)
+		}
+		wantCookie[cookie.Name] = true
+		if cookie.Value != "" || cookie.MaxAge != -1 || !cookie.HttpOnly || cookie.Path != "/" || cookie.SameSite != http.SameSiteStrictMode {
+			t.Fatalf("logout cookie=%#v", cookie)
+		}
 	}
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/console/logout", nil))

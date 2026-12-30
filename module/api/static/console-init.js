@@ -24,6 +24,10 @@ document.getElementById("config-rollback").addEventListener("click", rollbackCon
 document.getElementById("recording-search").addEventListener("input", function() { refreshStorage(); });
 document.getElementById("audit-filter-form").addEventListener("submit", function(event) { event.preventDefault(); refreshSecurity(); });
 document.getElementById("audit-export").addEventListener("click", exportConsoleAudit);
+document.getElementById("api-key-form").addEventListener("submit", function(event) { event.preventDefault(); createAPIKey(); });
+document.getElementById("mfa-enroll").addEventListener("click", function() { enrollMFA(); });
+document.getElementById("mfa-activate-form").addEventListener("submit", function(event) { event.preventDefault(); activateMFA(); });
+document.getElementById("mfa-disable-form").addEventListener("submit", function(event) { event.preventDefault(); disableMFA(); });
 document.getElementById("console-resume").addEventListener("click", resumeConsoleSession);
 document.getElementById("console-sign-in").addEventListener("click", function() { consoleSignInOpened = true; });
 window.addEventListener("focus", function() { if (consoleSessionExpired && consoleSignInOpened) resumeConsoleSession(); });

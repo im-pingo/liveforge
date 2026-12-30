@@ -23,9 +23,12 @@ type CounterStatus = core.QuotaCounters
 // TotalsStatus sums lifetime counters across tenants.
 type TotalsStatus = core.QuotaTotals
 
+// PersistStatus reports whether quota usage is being written to the state file.
+type PersistStatus = core.QuotaPersistStatus
+
 func (m *Module) status() Status {
 	cfg := m.cfg.Load()
-	st := Status{Window: m.window().String(), Scope: m.scope()}
+	st := Status{Window: m.window().String(), Scope: m.scope(), Persist: m.persistStatus()}
 	if cfg != nil {
 		st.Enabled = cfg.Enabled
 	}
@@ -98,6 +101,13 @@ func (m *Module) status() Status {
 		st.Totals.RejectedRestream += counters.RejectedRestream
 	}
 	return st
+}
+
+func (m *Module) persistStatus() *core.QuotaPersistStatus {
+	if m.persist == nil {
+		return nil
+	}
+	return m.persist.status()
 }
 
 // QuotaStatus implements core.QuotaStatusReader for the management plane.

@@ -66,6 +66,10 @@ type Module struct {
 	peers     core.ClusterQuotaSource
 	peersOnce sync.Once
 
+	// persist writes counters and rolling-window usage to a state file. It is
+	// nil unless quota and quota.persist are both enabled at Init.
+	persist *quotaPersister
+
 	now func() time.Time
 }
 
@@ -123,6 +127,12 @@ func (m *Module) Init(s *core.Server) error {
 	m.rebuildLocked(cfg)
 	m.mu.Unlock()
 
+	if cfg.Enabled && cfg.Persist.Enabled {
+		if err := m.startPersist(cfg); err != nil {
+			return err
+		}
+	}
+
 	s.RegisterAPIHandler("GET "+apiPrefix+"/status",
 		core.WithAPIPermission("server:read", http.HandlerFunc(m.handleStatus)))
 
@@ -149,8 +159,9 @@ func (m *Module) Hooks() []core.HookRegistration {
 	}
 }
 
-// OnReload applies tenant policy changes. The enabled flag, window, and scope
-// are restart settings; tenant limits and patterns are hot.
+// OnReload applies tenant policy changes. The enabled flag, window, scope, and
+// persistence settings are restart settings; tenant limits and patterns are
+// hot.
 func (m *Module) OnReload(s *core.Server) error {
 	cfg := s.Config().Quota
 	current := m.cfg.Load()
@@ -159,6 +170,7 @@ func (m *Module) OnReload(s *core.Server) error {
 		cfg.Enabled = current.Enabled
 		cfg.Window = current.Window
 		cfg.Scope = current.Scope
+		cfg.Persist = current.Persist
 	}
 	m.cfg.Store(&cfg)
 	m.mu.Lock()
@@ -167,11 +179,35 @@ func (m *Module) OnReload(s *core.Server) error {
 	return nil
 }
 
-// Close detaches the usage observer.
+// Close detaches the usage observer and flushes the quota state file.
 func (m *Module) Close() error {
 	if m.server != nil && m.enabled() {
 		m.server.StreamHub().SetUsageObserver(nil)
 	}
+	if m.persist != nil {
+		return m.persist.close(m)
+	}
+	return nil
+}
+
+// startPersist opens the state file, restores saved usage, and starts the
+// periodic flush. A state file that cannot be read or decoded fails Init so
+// persistence is never silently disabled.
+func (m *Module) startPersist(cfg config.QuotaConfig) error {
+	p, state, err := newQuotaPersister(cfg.Persist)
+	if err != nil {
+		return fmt.Errorf("quota persist: %w", err)
+	}
+	if state != nil {
+		m.restorePersistedState(state)
+	}
+	interval := cfg.Persist.Interval
+	if interval <= 0 {
+		interval = defaultQuotaPersistInterval
+	}
+	m.persist = p
+	go p.run(m, interval)
+	slog.Info("quota state persistence enabled", "module", "quota", "path", cfg.Persist.Path, "interval", interval.String(), "restored", state != nil)
 	return nil
 }
 

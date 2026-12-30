@@ -688,6 +688,18 @@ function renderAIQuota(snapshot) {
   document.getElementById("ai-quota-rejected-cost").textContent = (totals.rejected_voice || 0) + " / " + (totals.rejected_capture || 0);
   var tenants = snapshot.tenants || [];
   var tbody = document.getElementById("ai-quota-tbody");
+  var persist = snapshot.persist;
+  var persistField = document.getElementById("ai-quota-persist");
+  if (!persist || !persist.enabled) {
+    persistField.textContent = consoleText("Disabled");
+    persistField.className = "ops-field-value";
+    persistField.title = "";
+  } else {
+    persistField.textContent = consoleText(persist.healthy ? "Healthy" : "Unhealthy") + (persist.last_saved_at ? " · " + formatDate(persist.last_saved_at) : "");
+    persistField.className = "ops-field-value " + (persist.healthy ? "health-good" : "health-bad");
+    persistField.title = persist.last_error || "";
+  }
+  var tbody = document.getElementById("ai-quota-tbody");
   tbody.replaceChildren();
   document.getElementById("ai-quota-empty").style.display = tenants.length ? "none" : "block";
   tenants.forEach(function(tenant) {

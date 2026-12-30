@@ -55,7 +55,7 @@ liveforge -c liveforge.yaml
 | `sip` | SIP 信令与本地 SIP 网关测试台（默认 `:5060`） |
 | `gb28181` | GB28181 设备管理、RTP 端口范围、保活、自动点播、语音广播、级联 |
 | `audio_codec` | 按需音频转码开关（需要 `audiocodec` 构建） |
-| `api` | REST API 与控制台（默认 `:8090`）、管理 Token、控制台账号、审计、OAuth 元数据 |
+| `api` | REST API 与控制台（默认 `:8090`）、管理 Token、控制台账号、审计、OAuth 元数据；`api.auth.state_path` 持久化自助 API 密钥与 TOTP MFA，`api.auth.api_keys`、`api.auth.mfa`、`api.auth.oidc` 控制企业登录（热更新） |
 | `auth` | 推流/播放鉴权：`none`、`token`、`callback`、`token+callback` |
 | `record` | FLV/FMP4/MP4/TS/HLS 录像、分段、完成回调 |
 | `dvr` | 时移分片、保留窗口、存储与会话状态 |
@@ -67,7 +67,7 @@ liveforge -c liveforge.yaml
 | `tls` | HTTPS/安全协议的证书与私钥，或 `tls.auto` 自签证书 |
 | `stream` | GOP 缓存、环形缓冲、空闲超时、慢消费者、观众延迟 `delay_ms`、Simulcast |
 | `runtime` | 后台配置刷新源：`file`、`http`/`https`、`consul`、`redis` |
-| `analyze` / `capture` / `moderation` / `transcript` / `voiceai` / `chat` / `quota` / `privacy` / `aigc` / `alarm_enrich` | 外置 AI 模块，默认全部关闭 |
+| `analyze` / `capture` / `moderation` / `transcript` / `voiceai` / `chat` / `quota` / `privacy` / `aigc` / `alarm_enrich` | 外置 AI 模块，默认全部关闭；`quota.persist` 可把租户计数器与滚动窗口保存到 `0600` JSON 状态文件并在重启后恢复 |
 
 QoE、Prometheus、Grafana 面板与告警规则、OTel 追踪和结构化日志详见[可观测性](../recipes/observability.md)。
 
@@ -100,6 +100,7 @@ auth:
 ```
 
 - 管理鉴权接受 `Authorization: Bearer <token>` 或控制台登录签发的 `lf_session` Cookie。没有配置任何管理 Token 时会以兼容模式授予匿名管理员访问，只应出现在隔离的开发监听器上。
+- 企业登录：`api.auth.state_path`（需重启，`0600` JSON，原子写入）保存自助 API 密钥（仅存 SHA-256 哈希与显示前缀，可限定角色、权限范围、租户和有效期）与 TOTP MFA 注册；`api.auth.api_keys`（`enabled`、`max_keys`）、`api.auth.mfa`（`enabled`、`issuer`、`recovery_codes`）、`api.auth.oidc`（`enabled`、`issuer`、`client_id`、`client_secret`、`redirect_url`、`scopes`、`username_claim`、`role_claim`、`role_mapping`、`default_role`、`session_ttl`）可热更新。OIDC 控制台单点登录使用授权码 + PKCE、state/nonce 与 JWKS 校验的 ID Token，并按声明映射角色（最高等级的角色生效）；密码登录保留为应急入口。Token 或 API 密钥可用 `tenant` 绑定租户，租户主体只能访问本租户的流、`GET /api/v1/tenants`、本租户的 QoE 汇总与 API 密钥。详见[鉴权与 TLS](../recipes/auth-and-tls.md) 与 [RBAC 与审计](../recipes/rbac-audit.md)。
 - `auth.publish.mode: callback` 会向 `callback.url` POST JSON（`stream_key`、`protocol`、`remote_addr`、`token`、`action`），仅 HTTP 200 允许。
 - 推流/播放 Token 用 `liveforge token -c liveforge.yaml --action publish --stream live/demo` 签发，或由自己的 JWT 签发方用同一 HS256 密钥签发。
 - 回调、限流、信任代理等更多说明见[鉴权与 TLS](../recipes/auth-and-tls.md)。

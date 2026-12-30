@@ -19,9 +19,12 @@ import (
 type Handlers struct {
 	server       *core.Server
 	audit        *AuditStore
+	auth         *authState
 	timeline     *eventTimeline
 	redactor     core.TextRedactor
 	redactorOnce sync.Once
+	oidcOnce     sync.Once
+	oidc         *oidcClient
 }
 
 // NewHandlers creates API handlers backed by the given server.
@@ -30,10 +33,14 @@ func NewHandlers(s *core.Server) *Handlers {
 }
 
 func newHandlersWithAudit(s *core.Server, audit *AuditStore) *Handlers {
+	return newHandlersWithAuditAndAuth(s, audit, nil)
+}
+
+func newHandlersWithAuditAndAuth(s *core.Server, audit *AuditStore, auth *authState) *Handlers {
 	if audit == nil {
 		audit = NewAuditStore(s.Config().API.Audit.MaxEntries)
 	}
-	h := &Handlers{server: s, audit: audit}
+	h := &Handlers{server: s, audit: audit, auth: auth}
 	h.timeline = newEventTimeline(timelineCapacity, timelineMaxExtraBytes)
 	h.registerTimelineHooks()
 	return h
@@ -112,6 +119,9 @@ func (h *Handlers) handleStreams(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query().Get("q")
 	streams := filteredStreams(h.server.StreamHub(), query)
+	if p, ok := principalFromContext(r.Context()); ok && p.Tenant != "" {
+		streams = filterStreamsByTenant(h.server, streams, p.Tenant)
+	}
 	selected := pageItems(streams, page)
 	resp := StreamsResponse{Streams: make([]StreamInfo, 0, len(selected))}
 	for _, stream := range selected {
@@ -481,6 +491,12 @@ type SecurityStatus struct {
 	AuditEntries           int                    `json:"audit_entries"`
 	AuditEvents            uint64                 `json:"audit_events_total"`
 	AuditPersistence       AuditPersistenceStatus `json:"audit_persistence"`
+	APIKeysEnabled         bool                   `json:"api_keys_enabled"`
+	APIKeysActive          int                    `json:"api_keys_active"`
+	MFAEnabled             bool                   `json:"mfa_enabled"`
+	MFAEnrolled            bool                   `json:"mfa_enrolled"`
+	OIDCEnabled            bool                   `json:"oidc_enabled"`
+	OIDCIssuer             string                 `json:"oidc_issuer,omitempty"`
 }
 
 func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) {
@@ -490,6 +506,16 @@ func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) 
 		tokens = append(tokens, SecurityTokenStatus{Name: binding.Name, Role: defaultRole(binding.Role)})
 	}
 	entries := h.audit.Entries()
+	apiKeysActive := 0
+	mfaEnrolled := false
+	if h.auth != nil {
+		for _, key := range h.auth.listAPIKeys(time.Now()) {
+			if key.Active {
+				apiKeysActive++
+			}
+		}
+		mfaEnrolled, _, _, _ = h.auth.mfaSummary()
+	}
 	writeJSON(w, http.StatusOK, SecurityStatus{
 		LegacyBearerConfigured: cfg.Auth.BearerToken != "",
 		Tokens:                 tokens,
@@ -499,6 +525,12 @@ func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) 
 		AuditEntries:           len(entries),
 		AuditEvents:            h.audit.Total(),
 		AuditPersistence:       h.audit.PersistenceStatus(),
+		APIKeysEnabled:         cfg.Auth.APIKeys.Enabled,
+		APIKeysActive:          apiKeysActive,
+		MFAEnabled:             cfg.Auth.MFA.Enabled,
+		MFAEnrolled:            mfaEnrolled,
+		OIDCEnabled:            cfg.Auth.OIDC.Enabled,
+		OIDCIssuer:             cfg.Auth.OIDC.Issuer,
 	})
 }
 

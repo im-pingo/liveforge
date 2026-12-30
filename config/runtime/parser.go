@@ -314,7 +314,7 @@ func classifyPath(path string) ChangeClass {
 		}
 		return ChangeHot
 	case strings.HasPrefix(path, "quota."):
-		if path == "quota.enabled" || path == "quota.window" || path == "quota.scope" {
+		if path == "quota.enabled" || path == "quota.window" || path == "quota.scope" || strings.HasPrefix(path, "quota.persist.") {
 			return ChangeRestart
 		}
 		return ChangeHot
@@ -333,7 +333,14 @@ func classifyPath(path string) ChangeClass {
 			return ChangeRestart
 		}
 		return ChangeHot
-	case strings.HasPrefix(path, "api.auth."), strings.HasPrefix(path, "api.console."), strings.HasPrefix(path, "api.oauth."):
+	case strings.HasPrefix(path, "api.auth."):
+		// The auth state file is opened once at startup; key, MFA, and OIDC
+		// settings are re-read by the API module.
+		if path == "api.auth.state_path" {
+			return ChangeRestart
+		}
+		return ChangeHot
+	case strings.HasPrefix(path, "api.console."), strings.HasPrefix(path, "api.oauth."):
 		return ChangeHot
 	case strings.HasPrefix(path, "api."):
 		return ChangeRestart

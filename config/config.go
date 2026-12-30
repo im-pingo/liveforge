@@ -496,16 +496,67 @@ type CallbackConfig struct {
 type APIAuthConfig struct {
 	BearerToken string         `yaml:"bearer_token"`
 	Tokens      []APIAuthToken `yaml:"tokens"`
+	// StatePath is the JSON file holding self-service API keys, MFA enrollment,
+	// and the generated console session secret. It is required when api_keys,
+	// mfa, or oidc is enabled.
+	StatePath string        `yaml:"state_path"`
+	APIKeys   APIKeysConfig `yaml:"api_keys"`
+	MFA       MFAConfig     `yaml:"mfa"`
+	OIDC      OIDCConfig    `yaml:"oidc"`
+}
+
+// APIKeysConfig controls the self-service management API key store. Keys are
+// created through the management API and only their SHA-256 hash is persisted.
+type APIKeysConfig struct {
+	Enabled bool `yaml:"enabled"`
+	MaxKeys int  `yaml:"max_keys"`
+}
+
+// MFAConfig controls TOTP multi-factor authentication for console logins.
+type MFAConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Issuer is the label shown by authenticator apps.
+	Issuer string `yaml:"issuer"`
+	// RecoveryCodes is how many single-use recovery codes are issued when MFA
+	// is activated; zero keeps the default.
+	RecoveryCodes int `yaml:"recovery_codes"`
+}
+
+// OIDCConfig configures OpenID Connect single sign-on for the console using the
+// authorization code flow with PKCE.
+type OIDCConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"client_id"`
+	// ClientSecret is optional for public clients using PKCE.
+	ClientSecret string `yaml:"client_secret"`
+	// RedirectURL overrides the redirect URI derived from the request; it is
+	// required when the console is served behind a reverse proxy.
+	RedirectURL string   `yaml:"redirect_url"`
+	Scopes      []string `yaml:"scopes"`
+	// UsernameClaim names the ID token claim used as the console principal;
+	// email and sub are used as fallbacks.
+	UsernameClaim string `yaml:"username_claim"`
+	// RoleClaim names the ID token claim that carries group or role values.
+	RoleClaim string `yaml:"role_claim"`
+	// RoleMapping maps an RBAC role to the claim values that grant it. The
+	// highest-ranked matching role wins.
+	RoleMapping map[string][]string `yaml:"role_mapping"`
+	// DefaultRole is granted when no role mapping matches.
+	DefaultRole string        `yaml:"default_role"`
+	SessionTTL  time.Duration `yaml:"session_ttl"`
 }
 
 // APIAuthToken binds a named management token to a fixed RBAC role. Optional
 // Resources lists RFC 8707 resource identifiers the token is restricted to; an
-// empty list accepts the token on every management surface.
+// empty list accepts the token on every management surface. Optional Tenant
+// restricts the token to one quota tenant's streams.
 type APIAuthToken struct {
 	Name      string   `yaml:"name"`
 	Token     string   `yaml:"token"`
 	Role      string   `yaml:"role"`
 	Resources []string `yaml:"resources"`
+	Tenant    string   `yaml:"tenant"`
 }
 
 // NotifyConfig holds notification settings.
@@ -965,6 +1016,17 @@ type QuotaConfig struct {
 	// cluster.peers members.
 	Scope   string              `yaml:"scope"`
 	Tenants []QuotaTenantConfig `yaml:"tenants"`
+	// Persist keeps admitted/rejected counters and the capture/analyze/voice
+	// usage window across restarts.
+	Persist QuotaPersistConfig `yaml:"persist"`
+}
+
+// QuotaPersistConfig controls the quota usage state file.
+type QuotaPersistConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Path    string `yaml:"path"`
+	// Interval is how often usage is flushed; zero keeps the default.
+	Interval time.Duration `yaml:"interval"`
 }
 
 // QuotaTenantConfig is one tenant's stream glob and limits. Concurrent limits

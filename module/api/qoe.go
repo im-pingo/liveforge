@@ -99,6 +99,9 @@ func (h *Handlers) handleQoESummary(w http.ResponseWriter, r *http.Request) {
 	}
 	streamFilter := q.Get("stream_key")
 	tenantFilter := q.Get("tenant")
+	if p, ok := principalFromContext(r.Context()); ok && p.Tenant != "" {
+		tenantFilter = p.Tenant
+	}
 	streams := make([]core.QoEStreamSummary, 0, len(summary.Streams))
 	for _, item := range summary.Streams {
 		item.Tenant = h.server.StreamTenant(item.StreamKey)

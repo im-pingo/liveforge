@@ -1250,6 +1250,7 @@ button, input, select, textarea { font: inherit; }
 .audit-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .audit-filters .ops-input { width: 170px; max-width: 100%; }
 .audit-filters label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+#api-key-token[hidden], #mfa-enrollment[hidden], #mfa-activate-form[hidden], #mfa-recovery-codes[hidden], #mfa-disable-form[hidden] { display: none; }
 @media (max-width: 700px) {
   .config-review-grid { grid-template-columns: 1fr; }
   .topbar { gap: 12px; }
@@ -1813,11 +1814,48 @@ textarea:focus-visible,
       <div class="ops-field"><span class="ops-field-label">Active principal</span><span class="ops-field-value mono" id="security-principal">console session</span></div>
       <div class="ops-field"><span class="ops-field-label">Audit persistence</span><span class="ops-field-value" id="security-audit-persistence">-</span></div>
       <div class="ops-field"><span class="ops-field-label">Audit write failures</span><span class="ops-field-value mono" id="security-audit-write-failures">0</span></div>
+      <div class="ops-field"><span class="ops-field-label">API keys</span><span class="ops-field-value" id="security-api-keys">-</span></div>
+      <div class="ops-field"><span class="ops-field-label">MFA</span><span class="ops-field-value" id="security-mfa">-</span></div>
+      <div class="ops-field"><span class="ops-field-label">Single sign-on</span><span class="ops-field-value" id="security-oidc">-</span></div>
     </div>
     <div class="ops-capability" id="security-audit-persistence-error" role="alert" hidden></div>
     <div class="ops-section">
       <div class="ops-section-title">Role Bindings</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th></tr></thead><tbody id="security-token-tbody"></tbody></table><div id="security-token-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No named bearer bindings</div></div></div>
+    </div>
+    <div class="ops-section" id="security-api-keys-section">
+      <div class="ops-section-title">API Keys</div>
+      <form id="api-key-form" class="audit-filters">
+        <input class="ops-input" id="api-key-name" placeholder="Key name" aria-label="Key name" autocomplete="off">
+        <select class="ops-input" id="api-key-role" aria-label="Key role"><option value="viewer">viewer</option><option value="operator">operator</option><option value="admin">admin</option></select>
+        <input class="ops-input" id="api-key-scopes" placeholder="Scopes (comma separated)" aria-label="Key scopes" autocomplete="off">
+        <input class="ops-input" id="api-key-tenant" placeholder="Tenant" aria-label="Key tenant" autocomplete="off">
+        <input class="ops-input" id="api-key-expires" placeholder="Expires in (e.g. 720h)" aria-label="Key expiry" autocomplete="off">
+        <button class="btn btn-primary" type="submit" id="api-key-create" data-permission="admin">Create API key</button>
+      </form>
+      <pre class="ops-detail" id="api-key-token" hidden></pre>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Scopes</th><th>Tenant</th><th>Status</th><th>Expires</th><th>Last used</th><th>Actions</th></tr></thead><tbody id="api-key-tbody"></tbody></table><div id="api-key-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No API keys</div></div></div>
+    </div>
+    <div class="ops-section" id="security-mfa-section">
+      <div class="ops-section-title">Multi-Factor Authentication</div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">MFA</span><span class="ops-field-value" id="mfa-state">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Recovery codes remaining</span><span class="ops-field-value mono" id="mfa-recovery-remaining">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">Activated</span><span class="ops-field-value" id="mfa-activated-at">-</span></div>
+      </div>
+      <div class="audit-filters">
+        <button class="btn" type="button" id="mfa-enroll" data-permission="admin">Set up authenticator</button>
+      </div>
+      <pre class="ops-detail" id="mfa-enrollment" hidden></pre>
+      <form id="mfa-activate-form" class="audit-filters" hidden>
+        <input class="ops-input" id="mfa-activate-code" placeholder="Verification code" aria-label="Verification code" autocomplete="one-time-code">
+        <button class="btn btn-primary" type="submit">Verify</button>
+      </form>
+      <pre class="ops-detail" id="mfa-recovery-codes" hidden></pre>
+      <form id="mfa-disable-form" class="audit-filters" hidden>
+        <input class="ops-input" id="mfa-disable-code" placeholder="Verification code" aria-label="Verification code" autocomplete="one-time-code">
+        <button class="btn btn-danger" type="submit" data-permission="admin">Disable MFA</button>
+      </form>
     </div>
     <div class="ops-section">
       <div class="ops-section-title">Recent Audit</div>
@@ -2026,6 +2064,7 @@ textarea:focus-visible,
         <div class="ops-field"><span class="ops-field-label">Cost window</span><span class="ops-field-value mono" id="ai-quota-window">-</span></div>
         <div class="ops-field"><span class="ops-field-label">Rejected pub / sub / analyze</span><span class="ops-field-value mono" id="ai-quota-rejected">-</span></div>
         <div class="ops-field"><span class="ops-field-label">Rejected voice / capture</span><span class="ops-field-value mono" id="ai-quota-rejected-cost">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">State persistence</span><span class="ops-field-value" id="ai-quota-persist">-</span></div>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Tenant</th><th>Pattern</th><th>Publishers</th><th>Subscribers</th><th>Analyze</th><th>Voice calls</th><th>Capture bytes</th><th>Analyze bytes</th><th>Voice seconds</th><th>Admitted / rejected</th></tr></thead><tbody id="ai-quota-tbody"></tbody></table><div id="ai-quota-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No quota tenants</div></div></div>
     </section>

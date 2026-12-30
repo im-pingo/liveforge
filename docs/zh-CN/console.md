@@ -57,7 +57,7 @@
 - **GB28181**：设备、通道、会话管理，实时点播/回放/PTZ/告警，语音广播与级联状态，以及本地协议测试台（模拟设备环回）。
 - **SIP Calls**：SIP 网关通话列表、拨号、详情、挂断，以及 SIP 协议测试台。
 - **Storage**：录像元数据、下载、在线播放、删除；DVR 会话与存储状态、在线 HLS 预览。
-- **Security**：安全态势（鉴权、TLS、Token 配置提示）、RBAC 与审计；Recent Audit 支持过滤和 NDJSON 导出。
+- **Security**：安全态势（鉴权、TLS、Token、API 密钥、MFA 与 OIDC 状态）、RBAC 与审计；自助创建/撤销 API 密钥（创建时一次性显示 Token），注册并激活 TOTP MFA、显示恢复码、停用 MFA；Recent Audit 支持过滤和 NDJSON 导出。
 
 ## 键盘与无障碍
 

@@ -361,6 +361,127 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/api-keys:
+    get:
+      tags: [security]
+      operationId: listAPIKeys
+      summary: List API keys visible to the principal
+      description: Requires api.auth.state_path; reports enabled=false otherwise. Admin principals see every key; tenant principals see only keys bound to their tenant. Token values are never returned; each key exposes a display prefix, role, scopes, tenant, expiry, and last-use time.
+      x-liveforge-permission: apikeys:read
+      responses:
+        '200': {description: API keys, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyListResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    post:
+      tags: [security]
+      operationId: createAPIKey
+      summary: Mint an API key
+      description: Returns the bearer token exactly once; only its SHA-256 hash and display prefix are stored. name is required and role defaults to viewer. scopes narrow the key to listed permissions; tenant binds the key to one quota tenant. expires_in is a Go duration (for example 720h) of at most 87600h. Bodies over 16 KiB, unknown fields, an invalid role, or a role, tenant, or scope above the calling principal return 400 or 403.
+      x-liveforge-permission: apikeys:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/APIKeyCreateRequest'}
+      responses:
+        '201': {description: Created key with the one-time token, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyCreateResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The per-principal or global key limit was reached.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/api-keys/{keyId}:
+    parameters:
+      - {name: keyId, in: path, required: true, schema: {type: string}}
+    delete:
+      tags: [security]
+      operationId: revokeAPIKey
+      summary: Revoke an API key
+      description: Revocation is immediate; bearer requests using the key fail with 401. An already revoked key returns 409 and an unknown or foreign key returns 404.
+      x-liveforge-permission: apikeys:write
+      responses:
+        '200': {description: Revocation recorded, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyRevokeResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: The key is already revoked.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/status:
+    get:
+      tags: [security]
+      operationId: getMFAStatus
+      summary: Read TOTP enrollment status
+      description: Reports whether api.auth.mfa.enabled is on, whether the console principal is enrolled, pending enrollment, the activation time, and the remaining recovery codes.
+      x-liveforge-permission: mfa:read
+      responses:
+        '200': {description: MFA status, content: {application/json: {schema: {$ref: '#/components/schemas/MFAStatusResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/enroll:
+    post:
+      tags: [security]
+      operationId: enrollMFA
+      summary: Start TOTP enrollment
+      description: Returns the pending TOTP secret and otpauth URL with Cache-Control no-store. A new call replaces the pending secret while enrollment is not yet activated. Returns 403 when api.auth.mfa.enabled is false or api.auth.state_path is unset, and 409 when the console principal is already enrolled.
+      x-liveforge-permission: mfa:write
+      responses:
+        '200': {description: Pending secret and otpauth URL, content: {application/json: {schema: {$ref: '#/components/schemas/MFAEnrollResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The console principal is already enrolled.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/activate:
+    post:
+      tags: [security]
+      operationId: activateMFA
+      summary: Activate TOTP enrollment
+      description: Verifies the current TOTP code and returns single-use recovery codes exactly once with Cache-Control no-store. An unstarted or expired enrollment and an invalid code return 400; an already enrolled principal returns 409.
+      x-liveforge-permission: mfa:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MFACodeRequest'}
+      responses:
+        '200': {description: Enrollment activated with recovery codes, content: {application/json: {schema: {$ref: '#/components/schemas/MFAActivateResponse'}}}}
+        '400': {description: Missing, malformed, expired, or invalid verification code.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Enrollment conflicts with the stored state.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/disable:
+    post:
+      tags: [security]
+      operationId: disableMFA
+      summary: Remove TOTP enrollment
+      description: Verifies a current TOTP or recovery code and removes the enrollment; console sign-in then completes without a second factor.
+      x-liveforge-permission: mfa:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MFACodeRequest'}
+      responses:
+        '200': {description: Enrollment removed, content: {application/json: {schema: {$ref: '#/components/schemas/MFAEnabledResponse'}}}}
+        '400': {description: Missing or invalid verification code.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The console principal is not enrolled.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/tenants:
+    get:
+      tags: [security]
+      operationId: listTenants
+      summary: List quota tenants with limits, usage, and bound principals
+      description: Aggregates quota limits, live usage, and counters per tenant with the management tokens bound to each tenant, the API key count, and the audit entries recorded for it. The implicit default tenant reports name default.
+      x-liveforge-permission: tenants:read
+      responses:
+        '200': {description: Tenants, content: {application/json: {schema: {$ref: '#/components/schemas/TenantsResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/streams:
     get:
       tags: [streams]
@@ -1013,6 +1134,15 @@ paths:
                     type: array
                     description: Peer exchange state, present when cluster.peers is enabled.
                     items: {$ref: '#/components/schemas/ClusterPeerSyncStatus'}
+                  persist:
+                    type: object
+                    description: Quota counter persistence state; omitted unless quota.persist.enabled. Unhealthy means the last flush failed and the server keeps retrying every flush interval.
+                    required: [enabled, healthy]
+                    properties:
+                      enabled: {type: boolean}
+                      healthy: {type: boolean}
+                      last_saved_at: {type: string, format: date-time}
+                      last_error: {type: string, description: Bounded sanitized storage error without path disclosure}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -3189,7 +3319,52 @@ components:
     AuditResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/AuditEntry'}}}}]}
     SecurityStatus:
       type: object
-      properties: {legacy_bearer_configured: {type: boolean}, tokens: {type: array, items: {type: object, properties: {name: {type: string}, role: {type: string}}}}, console_configured: {type: boolean}, console_role: {type: string}, audit_enabled: {type: boolean}, audit_entries: {type: integer}, audit_events_total: {type: integer, format: int64}, audit_persistence: {$ref: '#/components/schemas/AuditPersistenceStatus'}}
+      properties: {legacy_bearer_configured: {type: boolean}, tokens: {type: array, items: {type: object, properties: {name: {type: string}, role: {type: string}}}}, console_configured: {type: boolean}, console_role: {type: string}, audit_enabled: {type: boolean}, audit_entries: {type: integer}, audit_events_total: {type: integer, format: int64}, audit_persistence: {$ref: '#/components/schemas/AuditPersistenceStatus'}, api_keys_enabled: {type: boolean, description: True when api.auth.state_path is configured and API key authentication is available.}, api_keys_active: {type: integer, description: Active API keys visible to the calling principal.}, mfa_enabled: {type: boolean, description: api.auth.mfa.enabled.}, mfa_enrolled: {type: boolean, description: The console principal completed TOTP enrollment.}, oidc_enabled: {type: boolean}, oidc_issuer: {type: string, description: Configured OIDC issuer; omitted when single sign-on is disabled.}}
+    APIKeyView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        token_prefix: {type: string, description: Display prefix of the stored token; the full token is only returned once at creation.}
+        role: {type: string, enum: [viewer, operator, admin]}
+        scopes: {type: array, items: {type: string}, description: Permission scopes narrowing the role; empty means the role's full permissions.}
+        tenant: {type: string, description: Quota tenant bound to the key.}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        active: {type: boolean, description: Not revoked and not expired at the server clock.}
+    APIKeyListResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, max_keys, keys], properties: {enabled: {type: boolean}, max_keys: {type: integer}, keys: {type: array, items: {$ref: '#/components/schemas/APIKeyView'}}}}}}]}
+    APIKeyCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        role: {type: string, enum: [viewer, operator, admin], default: viewer}
+        scopes: {type: array, items: {type: string}}
+        tenant: {type: string}
+        expires_in: {type: string, description: Go duration string such as 720h; must be positive and at most 87600h.}
+    APIKeyCreateResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [token, key], properties: {token: {type: string, description: Bearer token returned exactly once.}, key: {$ref: '#/components/schemas/APIKeyView'}}}}}]}
+    APIKeyRevokeResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [id, revoked], properties: {id: {type: string}, revoked: {type: boolean}}}}}]}
+    MFAStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, enrolled, pending, recovery_codes_remaining], properties: {enabled: {type: boolean}, enrolled: {type: boolean}, pending: {type: boolean}, activated_at: {type: string, format: date-time}, recovery_codes_remaining: {type: integer}, issuer: {type: string}}}}}]}
+    MFAEnrollResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [secret, otpauth_url], properties: {secret: {type: string, description: Base32 TOTP secret; shown only while enrollment is pending.}, otpauth_url: {type: string}}}}}]}
+    MFACodeRequest: {type: object, additionalProperties: false, required: [code], properties: {code: {type: string, description: TOTP code or single-use recovery code; trimmed and required.}}}
+    MFAActivateResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, recovery_codes], properties: {enabled: {type: boolean}, recovery_codes: {type: array, items: {type: string}, description: Single-use recovery codes returned exactly once.}}}}}]}
+    MFAEnabledResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}}}]}
+    TenantSummary:
+      type: object
+      properties:
+        name: {type: string}
+        stream_pattern: {type: string, description: Stream-key pattern selecting the tenant.}
+        limits: {$ref: '#/components/schemas/QuotaTenantStatus/properties/limits'}
+        usage: {$ref: '#/components/schemas/QuotaTenantStatus/properties/usage'}
+        counters: {$ref: '#/components/schemas/QuotaTenantStatus/properties/counters'}
+        tokens: {type: array, items: {type: string}, description: Management token names bound to the tenant.}
+        api_keys: {type: integer, description: API keys bound to the tenant.}
+        audit_entries: {type: integer, description: Audit entries recorded for the tenant.}
+    TenantsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [tenants], properties: {tenants: {type: array, items: {$ref: '#/components/schemas/TenantSummary'}}}}}}]}
     AuditPersistenceStatus:
       type: object
       required: [enabled, healthy, write_failures_total]

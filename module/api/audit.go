@@ -14,6 +14,7 @@ type AuditEntry struct {
 	RequestID  string            `json:"request_id"`
 	Principal  string            `json:"principal"`
 	Role       string            `json:"role"`
+	Tenant     string            `json:"tenant,omitempty"`
 	Action     string            `json:"action"`
 	Resource   string            `json:"resource"`
 	Result     string            `json:"result"`
