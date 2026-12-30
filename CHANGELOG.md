@@ -60,6 +60,11 @@ GitHub release notes contain the full merged pull request list for each tag.
   posts a neutral JSON Lines feed into viewer chat through the chat API
   with dedupe, rate pacing, and retries; platform-specific danmaku
   protocols are out of scope.
+- Content protection recipe: `docs/recipes/content-protection.md` explains
+  how DRM, forensic watermarking, geo-restriction, and server-side ad
+  insertion compose with external packagers, license servers, CDNs, and
+  ad-stitching services; LiveForge itself does not encrypt, watermark, or
+  stitch.
 
 ### Changed
 

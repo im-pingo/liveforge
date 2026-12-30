@@ -362,6 +362,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - Scheduled playout (VOD-as-live) channels, JSON/XMLTV EPG, and start/stop/switch control API: `docs/recipes/playout.md`
 - Multi-tenant usage billing, statements JSON/CSV, tenant scoping, and persistence: `docs/recipes/billing.md`
 - Audit export to SIEM over syslog JSON/CEF with bounded queue and status: `docs/recipes/audit-siem.md`
+- Content protection integration (DRM packager and license server, forensic watermarking, geo-restriction, SSAI) with external services: `docs/recipes/content-protection.md`
 - Documentation index: `docs/README.md`
 - Quickstart, FAQ, and SRS/MediaMTX migration: `docs/quickstart.md`, `docs/faq.md`, `docs/migrate-from-srs-mediamtx.md`
 - Simplified Chinese documentation: `README.zh-CN.md`, `docs/zh-CN/`
