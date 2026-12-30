@@ -9,7 +9,8 @@ speech recognition backend, a text-to-speech dubbing backend with a
 companion-stream publisher, a chat bot and moderation backend for viewer
 chat, a vertical reframe CLI for capture and highlight clips, a transcript
 summarizer CLI for the transcript insight API, a subtitle translator CLI for
-translated HLS subtitle tracks, optional
+translated HLS subtitle tracks, an AI participant avatar publisher CLI,
+optional
 Pipecat Twilio serializer bots (a separate STT/LLM/TTS chain and a single
 speech-to-speech realtime model), and a compose stack that wires everything
 together.
@@ -42,6 +43,8 @@ never expose it or the stack to a public network unchanged.
 | `summarize/Dockerfile` | Image for the transcript summarizer CLI |
 | `translate/translate_subtitles.py` | Subtitle translator CLI that turns new transcript segments into translated HLS subtitle cues |
 | `translate/Dockerfile` | Image for the subtitle translator CLI |
+| `avatar/avatar_publisher.py` | AI participant publisher CLI that synthesizes script lines with the dub backend and publishes them over WHIP or RTMP |
+| `avatar/Dockerfile` | Image for the AI participant publisher (Python plus `ffmpeg`) |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -581,6 +584,44 @@ docker run --rm -e LIVEFORGE_TOKEN -e OPENAI_API_KEY liveforge-translate:local \
 
 See the translated subtitles recipe for language tags, batching, and error
 handling.
+
+## AI Participant Publisher
+
+`avatar/avatar_publisher.py` publishes an AI-generated audio/video program as
+a regular LiveForge participant:
+
+1. Read a script from `--script-file` (plain text or JSON) or `--text`.
+2. Request a 16-bit mono WAV clip per line from the dub backend
+   (`POST /dub`) and join the clips with pauses into one program.
+3. Publish the program with the external `ffmpeg`: an avatar image
+   (`--image`), an avatar video loop (`--video`), or a generated solid color
+   is the video; `--protocol whip` posts to `--whip-url` with `-f whip` (the
+   ffmpeg build must have the WHIP muxer) and `--protocol rtmp` posts to
+   `--rtmp-url` with `-f flv`. `--loop` repeats the program, and
+   `--dry-run` prints the redacted plan without TTS or ffmpeg.
+
+```bash
+python3 examples/ai-backends/avatar/avatar_publisher.py \
+  --stream-key live/agent --text "Welcome to the show." \
+  --tts-url http://127.0.0.1:9300 \
+  --whip-url http://127.0.0.1:8443/webrtc/whip --token "$LIVEFORGE_TOKEN"
+```
+
+Environment variables (used as option defaults): `TTS_BACKEND_URL`,
+`LIVEFORGE_WHIP_URL`, `LIVEFORGE_RTMP_URL`, `LIVEFORGE_TOKEN`, `FFMPEG_BIN`,
+`AVATAR_WORK_DIR`, `AVATAR_LANGUAGE`, and `AVATAR_VOICE`. The token is
+appended to the publish URL as `?token=` and is never printed.
+
+```bash
+docker build -t liveforge-avatar:local examples/ai-backends/avatar
+docker run --rm -e LIVEFORGE_TOKEN -v "$PWD:/work" liveforge-avatar:local \
+  --stream-key live/agent --script-file /work/script.txt \
+  --image /work/avatar.png --tts-url http://dub-backend:9300 \
+  --whip-url http://liveforge:8443/webrtc/whip
+```
+
+See the AI participant recipe for the script format, avatar inputs, and the
+voiceai interaction flow.
 
 ## Voice Backend
 

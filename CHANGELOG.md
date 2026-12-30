@@ -48,6 +48,9 @@ GitHub release notes contain the full merged pull request list for each tag.
   polls the transcript API, translates new segments through an
   OpenAI-compatible model, and posts per-language cues to the HLS subtitle
   API.
+- AI participant example: `examples/ai-backends/avatar/avatar_publisher.py`
+  synthesizes a script through the dubbing backend and publishes an avatar
+  image, video, or color program over WHIP or RTMP.
 
 ### Changed
 
