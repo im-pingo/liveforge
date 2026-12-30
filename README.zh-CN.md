@@ -97,7 +97,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 - **自动高光（highlight）**：监听分析、审核与告警事件，按配置的窗口向 capture 回剪服务请求 DVR 回剪切片（不可用时回退为直播切片），结果通过 `GET /api/v1/highlights` 与 `on_highlight` Webhook 暴露。详见 [AI 高光](docs/recipes/ai-highlights.md)（英文）。
 - **回放库与分享链接（record）**：录像和 DVR 可通过 `record.storage`/`dvr.storage` 使用共享的 `storage.s3` 存储；`GET /api/v1/replays` 列出已完成录像及活跃分享数，`POST /api/v1/replays/shares` 在启用 `record.share` 时生成带 HMAC 签名、限时的分享链接，`DELETE /api/v1/replays/shares/{id}` 撤销；公开的 `GET /replay/{token}` 与 `GET /replay/{token}/media` 无需管理凭据即可播放，未知令牌返回 404，过期或已撤销返回 410。详见[回放库与分享链接](docs/recipes/replay-library.md)（英文）。
 - **审核（moderation）**：根据分析后端返回的事件执行规则动作——`event`、`kick`、`mute`、`cut`、`slate`；支持持久化审核命中与播前延迟审核。
-- **转写与观众侧文本（transcript）**：滚动转写（支持 WebVTT 与 SRT 导出、跨流全文搜索 `GET /api/v1/transcripts/search`、保留期与 S3 归档）、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
+- **转写与观众侧文本（transcript）**：滚动转写（支持 WebVTT 与 SRT 导出、跨流全文搜索 `GET /api/v1/transcripts/search`、AI 摘要与章节 `PUT/GET/DELETE /api/v1/transcripts/insights/{stream_key}`、保留期与 S3 归档）、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
 - **观众聊天（chat）**：每条流的 WebSocket 聊天室（`GET /chat/{stream_key}`，自鉴权），支持消息、点赞、机器人与系统消息、置顶商品卡片、open/signed 访问与聊天令牌（`POST /api/v1/chat/tokens`）、外置审核分类器（`chat.moderation.endpoint`）与隐私脱敏，并通过 `on_chat_message`（需显式订阅）Webhook 触发外置聊天机器人；观看页在有聊天时显示聊天面板。详见 [观众聊天](docs/recipes/viewer-chat.md)（英文）。
 - **配额、隐私与 AIGC 标识**：租户配额与成本指标（`quota.persist` 可把计数器与滚动窗口持久化为 `0600` JSON 文件并在重启后恢复；`GET /api/v1/tenants` 汇总各租户的限额、用量、计数器、绑定 Token 与 API 密钥）、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数、EU AI Act 第 50 条披露模板、按 GB 45438-2025 附录 E 形状的 `AIGC` 七字段元数据导出、入站 SEI 与 C2PA 清单存在性检测）。

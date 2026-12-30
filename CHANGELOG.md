@@ -39,6 +39,11 @@ GitHub release notes contain the full merged pull request list for each tag.
   binaries.
 - Management audit SIEM export: `api.audit.siem` forwards sanitized audit
   events to a syslog collector over UDP or TCP as JSON lines or ArcSight CEF.
+- Transcript insights: `PUT/GET/DELETE /api/v1/transcripts/insights/{stream_key}`
+  stores an externally produced AI summary and chapter outline beside the
+  rolling transcript with privacy redaction, consent, retention, export, and
+  persistence; the `examples/ai-backends/summarize` CLI generates insights
+  from an OpenAI-compatible model.
 
 ### Changed
 

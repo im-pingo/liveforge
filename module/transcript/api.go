@@ -89,7 +89,7 @@ func (m *Module) handleIngest(w http.ResponseWriter, r *http.Request) {
 		segments = append(segments, segment)
 	}
 	evicted := m.store.add(streamKey, segments, *cfg)
-	m.persistAdded(streamKey, evicted)
+	m.persistChanged(streamKey, evicted)
 	m.accepted.Add(uint64(len(segments))) // #nosec G115 -- segment count is positive and bounded.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accepted": len(segments),
@@ -194,8 +194,11 @@ func (m *Module) handleQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result := m.store.query(streamKey, sinceMS, untilMS, search, limit, cfg.Retention)
-	switch strings.ToLower(strings.TrimSpace(params.Get("format"))) {
+	switch format := strings.ToLower(strings.TrimSpace(params.Get("format"))); format {
 	case "", "json":
+		if insight, ok := m.store.insight(streamKey, cfg.Retention); ok {
+			result.Insight = &insight
+		}
 		writeJSON(w, http.StatusOK, result)
 	case "vtt":
 		w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
@@ -306,10 +309,18 @@ func (m *Module) handleExport(w http.ResponseWriter, r *http.Request) {
 	transcripts := make([]transcriptDoc, 0, len(keys))
 	for _, key := range keys {
 		segments := m.store.export(key, cfg.Retention)
-		if len(segments) == 0 {
+		insight, hasInsight := m.store.insight(key, cfg.Retention)
+		if len(segments) == 0 && !hasInsight {
 			continue
 		}
-		transcripts = append(transcripts, transcriptDoc{StreamKey: key, Segments: segments})
+		if segments == nil {
+			segments = []core.TranscriptSegment{}
+		}
+		doc := transcriptDoc{StreamKey: key, Segments: segments}
+		if hasInsight {
+			doc.Insight = &insight
+		}
+		transcripts = append(transcripts, doc)
 	}
 	switch format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format"))); format {
 	case "", "json":

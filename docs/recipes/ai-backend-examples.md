@@ -1,6 +1,6 @@
 # Reference AI Backend Examples
 
-`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library: an analysis backend, a Whisper- and Deepgram-compatible speech recognition (ASR) backend, an OpenAI- and ElevenLabs-compatible text-to-speech dubbing backend with a companion-stream publisher, a chat bot and moderation backend, a vertical reframe CLI, and the voice backend. Optional Pipecat bots (a separate STT/LLM/TTS chain and a single speech-to-speech realtime model) show the Twilio-compatible bridge with third-party packages.
+`examples/ai-backends/` contains runnable reference implementations of the out-of-process AI contracts plus a local Docker Compose stack that wires them to LiveForge. LiveForge itself runs no model: the `analyze` module posts bounded JSON jobs to an external HTTP backend, and the `voiceai` module bridges SIP call audio to an external duplex WebSocket backend. The examples show what a backend must accept and return without depending on any model SDK or package beyond the Python standard library: an analysis backend, a Whisper- and Deepgram-compatible speech recognition (ASR) backend, an OpenAI- and ElevenLabs-compatible text-to-speech dubbing backend with a companion-stream publisher, a chat bot and moderation backend, a vertical reframe CLI, a transcript summarizer CLI, and the voice backend. Optional Pipecat bots (a separate STT/LLM/TTS chain and a single speech-to-speech realtime model) show the Twilio-compatible bridge with third-party packages.
 
 The stack is for local development only. `liveforge.example.yaml` disables API bearer authentication and TLS and uses the console credentials `admin/admin`; never expose it or the stack to a public network unchanged. The example images are built locally from the checked-in Dockerfiles by default. A successful `v*` tag release workflow also publishes `ghcr.io/im-pingo/liveforge-analyze-backend`, `ghcr.io/im-pingo/liveforge-asr-backend`, `ghcr.io/im-pingo/liveforge-dub-backend`, `ghcr.io/im-pingo/liveforge-dub-publisher`, `ghcr.io/im-pingo/liveforge-voice-backend`, `ghcr.io/im-pingo/liveforge-demo-publisher`, `ghcr.io/im-pingo/liveforge-chat-bot`, and `ghcr.io/im-pingo/liveforge-realtime-bot` with the release version and `latest` tags; verify a tag exists before selecting it through `ANALYZE_BACKEND_IMAGE`, `ASR_BACKEND_IMAGE`, `DUB_BACKEND_IMAGE`, `DUB_PUBLISHER_IMAGE`, `VOICE_BACKEND_IMAGE`, `PUBLISHER_IMAGE`, `CHAT_BOT_IMAGE`, or `REALTIME_BOT_IMAGE` with `docker compose up -d --no-build`. See [voice agent quickstart](voice-agent-quickstart.md) for a published-image walkthrough.
 
@@ -18,6 +18,7 @@ The stack is for local development only. `liveforge.example.yaml` disables API b
 | `dub/dub_backend.py` | `POST /dub` text-to-speech backend with `mock`, `openai`, and `elevenlabs` modes |
 | `dub/dub_publisher.py` | Companion-stream publisher that dubs transcript segments onto `<stream>@dub-<language>` |
 | `reframe/reframe_backend.py` | Vertical reframe CLI for capture and highlight clips (external `ffmpeg` and `ffprobe`) |
+| `summarize/summarize_backend.py` | Transcript summarizer CLI that stores a summary and chapter outline through the insight API |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both the `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -25,7 +26,7 @@ The stack is for local development only. `liveforge.example.yaml` disables API b
 | `voice/pipecat_realtime_bot.py` | Optional Pipecat speech-to-speech bot (OpenAI Realtime or Gemini Live) |
 | `voice/requirements-pipecat.txt`, `voice/requirements-realtime.txt` | Pinned packages for the Pipecat bots |
 | `voice/Dockerfile.pipecat`, `voice/Dockerfile.realtime` | Images for the Pipecat bots |
-| `tests/` | Standard-library `unittest` suites for all backends and the reframe CLI |
+| `tests/` | Standard-library `unittest` suites for all backends and the CLIs |
 
 ## Quick Start
 
@@ -244,6 +245,10 @@ docker run --rm -v "$PWD:/work" liveforge-reframe:local \
   --input /work/highlight.mp4 --output /work/vertical.mp4
 ```
 
+## Transcript Summarizer CLI
+
+`summarize/summarize_backend.py` reads finalized segments from `GET /api/v1/transcripts/{stream_key}` (or `--transcript-file`), sends timestamped lines to an OpenAI-compatible `/chat/completions` endpoint, validates and bounds the JSON reply, and stores it with `PUT /api/v1/transcripts/insights/{stream_key}`; `--dry-run` prints the insight without storing it. Environment defaults: `LIVEFORGE_URL`, `LIVEFORGE_TOKEN`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`. See [rolling transcripts](transcript.md) for the insight API and [AI backend examples](ai-backend-examples.md) for the rest of the stack.
+
 ## Voice Backend
 
 `voice/voice_backend.py` accepts one WebSocket connection per call at `ws://.../voice` and auto-detects the wire protocol from the first message:
@@ -332,6 +337,7 @@ python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/dub/dub_backend.py \
   examples/ai-backends/dub/dub_publisher.py \
   examples/ai-backends/reframe/reframe_backend.py \
+  examples/ai-backends/summarize/summarize_backend.py \
   examples/ai-backends/voice/websocket_mini.py \
   examples/ai-backends/voice/voice_backend.py \
   examples/ai-backends/voice/pipecat_twilio_bot.py \
@@ -339,7 +345,7 @@ python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
 go test ./config -run TestAIExample -count=1
 ```
 
-The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the ASR `mock`, `whisper`, and `deepgram` modes against fake transcription upstreams, the chat bot webhook and moderation contracts (signature verification, reply posting, loop prevention, retry deduplication, mock and OpenAI modes against fake LiveForge and OpenAI-compatible servers), the dub backend `mock`, `openai`, and `elevenlabs` modes against fake speech upstreams, the companion publisher scheduler (segment placement, timeline reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and frame extraction, model focus, dry-run plans, exit codes), the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
+The Python suites use only the standard library and loopback sockets (Python 3.10+). They cover the analysis mock mode, the VLM mode against a fake OpenAI-compatible upstream, HTTP error mapping, the ASR `mock`, `whisper`, and `deepgram` modes against fake transcription upstreams, the chat bot webhook and moderation contracts (signature verification, reply posting, loop prevention, retry deduplication, mock and OpenAI modes against fake LiveForge and OpenAI-compatible servers), the dub backend `mock`, `openai`, and `elevenlabs` modes against fake speech upstreams, the companion publisher scheduler (segment placement, timeline reset, ffmpeg restarts, catch-up), the reframe CLI (crop geometry, probe and frame extraction, model focus, dry-run plans, exit codes), the summarize CLI (prompt building, reply parsing and bounds, transcript fetch, insight PUT, dry-run), the G.711 μ-law codec, both voice wire protocols over a real WebSocket server, and CLI smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml` through `config.Load` and verifies that the compose build contexts, ports, environment, health-check dependencies, and endpoint host names match the example configuration.
 
 ## Recovery And Rollback
 

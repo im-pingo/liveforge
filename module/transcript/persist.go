@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ var openDocStore = docstore.Open
 type transcriptDoc struct {
 	StreamKey string                   `json:"stream_key"`
 	Segments  []core.TranscriptSegment `json:"segments"`
+	Insight   *core.TranscriptInsight  `json:"insight,omitempty"`
 }
 
 // PersistStatus is the operator view of durable transcript storage.
@@ -100,6 +102,7 @@ func (m *Module) restore() error {
 	type restoredStream struct {
 		streamKey string
 		segments  []core.TranscriptSegment
+		insight   *core.TranscriptInsight
 		newest    time.Time
 	}
 	entries := make([]restoredStream, 0, len(docs))
@@ -122,16 +125,20 @@ func (m *Module) restore() error {
 				segments = append(segments, cleaned)
 			}
 		}
-		if len(segments) == 0 {
+		insight := restoredInsight(streamKey, persisted.Insight, *cfg, doc.ModTime)
+		if len(segments) == 0 && insight == nil {
 			continue
 		}
-		newest := segments[0].ReceivedAt
-		for _, segment := range segments[1:] {
+		newest := time.Time{}
+		for _, segment := range segments {
 			if segment.ReceivedAt.After(newest) {
 				newest = segment.ReceivedAt
 			}
 		}
-		entries = append(entries, restoredStream{streamKey: streamKey, segments: segments, newest: newest})
+		if insight != nil && insight.UpdatedAt.After(newest) {
+			newest = insight.UpdatedAt
+		}
+		entries = append(entries, restoredStream{streamKey: streamKey, segments: segments, insight: insight, newest: newest})
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].newest.Equal(entries[j].newest) {
@@ -149,7 +156,8 @@ func (m *Module) restore() error {
 		entries = entries[drop:]
 	}
 	for _, item := range entries {
-		if m.store.restore(item.streamKey, item.segments, *cfg) == 0 {
+		segments, hasInsight := m.store.restore(item.streamKey, item.segments, item.insight, *cfg)
+		if segments == 0 && !hasInsight {
 			m.expired.Add(1)
 			m.deletePersistedDoc(ctx, item.streamKey)
 			continue
@@ -157,6 +165,58 @@ func (m *Module) restore() error {
 		m.restored++
 	}
 	return nil
+}
+
+// restoredInsight validates one persisted insight against the current bounds.
+// Invalid chapters are skipped; an insight with no usable content is dropped.
+func restoredInsight(streamKey string, insight *core.TranscriptInsight, cfg config.TranscriptConfig, fallback time.Time) *core.TranscriptInsight {
+	if insight == nil {
+		return nil
+	}
+	summary := truncateUTF8(normalizeText(insight.Summary), maxInsightSummaryBytes)
+	chapters := make([]core.TranscriptChapter, 0, min(len(insight.Chapters), maxInsightChapters))
+	for _, chapter := range insight.Chapters {
+		if len(chapters) >= maxInsightChapters {
+			break
+		}
+		title := truncateUTF8(normalizeText(chapter.Title), maxChapterTitleBytes)
+		if title == "" || chapter.StartMS < 0 || chapter.EndMS <= chapter.StartMS ||
+			chapter.EndMS-chapter.StartMS > maxChapterDuration.Milliseconds() {
+			continue
+		}
+		if len(chapters) > 0 && chapter.StartMS < chapters[len(chapters)-1].EndMS {
+			continue
+		}
+		id := truncateUTF8(strings.TrimSpace(chapter.ID), maxIDBytes)
+		if id == "" {
+			id = "ch_" + strconv.Itoa(len(chapters)+1)
+		}
+		chapters = append(chapters, core.TranscriptChapter{
+			ID:      id,
+			StartMS: chapter.StartMS,
+			EndMS:   chapter.EndMS,
+			Title:   title,
+			Summary: truncateUTF8(normalizeText(chapter.Summary), maxChapterSummaryBytes),
+		})
+	}
+	if summary == "" && len(chapters) == 0 {
+		return nil
+	}
+	updatedAt := insight.UpdatedAt.UTC()
+	if insight.UpdatedAt.IsZero() {
+		updatedAt = fallback.UTC()
+	}
+	if updatedAt.IsZero() {
+		updatedAt = time.Now().UTC()
+	}
+	return &core.TranscriptInsight{
+		StreamKey: streamKey,
+		Language:  truncateUTF8(strings.TrimSpace(insight.Language), maxLanguageBytes),
+		Summary:   summary,
+		Chapters:  chapters,
+		Source:    strings.TrimSpace(insight.Source),
+		UpdatedAt: updatedAt,
+	}
 }
 
 // restoredSegment validates one persisted segment against the current bounds.
@@ -199,11 +259,12 @@ func (m *Module) deletePersistedDoc(ctx context.Context, streamKey string) {
 	}
 }
 
-// persistAdded writes the full snapshot of streamKey after a batch was added
-// and removes the persisted document of an evicted stream. Persistence is
-// best-effort on ingest: failures are logged, surfaced in status, and healed
-// by the next batch that rewrites the snapshot.
-func (m *Module) persistAdded(streamKey, evicted string) {
+// persistChanged writes the full snapshot of streamKey after a batch of
+// segments or an insight changed and removes the persisted document of an
+// evicted stream. Persistence is best-effort on ingest and insight updates:
+// failures are logged, surfaced in status, and healed by the next write that
+// rewrites the snapshot.
+func (m *Module) persistChanged(streamKey, evicted string) {
 	if m.docs == nil {
 		return
 	}
@@ -211,7 +272,7 @@ func (m *Module) persistAdded(streamKey, evicted string) {
 	defer m.persistMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
 	defer cancel()
-	if evicted != "" && evicted != streamKey && m.store.count(evicted) == 0 {
+	if evicted != "" && evicted != streamKey && m.store.isEmpty(evicted) {
 		_ = m.deleteStreamDocLocked(ctx, evicted)
 	}
 	_ = m.persistStreamLocked(ctx, streamKey)
@@ -219,10 +280,22 @@ func (m *Module) persistAdded(streamKey, evicted string) {
 
 func (m *Module) persistStreamLocked(ctx context.Context, streamKey string) error {
 	segments := m.store.snapshot(streamKey)
-	if len(segments) == 0 {
+	insight, hasInsight := m.store.snapshotInsight(streamKey)
+	if len(segments) == 0 && !hasInsight {
 		return m.deleteStreamDocLocked(ctx, streamKey)
 	}
-	data, err := json.Marshal(transcriptDoc{StreamKey: streamKey, Segments: segments})
+	if segments == nil {
+		segments = []core.TranscriptSegment{}
+	}
+	doc := transcriptDoc{StreamKey: streamKey, Segments: segments}
+	if hasInsight {
+		doc.Insight = &insight
+	}
+	return m.putStreamDocLocked(ctx, streamKey, doc)
+}
+
+func (m *Module) putStreamDocLocked(ctx context.Context, streamKey string, doc transcriptDoc) error {
+	data, err := json.Marshal(doc)
 	if err != nil {
 		m.setPersistError("encode transcript: " + err.Error())
 		slog.Error("transcript persistence failed", "module", "transcript", "stage", "encode", "error", err)
@@ -234,6 +307,33 @@ func (m *Module) persistStreamLocked(ctx context.Context, streamKey string) erro
 		return fmt.Errorf("%w: store transcript", errTranscriptPersist)
 	}
 	return nil
+}
+
+// removeInsight deletes one stream's insight from memory and durable storage.
+// The persisted document is rewritten (or deleted for an insight-only stream)
+// before memory changes, so a storage failure leaves the insight intact and is
+// reported to the caller.
+func (m *Module) removeInsight(streamKey string) (bool, error) {
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
+	if _, ok := m.store.snapshotInsight(streamKey); !ok {
+		return false, nil
+	}
+	if m.docs != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), persistTimeout)
+		defer cancel()
+		segments := m.store.snapshot(streamKey)
+		if len(segments) == 0 {
+			if err := m.deleteStreamDocLocked(ctx, streamKey); err != nil {
+				return false, err
+			}
+		} else {
+			if err := m.putStreamDocLocked(ctx, streamKey, transcriptDoc{StreamKey: streamKey, Segments: segments}); err != nil {
+				return false, err
+			}
+		}
+	}
+	return m.store.deleteInsight(streamKey), nil
 }
 
 func (m *Module) deleteStreamDocLocked(ctx context.Context, streamKey string) error {

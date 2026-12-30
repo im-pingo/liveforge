@@ -7,7 +7,8 @@ call audio to an external duplex WebSocket backend. This directory provides
 dependency-free Python implementations of both contracts, a Whisper-compatible
 speech recognition backend, a text-to-speech dubbing backend with a
 companion-stream publisher, a chat bot and moderation backend for viewer
-chat, a vertical reframe CLI for capture and highlight clips, optional
+chat, a vertical reframe CLI for capture and highlight clips, a transcript
+summarizer CLI for the transcript insight API, optional
 Pipecat Twilio serializer bots (a separate STT/LLM/TTS chain and a single
 speech-to-speech realtime model), and a compose stack that wires everything
 together.
@@ -36,6 +37,8 @@ never expose it or the stack to a public network unchanged.
 | `dub/Dockerfile.publisher` | Image for the dubbing publisher (Python plus `ffmpeg`) |
 | `reframe/reframe_backend.py` | Vertical reframe CLI for capture and highlight clips (external `ffmpeg` and `ffprobe`) |
 | `reframe/Dockerfile` | Image for the reframe CLI |
+| `summarize/summarize_backend.py` | Transcript summarizer CLI that stores a summary and chapter outline through the insight API |
+| `summarize/Dockerfile` | Image for the transcript summarizer CLI |
 | `publisher/Dockerfile` | Small `ffmpeg`-only image for the sample publisher |
 | `voice/voice_backend.py` | Duplex voice backend speaking both `twilio` and native `liveforge` wire protocols |
 | `voice/websocket_mini.py` | Standard-library WebSocket helpers used by the voice backend and its tests |
@@ -46,7 +49,7 @@ never expose it or the stack to a public network unchanged.
 | `voice/Dockerfile` | Image for the dependency-free voice backend |
 | `voice/Dockerfile.pipecat` | Image for the Pipecat bot |
 | `voice/Dockerfile.realtime` | Image for the Pipecat realtime bot |
-| `tests/` | Standard-library `unittest` suites for all backends and the reframe CLI |
+| `tests/` | Standard-library `unittest` suites for all backends and the CLIs |
 
 The example images are built locally from these Dockerfiles by default. When
 a `v*` tag release workflow succeeds, it also publishes
@@ -505,6 +508,42 @@ docker run --rm -v "$PWD:/work" liveforge-reframe:local \
 See the vertical reframing recipe for how highlight clips are produced and
 reframed.
 
+## Transcript Summarizer CLI
+
+`summarize/summarize_backend.py` produces the summary and chapter outline
+stored by the transcript insight API (`PUT /api/v1/transcripts/insights/{stream_key}`):
+
+1. Read finalized segments from `GET /api/v1/transcripts/{stream_key}`, or
+   from a saved JSON response with `--transcript-file`.
+2. Send the timestamped transcript lines to an OpenAI-compatible
+   `/chat/completions` endpoint and ask for a JSON summary and chapters
+   anchored on the segment millisecond timestamps.
+3. Validate, order, and bound the reply (at most 200 chapters, 16 KiB
+   summary, 256-byte titles, 2048-byte chapter summaries), then store it as
+   the stream insight. `--dry-run` prints the insight JSON without storing it.
+
+```bash
+python3 examples/ai-backends/summarize/summarize_backend.py \
+  --stream-key live/meeting --model-url http://127.0.0.1:8000/v1
+python3 examples/ai-backends/summarize/summarize_backend.py \
+  --stream-key live/meeting --transcript-file transcript.json \
+  --model-url http://127.0.0.1:8000/v1 --model gpt-4o-mini --dry-run
+```
+
+Environment variables (used as option defaults): `LIVEFORGE_URL`,
+`LIVEFORGE_TOKEN`, `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`
+(default `gpt-4o-mini`). The token is sent only to the LiveForge API root and
+the model key only to the model URL; neither is logged.
+
+```bash
+docker build -t liveforge-summarize:local examples/ai-backends/summarize
+docker run --rm liveforge-summarize:local \
+  --stream-key live/meeting --base-url http://liveforge:8090 \
+  --model-url http://host.docker.internal:8000/v1
+```
+
+See the rolling transcript recipe for the insight API fields and limits.
+
 ## Voice Backend
 
 `voice/voice_backend.py` accepts one WebSocket connection per call at
@@ -659,6 +698,7 @@ python3 -m py_compile examples/ai-backends/analyze/analyze_backend.py \
   examples/ai-backends/dub/dub_backend.py \
   examples/ai-backends/dub/dub_publisher.py \
   examples/ai-backends/reframe/reframe_backend.py \
+  examples/ai-backends/summarize/summarize_backend.py \
   examples/ai-backends/voice/websocket_mini.py \
   examples/ai-backends/voice/voice_backend.py \
   examples/ai-backends/voice/pipecat_twilio_bot.py \
@@ -681,7 +721,9 @@ verification, reply posting, loop prevention, retry deduplication, mock and
 OpenAI modes against fake LiveForge and OpenAI-compatible servers), the
 companion publisher scheduler (segment placement, timeline reset, ffmpeg
 restarts, catch-up), the reframe CLI (crop geometry, probe and frame
-extraction, model focus, dry-run plans, exit codes), the G.711 μ-law
+extraction, model focus, dry-run plans, exit codes), the summarize CLI
+(prompt building, reply parsing and bounds, transcript fetch, insight PUT,
+dry-run), the G.711 μ-law
 codec, both voice wire protocols over a real WebSocket server (greeting,
 barge-in `clear` and beep, DTMF, cooldown, `mark` receipts, `stop`), and CLI
 smoke tests for all entrypoints. The Go test loads `liveforge.example.yaml`
@@ -699,9 +741,9 @@ endpoint host names match the example configuration.
   `CHATBOT_WEBHOOK_SECRET` is set, but `/moderate` is unauthenticated. Keep
   them on a private network or behind an authenticating reverse proxy.
 - `OPENAI_API_KEY`, `WHISPER_API_KEY`, `DEEPGRAM_API_KEY`, `TTS_API_KEY`,
-  `ELEVENLABS_API_KEY`, and the realtime bot's provider keys are sent only to
-  their configured base URLs and are never logged (the logs report `key=set`
-  or `key=unset`).
+  `ELEVENLABS_API_KEY`, `LIVEFORGE_TOKEN`, and the realtime bot's provider
+  keys are sent only to their configured base URLs and are never logged (the
+  logs report `key=set` or `key=unset`).
 - Jobs and voice streams carry media over plain HTTP/WebSocket in this local
   stack; use TLS (`https://`, `wss://`) and backend `headers` for credentials
   in production.

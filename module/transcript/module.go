@@ -63,6 +63,7 @@ type Status struct {
 	FromAnalysis  bool          `json:"from_analysis"`
 	Streams       int           `json:"streams"`
 	Segments      int           `json:"segments"`
+	Insights      int           `json:"insights"`
 	Accepted      uint64        `json:"accepted"`
 	Dropped       uint64        `json:"dropped"`
 	Redacted      uint64        `json:"redacted"`
@@ -103,6 +104,12 @@ func (m *Module) Init(s *core.Server) error {
 		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleExport)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/search",
 		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleSearch)))
+	s.RegisterAPIHandler("PUT "+apiPrefix+"/insights/{stream_key...}",
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handlePutInsight)))
+	s.RegisterAPIHandler("GET "+apiPrefix+"/insights/{stream_key...}",
+		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleGetInsight)))
+	s.RegisterAPIHandler("DELETE "+apiPrefix+"/insights/{stream_key...}",
+		core.WithAPIPermission("transcripts:write", http.HandlerFunc(m.handleDeleteInsight)))
 	s.RegisterAPIHandler("GET "+apiPrefix+"/{stream_key...}",
 		core.WithAPIPermission("streams:read", http.HandlerFunc(m.handleQuery)))
 	slog.Info("enabled", "module", "transcript", "pattern", cfg.StreamPattern,
@@ -178,7 +185,11 @@ func (m *Module) Transcript(streamKey string, sinceMS, untilMS int64, query stri
 	if cfg.MaxSegments > 0 && limit > cfg.MaxSegments {
 		limit = cfg.MaxSegments
 	}
-	return m.store.query(streamKey, sinceMS, untilMS, query, limit, cfg.Retention), nil
+	result := m.store.query(streamKey, sinceMS, untilMS, query, limit, cfg.Retention)
+	if insight, ok := m.store.insight(streamKey, cfg.Retention); ok {
+		result.Insight = &insight
+	}
+	return result, nil
 }
 
 // AppendTranscript stores externally produced segments, for example the
@@ -226,7 +237,7 @@ func (m *Module) AppendTranscript(streamKey string, segments []core.TranscriptSe
 		return 0, nil
 	}
 	evicted := m.store.add(streamKey, accepted, *cfg)
-	m.persistAdded(streamKey, evicted)
+	m.persistChanged(streamKey, evicted)
 	m.accepted.Add(uint64(len(accepted)))
 	m.emitTranscriptEvent(streamKey, accepted)
 	return len(accepted), nil
@@ -284,7 +295,7 @@ func (m *Module) onAnalysisResult(ctx *core.EventContext) error {
 		return nil
 	}
 	evicted := m.store.add(ctx.StreamKey, segments, *cfg)
-	m.persistAdded(ctx.StreamKey, evicted)
+	m.persistChanged(ctx.StreamKey, evicted)
 	m.accepted.Add(uint64(len(segments)))
 	m.emitTranscriptEvent(ctx.StreamKey, segments)
 	return nil
@@ -329,6 +340,7 @@ func (m *Module) status() Status {
 	}
 	if m.store != nil {
 		st.Streams, st.Segments = m.store.stats()
+		st.Insights = m.store.insightCount()
 	}
 	st.Accepted = m.accepted.Load()
 	st.Dropped = m.dropped.Load()

@@ -1977,7 +1977,7 @@ paths:
       tags: [transcript]
       operationId: exportTranscripts
       summary: Export every retained transcript
-      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup. format=ndjson streams one stream transcript per line.
+      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup, including streams that hold only an insight. format=ndjson streams one stream transcript per line.
       x-liveforge-permission: transcripts:write
       parameters:
         - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
@@ -2011,6 +2011,56 @@ paths:
       responses:
         '200': {description: Newest-first search results., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptSearchResult'}}}}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/insights/{streamKey}:
+    put:
+      tags: [transcript]
+      operationId: putTranscriptInsight
+      summary: Store an AI summary and chapter outline for a stream transcript
+      description: Requires transcript.enabled and a stream key matching transcript.stream_pattern. Replaces the previous insight for the stream. The summary is bounded to 16 KiB, each chapter title to 256 bytes and chapter summary to 2048 bytes, with at most 200 ordered non-overlapping chapters of up to 24 hours each. Text is redacted by the privacy module and the request is denied with 403 when transcript consent is refused. Insights expire with transcript.retention measured from their update time.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TranscriptInsightInput'}
+      responses:
+        '200': {description: Stored insight., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptInsight'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [transcript]
+      operationId: getTranscriptInsight
+      summary: Read a stream transcript insight
+      description: Requires transcript.enabled. Returns 404 when the stream has no unexpired insight.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Stored insight., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptInsight'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [transcript]
+      operationId: deleteTranscriptInsight
+      summary: Delete a stream transcript insight
+      description: Removes only the insight; retained segments stay. When persistence is enabled the stored document is rewritten or deleted first, so a storage failure returns 503 and leaves memory unchanged.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Deletion outcome., content: {application/json: {schema: {type: object, properties: {deleted: {type: boolean}, stream_key: {type: string}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -2057,7 +2107,7 @@ paths:
       tags: [transcript]
       operationId: listTranscriptSegments
       summary: List retained transcript segments
-      description: Returns the latest matching segments in chronological order. format=vtt renders a WebVTT document and format=srt renders SubRip text, both rebased to the earliest returned segment.
+      description: Returns the latest matching segments in chronological order, plus the stored insight when one exists. format=vtt renders a WebVTT document and format=srt renders SubRip text, both rebased to the earliest returned segment.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -4363,6 +4413,32 @@ components:
         confidence: {type: number}
         source: {type: string}
         received_at: {type: string, format: date-time}
+    TranscriptChapter:
+      type: object
+      required: [start_ms, end_ms, title]
+      additionalProperties: false
+      properties:
+        id: {type: string, maxLength: 128, description: Optional chapter ID; generated as ch_N when omitted.}
+        start_ms: {type: integer, format: int64, minimum: 0}
+        end_ms: {type: integer, format: int64}
+        title: {type: string, maxLength: 256}
+        summary: {type: string, maxLength: 2048}
+    TranscriptInsightInput:
+      type: object
+      additionalProperties: false
+      properties:
+        summary: {type: string, maxLength: 16384}
+        language: {type: string, maxLength: 32}
+        chapters: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/TranscriptChapter'}}
+    TranscriptInsight:
+      type: object
+      properties:
+        stream_key: {type: string}
+        language: {type: string}
+        summary: {type: string}
+        chapters: {type: array, items: {$ref: '#/components/schemas/TranscriptChapter'}}
+        source: {type: string}
+        updated_at: {type: string, format: date-time}
     TranscriptResult:
       type: object
       properties:
@@ -4370,6 +4446,7 @@ components:
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
         total: {type: integer}
         truncated: {type: boolean}
+        insight: {$ref: '#/components/schemas/TranscriptInsight'}
     TranscriptSearchResult:
       type: object
       properties:
@@ -4380,10 +4457,11 @@ components:
         results: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
     TranscriptExport:
       type: object
-      description: One stream's retained transcript in export form.
+      description: One stream's retained transcript in export form, including the insight when one exists.
       properties:
         stream_key: {type: string}
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
+        insight: {$ref: '#/components/schemas/TranscriptInsight'}
     TranscriptStatus:
       type: object
       properties:
@@ -4392,6 +4470,7 @@ components:
         from_analysis: {type: boolean}
         streams: {type: integer}
         segments: {type: integer}
+        insights: {type: integer}
         accepted: {type: integer, format: int64}
         dropped: {type: integer, format: int64}
         redacted: {type: integer, format: int64}

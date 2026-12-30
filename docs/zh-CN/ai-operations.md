@@ -9,7 +9,7 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 | `analyze` | 把 GOP 对齐的分析窗口以 HTTP 任务或 WebSocket 流发给外部后端，收回有界事件 | HTTP/WebSocket 分析后端 | `analyze.*`、`analyze.mode` | [analysis](../recipes/analysis-backend.md)、[streaming](../recipes/analyze-streaming.md)、[sampling](../recipes/analyze-sampling.md) |
 | `capture` | 从直播流截 JPEG 快照、切 fMP4 片段、回看片段 | 快照需要 `ffmpeg` | `capture.*`、`capture.storage` | [capture](../recipes/media-capture.md)、[storage](../recipes/artifact-storage.md) |
 | `moderation` | 基于分析事件的有序规则、审核队列、推流方踢出、观众侧静音/截断/垫片 | `analyze` | `moderation.*`、`stream.delay_ms` | [moderation](../recipes/moderation.md)、[pre-air](../recipes/pre-air-moderation.md) |
-| `transcript` | 每路流的滚动转写、时间/文本过滤、WebVTT 输出、可选持久化 | 无 | `transcript.*` | [transcript](../recipes/transcript.md) |
+| `transcript` | 每路流的滚动转写、时间/文本过滤、WebVTT/SRT 输出、AI 摘要与章节、可选持久化 | 无 | `transcript.*` | [transcript](../recipes/transcript.md) |
 | `voiceai` | SIP 通话与外部双工语音后端之间的语音桥接 | SIP 网关、WebSocket 后端；G.722/Opus 需要 `audiocodec` | `voiceai.*` | [voice AI](../recipes/voice-ai-bridge.md) |
 | `chat` | 每路流的观众聊天 WebSocket（点赞、机器人/系统消息、置顶商品卡片）、聊天 token、外置审核与 `on_chat_message` 事件 | 可选的 HTTP 审核/机器人后端 | `chat.*` | [viewer chat](../recipes/viewer-chat.md) |
 | `quota` | 有序租户限额与滚动成本指标 | 无 | `quota.*` | [tenant quotas](../recipes/tenant-quotas.md) |
@@ -45,6 +45,7 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 ## 转写与观众侧文本（transcript / 字幕 / 元数据）
 
 - **滚动转写**：`POST /api/v1/transcripts/{stream_key}`（`transcripts:write`）或分析事件里的 `transcript` 结果按流保存；`GET` 支持 `since_ms`、`until_ms`、`q`、`limit` 或 `format=vtt`；`DELETE` 清空单路流。
+- **AI 摘要与章节**：`PUT /api/v1/transcripts/insights/{stream_key}`（`transcripts:write`）保存外部生成的摘要与章节大纲（摘要 ≤16 KiB，最多 200 个按时间有序、不重叠的章节，单项 ≤24 小时）；`GET`（`streams:read`，不存在返回 404）读取，`DELETE` 只删除摘要。内容经隐私脱敏、转写同意被拒返回 403，按 `retention` 从更新时间起过期，出现在 JSON 转写查询的 `insight` 与导出中，随 `transcript.persist` 持久化。`examples/ai-backends/summarize` CLI 读取转写、调用 OpenAI 兼容模型并写回。
 - **HLS 字幕轨**：`POST /api/v1/subtitles/{stream_key}`（`subtitles:write`）提交带可选 BCP-47 `language` 的字幕条目，在 `http_stream.subtitles.enabled` 时以每语言 WebVTT 轨道出现在 `master.m3u8`；`http_stream.subtitles.bridge.enabled` 会把转写结果自动写入字幕轨。
 - **配音音轨**：`http_stream.dubs.enabled` 时，`<key>@dub-<language>` 伴随流作为 `EXT-X-MEDIA TYPE=AUDIO` 音轨提供。
 - **烧录字幕**：`http_stream.subtitles.burn_in` 用外部 `ffmpeg`（libass + libx264）按需渲染第二个 HLS 变体。
