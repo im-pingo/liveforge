@@ -65,6 +65,12 @@ GitHub release notes contain the full merged pull request list for each tag.
   insertion compose with external packagers, license servers, CDNs, and
   ad-stitching services; LiveForge itself does not encrypt, watermark, or
   stitch.
+- Kubernetes operator example:
+  `examples/kubernetes/operator/liveforge_operator.py` reconciles
+  `LiveForgeInstance` custom resources into a Deployment, a Service, and an
+  optional PersistentVolumeClaim with status conditions; manifests are in
+  `deploy/k8s/operator/` and the walkthrough is
+  `docs/recipes/kubernetes-operator.md`.
 
 ### Changed
 

@@ -363,6 +363,7 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - Multi-tenant usage billing, statements JSON/CSV, tenant scoping, and persistence: `docs/recipes/billing.md`
 - Audit export to SIEM over syslog JSON/CEF with bounded queue and status: `docs/recipes/audit-siem.md`
 - Content protection integration (DRM packager and license server, forensic watermarking, geo-restriction, SSAI) with external services: `docs/recipes/content-protection.md`
+- Reference Kubernetes operator for `LiveForgeInstance` custom resources (CRD, least-privilege RBAC, Deployment, Service, optional PVC, status conditions): `examples/kubernetes/operator/liveforge_operator.py`, `examples/kubernetes/README.md`, `deploy/k8s/operator/install.yaml`, `deploy/k8s/operator/example-instance.yaml`, and `docs/recipes/kubernetes-operator.md`
 - Documentation index: `docs/README.md`
 - Quickstart, FAQ, and SRS/MediaMTX migration: `docs/quickstart.md`, `docs/faq.md`, `docs/migrate-from-srs-mediamtx.md`
 - Simplified Chinese documentation: `README.zh-CN.md`, `docs/zh-CN/`

@@ -17,6 +17,12 @@ The Helm chart in `deploy/helm/liveforge` is the recommended path: it adds
 Ingress, ServiceMonitor, values-driven config merging, and credential
 generation.
 
+`operator/` holds an optional reference operator for managing several
+instances through `LiveForgeInstance` custom resources: `install.yaml` has the
+CRD, RBAC, and operator Deployment, and `example-instance.yaml` has an example
+Secret, ConfigMap, and instance. See
+[docs/recipes/kubernetes-operator.md](../../docs/recipes/kubernetes-operator.md).
+
 ## Apply
 
 ```sh

@@ -24,6 +24,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | --- | --- |
 | [Helm chart](../deploy/helm/liveforge/README.md) | Deployment, Service, Ingress, PVC, ServiceMonitor, values and secrets |
 | [Kubernetes manifests](../deploy/k8s/README.md) | Single-file Deployment without Helm |
+| [Kubernetes operator](recipes/kubernetes-operator.md) | Reference LiveForgeInstance operator with CRD, RBAC, and example |
 | [systemd unit](../deploy/systemd/README.md) | Host install with a hardened unit and environment file |
 | [Production Docker Compose](../deploy/compose/README.md) | Read-only root filesystem, non-root UID, healthcheck |
 | [Migration from SRS or MediaMTX](migrate-from-srs-mediamtx.md) | Port, URL, auth, and configuration mapping |
