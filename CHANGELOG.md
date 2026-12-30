@@ -71,6 +71,13 @@ GitHub release notes contain the full merged pull request list for each tag.
   optional PersistentVolumeClaim with status conditions; manifests are in
   `deploy/k8s/operator/` and the walkthrough is
   `docs/recipes/kubernetes-operator.md`.
+- MCP gateway and multi-agent template: `examples/mcp/mcp_client.py` is a
+  standard-library MCP client for protocol 2026-07-28, and
+  `examples/mcp/multi_agent.py` is a coordinator/worker template (`plan`,
+  `work --plan`, `demo`) where each worker token executes only the tasks its
+  advertised tools cover. `docs/recipes/mcp-gateway.md` covers reverse proxy
+  and OAuth 2.1 topology, proxy header and SSE requirements, and per-agent
+  tokens; LiveForge itself does not host a gateway or cloud service.
 
 ### Changed
 

@@ -58,6 +58,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [Viewer chat](recipes/viewer-chat.md) | Chat WebSocket, tokens, moderation, product cards, chat bots, `on_chat_message` |
 | [Browser camera publishing](recipes/browser-camera-publishing.md) | WHIP, SIP, and GB28181 capture from `/console/publish` |
 | [MCP control plane](recipes/mcp-control-plane.md) | Agent tools, resources, subscriptions, protocol 2026-07-28 alignment, OAuth metadata, stream subscription example |
+| [MCP gateway and multi-agent template](recipes/mcp-gateway.md) | Reverse proxy and OAuth 2.1 topology, proxy header and SSE requirements, per-agent tokens, coordinator/worker example |
 | [Reference AI backend examples](recipes/ai-backend-examples.md) | Local Compose stack with analyze, ASR (mock/Whisper/Deepgram), voice, realtime and chat bots, multilingual dubbing (mock/OpenAI/ElevenLabs), reframing CLI, and demo publisher |
 | [Voice agent quickstart](recipes/voice-agent-quickstart.md) | Voice agent in five minutes: realtime bot image, Compose profile, and a SIP call |
 | [WHIP/WHEP conformance](recipes/webrtc-whip-whep-conformance.md) | RFC 9725 and draft-ietf-wish-whep-05 behavior |
@@ -82,6 +83,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Surveillance | [GB28181 alarms](recipes/gb28181-alarms.md), [alarm enrichment](recipes/alarm-enrichment.md) |
 | Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [billing](recipes/billing.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
 | Playout | [playout and EPG](recipes/playout.md) |
+| Agents | [MCP control plane](recipes/mcp-control-plane.md), [MCP gateway and multi-agent template](recipes/mcp-gateway.md) |
 | Build and verification | [source build](recipes/source-build.md), [protocol input safety](recipes/protocol-input-safety.md), [loop executor](recipes/loop-executor.md), [project verification](recipes/project-verification.md), [release verification](recipes/release-verification.md), [review regression gate](recipes/review-regression-gate.md) |
 
 ## Reference
