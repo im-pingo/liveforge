@@ -63,7 +63,7 @@ go test ./config -run TestAIExample -count=1
 - `analyze` in `jobs` mode with a raw-frame default backend at `http://analyze-backend:9000/analyze`, a named `vlm` backend (`fps:1`, `format: jpeg`, video only, 5s interval), a named `asr` backend (`http://asr-backend:9201/analyze`, audio-only `pcm16k` with VAD), and `triggers` for `alarm` and `moderation` events.
 - `http_stream.subtitles` with the transcript bridge enabled and `http_stream.dubs` (`suffix: "@dub-"`, `max_renditions: 8`) for dubbed HLS audio renditions.
 - `moderation` with one rule (`type: moderation`, label `nsfw`, `min_score: 0.6`, `action: event`).
-- `transcript` built from analysis events (search, VTT/SRT/JSON export, retention, and optional S3 archive), `capture` writing to `/data/captures`, and `aigc` labeling (`implicit_sei` and `publish_params`).
+- `transcript` built from analysis events (search, VTT/SRT/JSON export, retention, and optional S3 archive), `capture` writing to `/data/captures`, and `aigc` labeling (`implicit_sei`, `publish_params`, and `format: liveforge`; the same recipe documents the `gb45438` export and the `eu-ai-act-art50` disclosure template).
 - `highlight` with rewind clips from `analysis`, `moderation`, and `alarm` events (`pre_roll`/`post_roll` 5s, 10s live clips, 30s cooldown, 24h retention) and `dvr` storing `live/*` segments under `/data/dvr` for 10m and serving them on `:8070`.
 - `voiceai` in `twilio` mode (`ws://voice-backend:9100/voice`, 8 kHz) with VAD, barge-in, and the AIGC notice text; `twilio.account_sid` and `twilio.auth_token` expand `${TWILIO_ACCOUNT_SID}` and `${TWILIO_AUTH_TOKEN}` from the environment.
 - `quota` for the `demo` tenant over `live/*` and `privacy` redaction and consent defaults.

@@ -14,7 +14,7 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 | `chat` | 每路流的观众聊天 WebSocket（点赞、机器人/系统消息、置顶商品卡片）、聊天 token、外置审核与 `on_chat_message` 事件 | 可选的 HTTP 审核/机器人后端 | `chat.*` | [viewer chat](../recipes/viewer-chat.md) |
 | `quota` | 有序租户限额与滚动成本指标 | 无 | `quota.*` | [tenant quotas](../recipes/tenant-quotas.md) |
 | `privacy` | PII 脱敏、每路流的 AI 同意记录与持久化 | 无 | `privacy.*` | [privacy](../recipes/privacy-controls.md) |
-| `aigc` | 流级 AIGC 标识：声明、关键帧 SEI 注入、清单元数据 | 无 | `aigc.*` | [AIGC labeling](../recipes/aigc-labeling.md) |
+| `aigc` | 流级 AIGC 标识：声明、EU AI Act 第 50 条披露模板、GB 45438 附录 E 元数据导出、关键帧 SEI 注入、入站 SEI 与 C2PA 检测、清单元数据 | 无 | `aigc.*` | [AIGC labeling](../recipes/aigc-labeling.md) |
 | `alarm_enrich` | GB28181 告警 → 直播通道 → 快照/片段 → 增强事件 | `gb28181`、`capture` | `alarm_enrich.*` | [alarm enrichment](../recipes/alarm-enrichment.md) |
 
 ## 分析（analyze）
@@ -63,7 +63,7 @@ LiveForge 把 AI 当作**外置能力平面**：服务器是媒体总线、策�
 
 - **配额**（`quota`）：按流键 glob 有序匹配租户，第一个匹配生效。并发推流/订阅在协议层拒绝；手动分析会话和出站语音呼叫返回 429；自动会话跳过并计数；截图产物按滚动窗口字节数限制。`GET /api/v1/quota/status` 报告用量。`quota.scope: cluster` 时节点间通过 `cluster.peers` 交换用量。
 - **隐私**（`privacy`）：自定义 RE2 规则加内置 `email`、`credit_card`、`ipv4`、`phone`，命中替换为 `[redacted:name]`，应用于转写文本和审核命中文本。每路流可为 `analyze`、`transcript`、`recording` 记录同意/拒绝；未记录时遵循 `privacy.consent.default`。脱敏是基于规则的最佳努力，不是命名实体识别。
-- **AIGC 标识**（`aigc`）：推流参数（`aigc=1` 及可选的 `aigc_label`、`aigc_generator`、`aigc_provider`、`aigc_content_id`）或 `PUT /api/v1/aigc/streams/{stream_key}`（`aigc:write`，审计）声明；关键帧注入 H.264/H.265 SEI；HLS 清单带 `CLASS="com.liveforge.aigc"` 的 `EXT-X-DATERANGE` 和 `EXT-X-SESSION-DATA`；fMP4 带 `urn:liveforge:aigc:2026` `emsg`。
+- **AIGC 标识**（`aigc`）：推流参数（`aigc=1` 及可选的 `aigc_label`、`aigc_generator`、`aigc_provider`、`aigc_content_id`、`aigc_template`、`aigc_disclosure` 和 GB 45438 字段覆盖）或 `PUT /api/v1/aigc/streams/{stream_key}`（`aigc:write`，审计）声明；`GET /api/v1/aigc/templates` 列出 `eu-ai-act-art50` 等模板（作为起点，不构成合规保证）；`aigc.format` 选择原生 `liveforge` 信封或按 GB 45438-2025 附录 E 形状的 `AIGC` 七字段对象（`gb45438`，写入 SEI、fMP4 `urn:liveforge:aigc:gb45438:2025` `emsg`、HLS 属性、录像 sidecar 与截图产物，标准原文未核实，不构成合规认证）；关键帧注入 H.264/H.265 SEI；入站 SEI（LiveForge 信封或任意 UUID 下的 GB 45438 文档）与 C2PA 清单存在性（`inbound_c2pa`，不解析不校验）暴露到流状态与 `on_aigc` 事件；HLS 清单带 `CLASS="com.liveforge.aigc"` 的 `EXT-X-DATERANGE` 和 `EXT-X-SESSION-DATA`；fMP4 带 `urn:liveforge:aigc:2026` 或 `urn:liveforge:aigc:gb45438:2025` `emsg`；烧录字幕的 AIGC cue 附带披露文本。
 
 ## 观众聊天（chat）
 

@@ -179,6 +179,7 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 		DurationMS:  artifact.DurationMS,
 		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
 		AIGC:        artifact.AIGC,
+		GB45438:     artifact.GB45438,
 		Error:       artifact.Error,
 		Truncated:   artifact.Truncated,
 	}

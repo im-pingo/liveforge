@@ -931,6 +931,13 @@ type AlarmEnrichBroadcastConfig struct {
 	Cooldown time.Duration `yaml:"cooldown"`
 }
 
+// AIGC output formats. liveforge is the native JSON envelope; gb45438 exports
+// the seven-field AIGC object shaped after GB 45438-2025 Appendix E.
+const (
+	AIGCFormatLiveForge = "liveforge"
+	AIGCFormatGB45438   = "gb45438"
+)
+
 // AIGCConfig controls stream-level AIGC (AI-generated content) labeling. A
 // declaration on a stream injects an implicit label into video keyframe SEI
 // and is advertised through the API, HLS playlists and webhooks. Inbound
@@ -941,6 +948,7 @@ type AIGCConfig struct {
 	ImplicitSEI   bool          `yaml:"implicit_sei"`
 	SEIInterval   time.Duration `yaml:"sei_interval"`
 	PublishParams bool          `yaml:"publish_params"`
+	Format        string        `yaml:"format"`
 }
 
 // QuotaConfig applies per-tenant limits to media and AI work. Tenants match

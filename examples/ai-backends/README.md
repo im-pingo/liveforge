@@ -545,7 +545,7 @@ self-tests; `pipecat_twilio_bot.py` is syntax-checked by `py_compile` only.
   0.6`, `action: event`).
 - `transcript` built from analysis events (search, VTT/SRT/JSON export,
   retention, and optional S3 archive), `capture`, and `aigc` labeling
-  (`implicit_sei` and `publish_params`).
+  (`implicit_sei`, `publish_params`, and `format: liveforge`).
 - `highlight` with rewind clips from `analysis`, `moderation`, and `alarm`
   events (`pre_roll`/`post_roll` 5s, 10s live clips, 30s cooldown, 24h
   retention) and `dvr` storing `live/*` segments under `/data/dvr` for 10m

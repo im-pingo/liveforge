@@ -27,11 +27,19 @@ const (
 // Publish parameter names accepted on EventPublish when publish_params is on.
 // aigc=1 activates the declaration; the aigc_* fields carry the label.
 const (
-	paramAIGC      = "aigc"
-	paramLabel     = "aigc_label"
-	paramGenerator = "aigc_generator"
-	paramProvider  = "aigc_provider"
-	paramContentID = "aigc_content_id"
+	paramAIGC              = "aigc"
+	paramLabel             = "aigc_label"
+	paramGenerator         = "aigc_generator"
+	paramProvider          = "aigc_provider"
+	paramContentID         = "aigc_content_id"
+	paramTemplate          = "aigc_template"
+	paramDisclosure        = "aigc_disclosure"
+	paramContentProducer   = "aigc_content_producer"
+	paramProduceID         = "aigc_produce_id"
+	paramReservedCode1     = "aigc_reserved_code1"
+	paramContentPropagator = "aigc_content_propagator"
+	paramPropagateID       = "aigc_propagate_id"
+	paramReservedCode2     = "aigc_reserved_code2"
 )
 
 // Module owns the AIGC labeling configuration, publish parameter parsing and
@@ -57,7 +65,7 @@ func (m *Module) Init(s *core.Server) error {
 	if cfg.Enabled {
 		slog.Info("enabled", "module", "aigc", "pattern", cfg.StreamPattern,
 			"implicit_sei", cfg.ImplicitSEI, "sei_interval", cfg.SEIInterval,
-			"publish_params", cfg.PublishParams)
+			"publish_params", cfg.PublishParams, "format", core.NormalizeAIGCFormat(cfg.Format))
 	} else {
 		slog.Info("disabled", "module", "aigc")
 	}
@@ -89,7 +97,7 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 	if !ok || stream.State() == core.StreamStateDestroying {
 		return nil
 	}
-	stream.SetAIGC(meta, core.AIGCDeclaredByPublish, injectionInterval(cfg))
+	stream.SetAIGCWithFormat(meta, core.AIGCDeclaredByPublish, injectionInterval(cfg), cfg.Format)
 	stream.EmitAIGCChange(core.AIGCDeclaredByPublish)
 	return nil
 }
@@ -162,13 +170,37 @@ func parsePublishParams(params map[string]string) (*core.AIGCMetadata, bool) {
 			meta.Provider = value
 		case paramContentID:
 			meta.ContentID = value
+		case paramTemplate:
+			meta.Template = value
+		case paramDisclosure:
+			meta.Disclosure = value
+		case paramContentProducer:
+			meta.GB45438.ContentProducer = value
+		case paramProduceID:
+			meta.GB45438.ProduceID = value
+		case paramReservedCode1:
+			meta.GB45438.ReservedCode1 = value
+		case paramContentPropagator:
+			meta.GB45438.ContentPropagator = value
+		case paramPropagateID:
+			meta.GB45438.PropagateID = value
+		case paramReservedCode2:
+			meta.GB45438.ReservedCode2 = value
 		}
 	}
 	if flagSet && !flagValue {
 		return nil, false
 	}
-	if !flagSet && strings.TrimSpace(meta.Label) == "" && strings.TrimSpace(meta.Generator) == "" &&
-		strings.TrimSpace(meta.Provider) == "" && strings.TrimSpace(meta.ContentID) == "" {
+	if strings.TrimSpace(meta.Template) != "" {
+		if !ApplyTemplate(&meta) {
+			meta.Template = ""
+		}
+	}
+	hasFields := strings.TrimSpace(meta.Label) != "" || strings.TrimSpace(meta.Generator) != "" ||
+		strings.TrimSpace(meta.Provider) != "" || strings.TrimSpace(meta.ContentID) != "" ||
+		strings.TrimSpace(meta.Template) != "" || strings.TrimSpace(meta.Disclosure) != "" ||
+		meta.GB45438 != (core.AIGCGB45438Override{})
+	if !flagSet && !hasFields {
 		return nil, false
 	}
 	return &meta, true
@@ -199,8 +231,10 @@ type Status struct {
 	ImplicitSEI     bool          `json:"implicit_sei"`
 	SEIInterval     time.Duration `json:"sei_interval"`
 	PublishParams   bool          `json:"publish_params"`
+	Format          string        `json:"format"`
 	DeclaredStreams int           `json:"declared_streams"`
 	InboundStreams  int           `json:"inbound_streams"`
+	C2PAStreams     int           `json:"c2pa_streams"`
 	InjectedTotal   uint64        `json:"injected_total"`
 	Streams         []StreamAIGC  `json:"streams"`
 }
@@ -220,6 +254,7 @@ func (m *Module) status() Status {
 		st.ImplicitSEI = cfg.ImplicitSEI
 		st.SEIInterval = cfg.SEIInterval
 		st.PublishParams = cfg.PublishParams
+		st.Format = core.NormalizeAIGCFormat(cfg.Format)
 	}
 	if m.server == nil {
 		return st
@@ -239,6 +274,9 @@ func (m *Module) status() Status {
 		}
 		if state.Inbound != nil {
 			st.InboundStreams++
+		}
+		if state.InboundC2PA {
+			st.C2PAStreams++
 		}
 		st.InjectedTotal += state.Injected
 		st.Streams = append(st.Streams, StreamAIGC{StreamKey: key, AIGC: state})

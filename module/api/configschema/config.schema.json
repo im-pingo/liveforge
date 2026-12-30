@@ -3591,7 +3591,7 @@
     "aigc": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Inbound labels published by the broadcaster are always parsed and exposed.",
+      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Declarations may carry an EU AI Act Article 50 disclosure template, explicit disclosure text, and GB 45438 export fields. Inbound labels and C2PA manifest presence published by the broadcaster are always parsed and exposed.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -3616,6 +3616,13 @@
         "publish_params": {
           "type": "boolean",
           "description": "Accept stream-level declarations from publish parameters such as aigc=1.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["liveforge", "gb45438"],
+          "default": "liveforge",
+          "description": "Metadata layout for declarations: liveforge (native JSON envelope) or gb45438 (seven-field AIGC object shaped after GB 45438-2025 Appendix E; a layout, not a compliance certification).",
           "x-liveforge-reload": "hot_reload"
         }
       }

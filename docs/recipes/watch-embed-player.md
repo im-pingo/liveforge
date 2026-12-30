@@ -86,13 +86,13 @@ To build a custom page, load the bundle and create a player directly:
 | `layer` | `auto` | WHEP simulcast layer: `auto`, `high`, `low`, or a RID |
 | `simulcastLayers` | empty | RIDs that enable the layer selector; changing it reconnects over WebRTC |
 | `authRequired` | `false` | Stop with the token-required message when `token` is empty |
-| `aigc` | none | `AIGCState` shown immediately as the AIGC badge |
+| `aigc` | none | `AIGCState` shown immediately as the AIGC badge, with the `disclosure` text on a second line when present |
 | `qoe` | `true` | Set `false` to disable quality beacons |
 | `qoeEndpoint` | `/api/v1/qoe` | Beacon URL |
 | `muted` | `true` | Start muted so browser autoplay policies allow playback |
 | `autoPlay` | `true` | Start playback in the constructor |
 
-The player tries WebRTC (WHEP with `mode=live`), then HLS (hls.js, or native HLS where supported), then HTTP-FLV (mpegts.js). Each attempt has a 15-second timeout. A WHEP offer requests video and audio; when the server answers `415` because the source audio codec cannot be offered, the player retries without audio. HLS playlist parsing also refreshes the AIGC badge from `EXT-X-SESSION-DATA` and `EXT-X-DATERANGE` (`com.liveforge.aigc.*`) entries.
+The player tries WebRTC (WHEP with `mode=live`), then HLS (hls.js, or native HLS where supported), then HTTP-FLV (mpegts.js). Each attempt has a 15-second timeout. A WHEP offer requests video and audio; when the server answers `415` because the source audio codec cannot be offered, the player retries without audio. HLS playlist parsing also refreshes the AIGC badge from `EXT-X-SESSION-DATA` and `EXT-X-DATERANGE` (`com.liveforge.aigc.*`) entries, including `format`, `template`, `disclosure`, and the `gb45438.*` fields; the disclosure text is shown beneath the label when the declaration or inbound metadata carries one.
 
 The built-in controls expose Play/Pause, Mute/Unmute, the simulcast layer selector, subtitle and audio track selectors when the browser or hls.js exposes tracks, an error overlay with Retry, and the active protocol badge. The returned player has `retry()` and `destroy()`. Utility exports are `LiveForgePlayer.version`, `create`, `withToken`, `parseAIGCMetadata`, `aigcFromState`, `streamKeyPath`, `resolveAuthority`, `buildBase`, and `Player`.
 

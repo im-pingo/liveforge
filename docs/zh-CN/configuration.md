@@ -121,6 +121,7 @@ privacy:
 aigc:
   enabled: true
   implicit_sei: true
+  format: liveforge
 ```
 
 所有 AI 模块默认关闭、有界、可外部管理；详见 [AI 运维指南](ai-operations.md) 和 [README 的 AI 架构与能力](../../README.zh-CN.md#ai-架构与能力)。

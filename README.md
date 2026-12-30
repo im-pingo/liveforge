@@ -137,7 +137,7 @@ A publish enters `core.StreamHub` once. AI modules attach consumers to that stre
 | `quota` | Ordered tenant limits and rolling cost metrics | none | `quota.*` | [tenant quotas](docs/recipes/tenant-quotas.md) |
 | `restream` | Multi-destination RTMP/RTMPS/SRT forwarding with platform presets, URL templates, backup failover, and dub-stream targeting | none | `restream.*` | [restream](docs/recipes/restream.md) |
 | `privacy` | PII redaction, per-stream AI consent, and optional consent persistence with export and erase | none | `privacy.*` | [privacy controls](docs/recipes/privacy-controls.md) |
-| `aigc` | Stream-level AIGC labels: publish-parameter or API declaration, keyframe SEI injection, inbound SEI parsing, HLS/fMP4 metadata, burn-in cue | none | `aigc.*` | [AIGC labeling](docs/recipes/aigc-labeling.md) |
+| `aigc` | Stream-level AIGC labels: publish-parameter or API declaration, EU AI Act Article 50 disclosure template, GB 45438 Appendix E metadata export, keyframe SEI injection, inbound SEI and C2PA manifest detection, HLS/fMP4 metadata, burn-in cue | none | `aigc.*` | [AIGC labeling](docs/recipes/aigc-labeling.md) |
 
 ### Analysis Paths
 
@@ -210,7 +210,7 @@ Every AI capability is manageable without touching the media plane.
 | Quota | `GET /api/v1/quota/status` | `server:read` |
 | Restream | `GET /api/v1/restream/status` | `server:read` |
 | Privacy | `GET /api/v1/privacy/status`, `GET, PUT, DELETE /api/v1/privacy/consent/{stream_key}` | `server:read`, `streams:read`, `privacy:manage` |
-| AIGC | `GET /api/v1/aigc/status`, `GET /api/v1/aigc/streams`, `GET, PUT, DELETE /api/v1/aigc/streams/{stream_key}` | `server:read`, `streams:read`, `aigc:write` |
+| AIGC | `GET /api/v1/aigc/status`, `GET /api/v1/aigc/templates`, `GET /api/v1/aigc/streams`, `GET, PUT, DELETE /api/v1/aigc/streams/{stream_key}` | `server:read`, `streams:read`, `aigc:write` |
 
 The MCP control plane at `POST /mcp` (protocol 2026-07-28, stateless Streamable HTTP) reuses the same bearer tokens and console sessions. Its tool set is built per request from the authenticated principal:
 
@@ -240,10 +240,11 @@ Resources expose streams, stream detail, transcripts, and captures as `liveforge
 
 `aigc` labels AI-generated streams without decoding media:
 
-- **Declaration**: publish parameters (`aigc=1` plus optional `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id`) or `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, audited). Declarations are bound to the publishing generation and clear when that publisher stops.
-- **Implicit SEI**: keyframes receive an H.264/H.265 `user_data_unregistered` SEI message (UUID `liveforgeAIGC\x00\x00\x01`, JSON envelope) at most once per `aigc.sei_interval`, reaching every remuxed output. Inbound keyframe SEI with the same UUID is parsed and exposed as `inbound` state and `on_aigc` events.
-- **Manifests and metadata**: HLS playlists carry `#EXT-X-PROGRAM-DATE-TIME` and `CLASS="com.liveforge.aigc"` `EXT-X-DATERANGE` tags; the master playlist carries `EXT-X-SESSION-DATA`; fMP4 outputs carry `emsg` events with scheme `urn:liveforge:aigc:2026`. The `burn_in` HLS variant prepends an AIGC label cue.
-- **Artifacts**: capture artifacts and recording metadata include the stream's `aigc` state at creation. See [AIGC labeling](docs/recipes/aigc-labeling.md).
+- **Declaration**: publish parameters (`aigc=1` plus optional `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id`, `aigc_template`, `aigc_disclosure`, and GB 45438 field overrides) or `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, audited). Declarations are bound to the publishing generation and clear when that publisher stops.
+- **Templates and formats**: `GET /api/v1/aigc/templates` lists disclosure presets such as `eu-ai-act-art50` (EU AI Act Article 50 wording; a starting point, not a compliance guarantee). `aigc.format` selects the native `liveforge` envelope or `gb45438`, a seven-field `AIGC` object shaped after GB 45438-2025 Appendix E written to SEI, fMP4 `emsg` (`urn:liveforge:aigc:gb45438:2025`), HLS attributes, recording sidecars, and capture artifacts.
+- **Implicit SEI**: keyframes receive an H.264/H.265 `user_data_unregistered` SEI message (UUID `liveforgeAIGC\x00\x00\x01`) at most once per `aigc.sei_interval`, reaching every remuxed output. Inbound keyframe SEI is parsed before injection: LiveForge envelopes, GB 45438 `AIGC` documents under any user-data UUID, and the presence of a C2PA manifest store (reported as `inbound_c2pa`, not validated) are exposed on stream state and `on_aigc` events.
+- **Manifests and metadata**: HLS playlists carry `#EXT-X-PROGRAM-DATE-TIME` and `CLASS="com.liveforge.aigc"` `EXT-X-DATERANGE` tags; the master playlist carries `EXT-X-SESSION-DATA`; fMP4 outputs carry `emsg` events. The `burn_in` HLS variant prepends an AIGC label cue with an optional disclosure line.
+- **Artifacts**: capture artifacts and recording metadata include the stream's `aigc` state at creation and, in `gb45438` format, the seven-field `AIGC` document. See [AIGC labeling](docs/recipes/aigc-labeling.md).
 
 ### Cluster Behavior
 
@@ -273,6 +274,7 @@ privacy:
 aigc:
   enabled: true
   implicit_sei: true
+  format: liveforge
 ```
 
 FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts, recording and DVR files, and voice recordings.

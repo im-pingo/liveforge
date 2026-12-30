@@ -1141,10 +1141,31 @@ paths:
       tags: [aigc]
       operationId: getAIGCStatus
       summary: Read AIGC labeling status
-      description: Requires aigc.enabled. Reports the labeling configuration, declared and inbound stream counts, injected SEI total, and per-stream AIGC state.
+      description: Requires aigc.enabled. Reports the labeling configuration (including format), declared, inbound, and C2PA-detected stream counts, injected SEI total, and per-stream AIGC state.
       x-liveforge-permission: server:read
       responses:
         '200': {description: AIGC labeling status., content: {application/json: {schema: {$ref: '#/components/schemas/AIGCStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/templates:
+    get:
+      tags: [aigc]
+      operationId: listAIGCTemplates
+      summary: List AIGC disclosure templates
+      description: Requires aigc.enabled. Returns the preset disclosure templates (for example eu-ai-act-art50 for EU AI Act Article 50 transparency wording). Presets are starting points, not a compliance guarantee.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Disclosure templates.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items: {$ref: '#/components/schemas/AIGCTemplate'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -1153,7 +1174,7 @@ paths:
       tags: [aigc]
       operationId: listAIGCStreams
       summary: List streams carrying AIGC state
-      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label.
+      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label or a detected C2PA manifest.
       x-liveforge-permission: streams:read
       responses:
         '200':
@@ -1189,7 +1210,7 @@ paths:
       tags: [aigc]
       operationId: setStreamAIGC
       summary: Declare an AIGC label for one stream
-      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. Recorded in the audit log.
+      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. template fills label and disclosure when those are empty; an unknown template returns 400. Recorded in the audit log.
       x-liveforge-permission: aigc:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -3350,19 +3371,65 @@ components:
         generator: {type: string, maxLength: 256}
         provider: {type: string, maxLength: 256}
         content_id: {type: string, maxLength: 256}
+        template: {type: string, maxLength: 256, description: Canonical disclosure template identifier, for example eu-ai-act-art50.}
+        disclosure: {type: string, maxLength: 256, description: Explicit disclosure text shown in overlays, playlist metadata, and webhook state.}
+        gb45438: {$ref: '#/components/schemas/AIGCGB45438Override'}
+    AIGCGB45438Override:
+      type: object
+      description: Optional GB 45438 field overrides attached to a declaration. Empty fields fall back to values derived from the declaration.
+      properties:
+        Label: {type: string, maxLength: 256}
+        ContentProducer: {type: string, maxLength: 256}
+        ProduceID: {type: string, maxLength: 256}
+        ReservedCode1: {type: string, maxLength: 256}
+        ContentPropagator: {type: string, maxLength: 256}
+        PropagateID: {type: string, maxLength: 256}
+        ReservedCode2: {type: string, maxLength: 256}
+    AIGCGB45438Metadata:
+      type: object
+      description: Seven-field AIGC metadata object shaped after GB 45438-2025 Appendix E. All seven fields are always emitted; the standard text is not verified and Label values are not enumerated, so this is a metadata layout, not a compliance certification.
+      required: [Label, ContentProducer, ProduceID, ReservedCode1, ContentPropagator, PropagateID, ReservedCode2]
+      properties:
+        Label: {type: string, maxLength: 256}
+        ContentProducer: {type: string, maxLength: 256}
+        ProduceID: {type: string, maxLength: 256}
+        ReservedCode1: {type: string, maxLength: 256}
+        ContentPropagator: {type: string, maxLength: 256}
+        PropagateID: {type: string, maxLength: 256}
+        ReservedCode2: {type: string, maxLength: 256}
+    AIGCGB45438Document:
+      type: object
+      description: GB 45438 export layout written to recording sidecars, capture artifacts, and gb45438 fMP4 emsg data.
+      required: [AIGC]
+      properties:
+        AIGC: {$ref: '#/components/schemas/AIGCGB45438Metadata'}
+    AIGCTemplate:
+      type: object
+      required: [id, regulation, description, label, disclosure]
+      properties:
+        id: {type: string, example: eu-ai-act-art50}
+        regulation: {type: string, example: EU AI Act Article 50}
+        description: {type: string}
+        label: {type: string, example: AI-generated}
+        disclosure: {type: string, example: This content has been artificially generated or manipulated.}
     AIGCState:
       type: object
-      description: Declared and inbound AIGC label state for one stream.
+      description: Declared and inbound AIGC label state for one stream, plus C2PA manifest presence detection.
       properties:
         declared: {$ref: '#/components/schemas/AIGCMetadata'}
         declared_by: {type: string, enum: [api, publish]}
         declared_at: {type: string, format: date-time}
+        format: {type: string, enum: [liveforge, gb45438], description: Export layout of the declaration.}
         implicit: {type: boolean}
         injected: {type: integer}
         last_injected_dts_ms: {type: integer, format: int64}
         inbound: {$ref: '#/components/schemas/AIGCMetadata'}
         inbound_at: {type: string, format: date-time}
         inbound_dts_ms: {type: integer, format: int64}
+        inbound_format: {type: string, enum: [liveforge, gb45438], description: Detected layout of the inbound label.}
+        inbound_c2pa: {type: boolean, description: A C2PA manifest store was present in publisher keyframe SEI; presence only, not parsed or validated.}
+        inbound_c2pa_at: {type: string, format: date-time}
+        inbound_c2pa_dts_ms: {type: integer, format: int64}
     StreamAIGC:
       type: object
       properties:
@@ -3376,18 +3443,24 @@ components:
         implicit_sei: {type: boolean}
         sei_interval: {type: string}
         publish_params: {type: boolean}
+        format: {type: string, enum: [liveforge, gb45438]}
         declared_streams: {type: integer}
         inbound_streams: {type: integer}
+        c2pa_streams: {type: integer, description: Streams where a C2PA manifest store was detected in keyframe SEI.}
         injected_total: {type: integer, format: int64}
         streams: {type: array, items: {$ref: '#/components/schemas/StreamAIGC'}}
     AIGCDeclaration:
       type: object
       additionalProperties: false
+      description: 'Declaration body for PUT /api/v1/aigc/streams/{streamKey}; unknown fields and bodies over 4 KiB are rejected. An unknown template returns 400 with {"error": "unknown AIGC template"}.'
       properties:
         label: {type: string, maxLength: 256}
         generator: {type: string, maxLength: 256}
         provider: {type: string, maxLength: 256}
         content_id: {type: string, maxLength: 256}
+        template: {type: string, maxLength: 256, description: Disclosure template identifier; fills label and disclosure when those are empty.}
+        disclosure: {type: string, maxLength: 256}
+        gb45438: {$ref: '#/components/schemas/AIGCGB45438Override'}
     PrivacyStatus:
       type: object
       properties:

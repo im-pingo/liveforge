@@ -88,7 +88,7 @@ flowchart LR
 - `blur` 审核动作需要解码，进程内不实现；支持 `mute`、`cut`、`slate` 与 `stream.delay_ms` 播前延迟。
 - 转写与同意记录默认在内存中、按进程保存（可选用 file/S3 持久化）。
 - WHIP 遵循 RFC 9725，WHEP 遵循 draft-ietf-wish-whep-05；ICE restart、`Link rel="ice-server"` 和 answer 之后的服务端 trickle 未实现。
-- Media over QUIC 和 C2PA 直播视频仅在观察列表中。
+- Media over QUIC 和 C2PA 直播视频签名仅在观察列表中；`aigc` 模块只检测入站关键帧 SEI 中是否存在 C2PA 清单，不签名也不校验。
 
 ## 代码导航
 

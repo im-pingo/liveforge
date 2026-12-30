@@ -714,14 +714,21 @@ privacy:
 # parameters or PUT /api/v1/aigc/streams/{stream_key}; declared labels are
 # injected as keyframe H.264/H.265 user_data_unregistered SEI, carried in HLS
 # (EXT-X-PROGRAM-DATE-TIME, EXT-X-DATERANGE, EXT-X-SESSION-DATA) and fMP4 emsg,
-# and copied into capture and recording metadata. enabled requires a restart;
-# the remaining fields are hot.
+# and copied into capture and recording metadata. Declarations can apply an
+# EU AI Act Article 50 disclosure template (GET /api/v1/aigc/templates), add
+# explicit disclosure text, and export the seven-field AIGC object shaped
+# after GB 45438-2025 Appendix E (format: gb45438; not a compliance
+# certification). Inbound labels and C2PA manifest presence in keyframe SEI
+# are detected and exposed on stream state. enabled requires a restart; the
+# remaining fields are hot.
 aigc:
     enabled: false
     stream_pattern: "*"
     implicit_sei: true
     sei_interval: 2s
     publish_params: true
+    # liveforge (native JSON envelope) or gb45438 (GB 45438 export layout).
+    format: liveforge
 dvr:
     enabled: false
     # local keeps segments under path; s3 uploads segments to storage.s3 and

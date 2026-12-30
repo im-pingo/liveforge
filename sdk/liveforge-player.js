@@ -24,10 +24,12 @@
   var STYLE_TEXT = [
     ".lf-player{position:relative;width:100%;height:100%;min-height:160px;background:#000;color:#e6edf3;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,\"Helvetica Neue\",Arial,sans-serif;border-radius:inherit}",
     ".lf-player video.lf-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}",
-    ".lf-player .lf-aigc{position:absolute;top:12px;left:12px;z-index:3;display:flex;align-items:center;gap:6px;max-width:calc(100% - 24px);padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.4);color:#fff;font-size:12px;font-weight:600;line-height:1.4;pointer-events:auto;cursor:default}",
+    ".lf-player .lf-aigc{position:absolute;top:12px;left:12px;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:calc(100% - 24px);padding:4px 10px;border-radius:12px;background:rgba(0,0,0,.74);border:1px solid rgba(255,255,255,.4);color:#fff;font-size:12px;font-weight:600;line-height:1.4;pointer-events:auto;cursor:default}",
     ".lf-player .lf-aigc[hidden]{display:none}",
     ".lf-player .lf-aigc-dot{flex:none;width:8px;height:8px;border-radius:50%;background:#f0b429}",
     ".lf-player .lf-aigc-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".lf-player .lf-aigc-disclosure{flex-basis:100%;font-weight:400;font-size:11px;line-height:1.35;white-space:normal}",
+    ".lf-player .lf-aigc-disclosure[hidden]{display:none}",
     ".lf-player .lf-status{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;text-align:center;background:rgba(0,0,0,.6);color:#e6edf3;font-size:14px;line-height:1.5}",
     ".lf-player .lf-status[hidden]{display:none}",
     ".lf-player .lf-status.lf-error{color:#ffb4ab}",
@@ -110,7 +112,7 @@
   // master playlist (EXT-X-SESSION-DATA and EXT-X-DATERANGE).
   function parseAIGCMetadata(playlistText) {
     var meta = null;
-    var fields = { "label": "label", "source": "source", "generator": "generator", "provider": "provider", "content-id": "contentId" };
+    var fields = { "label": "label", "source": "source", "format": "format", "generator": "generator", "provider": "provider", "content-id": "contentId", "template": "template", "disclosure": "disclosure" };
     var lines = String(playlistText || "").split(/\r?\n/);
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i].trim();
@@ -130,13 +132,21 @@
           if (!meta) meta = {};
           if (!meta.label && range["X-LIVEFORGE-AIGC-LABEL"]) meta.label = range["X-LIVEFORGE-AIGC-LABEL"];
           if (!meta.source && range["X-LIVEFORGE-AIGC-SOURCE"]) meta.source = range["X-LIVEFORGE-AIGC-SOURCE"];
+          if (!meta.format && range["X-LIVEFORGE-AIGC-FORMAT"]) meta.format = range["X-LIVEFORGE-AIGC-FORMAT"];
           if (!meta.generator && range["X-LIVEFORGE-AIGC-GENERATOR"]) meta.generator = range["X-LIVEFORGE-AIGC-GENERATOR"];
           if (!meta.provider && range["X-LIVEFORGE-AIGC-PROVIDER"]) meta.provider = range["X-LIVEFORGE-AIGC-PROVIDER"];
           if (!meta.contentId && range["X-LIVEFORGE-AIGC-CONTENT-ID"]) meta.contentId = range["X-LIVEFORGE-AIGC-CONTENT-ID"];
+          if (!meta.template && range["X-LIVEFORGE-AIGC-TEMPLATE"]) meta.template = range["X-LIVEFORGE-AIGC-TEMPLATE"];
+          if (!meta.disclosure && range["X-LIVEFORGE-AIGC-DISCLOSURE"]) meta.disclosure = range["X-LIVEFORGE-AIGC-DISCLOSURE"];
         }
       }
     }
-    if (meta && !meta.label) meta.label = AIGC_DEFAULT_LABEL;
+    if (meta) {
+      if (!meta.label) meta.label = AIGC_DEFAULT_LABEL;
+      if (!meta.format) meta.format = "";
+      if (!meta.template) meta.template = "";
+      if (!meta.disclosure) meta.disclosure = "";
+    }
     return meta;
   }
 
@@ -148,12 +158,19 @@
     var source = declared || inbound;
     if (!source && !state.implicit) return null;
     source = source || {};
-    if (!source.label && !source.generator && !source.provider && !source.content_id && !state.implicit) return null;
+    if (!source.label && !source.generator && !source.provider && !source.content_id &&
+        !source.template && !source.disclosure && !state.implicit) return null;
+    var format = "";
+    if (declared) format = state.format || "";
+    else if (inbound) format = state.inbound_format || "";
     return {
       label: source.label || AIGC_DEFAULT_LABEL,
       generator: source.generator || "",
       provider: source.provider || "",
       contentId: source.content_id || "",
+      template: source.template || "",
+      disclosure: source.disclosure || "",
+      format: format,
       source: declared ? "declared" : (inbound ? "inbound" : "implicit")
     };
   }
@@ -432,9 +449,13 @@
     aigc.appendChild(el("span", "lf-aigc-dot"));
     var aigcText = el("span", "lf-aigc-text");
     aigc.appendChild(aigcText);
+    var aigcDisclosure = el("span", "lf-aigc-disclosure");
+    aigcDisclosure.hidden = true;
+    aigc.appendChild(aigcDisclosure);
     root.appendChild(aigc);
     this.aigcEl = aigc;
     this.aigcTextEl = aigcText;
+    this.aigcDisclosureEl = aigcDisclosure;
 
     var status = el("div", "lf-status");
     var statusText = el("span", "lf-status-text");
@@ -757,6 +778,11 @@
     if (meta.generator) detail.push(meta.generator);
     if (meta.contentId) detail.push("ID " + meta.contentId);
     this.aigcTextEl.textContent = meta.label || AIGC_DEFAULT_LABEL;
+    if (this.aigcDisclosureEl) {
+      var disclosure = meta.disclosure || "";
+      this.aigcDisclosureEl.textContent = disclosure;
+      this.aigcDisclosureEl.hidden = !disclosure;
+    }
     this.aigcEl.title = "AI-generated content" + (detail.length ? ": " + detail.join(" · ") : "");
     this.aigcEl.hidden = false;
   };

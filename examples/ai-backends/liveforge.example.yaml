@@ -234,12 +234,15 @@ privacy:
 aigc:
     # Streams can declare AI-generated content through publish parameters or
     # PUT /api/v1/aigc/streams/{stream_key}; declarations are carried as
-    # keyframe SEI and playlist metadata.
+    # keyframe SEI and playlist metadata. format gb45438 exports the
+    # seven-field AIGC object shaped after GB 45438-2025 Appendix E instead of
+    # the native liveforge JSON envelope.
     enabled: true
     stream_pattern: "*"
     implicit_sei: true
     sei_interval: 2s
     publish_params: true
+    format: liveforge
 
 chat:
     # Viewer chat over WebSocket at /chat/{stream_key}: messages, likes, and a

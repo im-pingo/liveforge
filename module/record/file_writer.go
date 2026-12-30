@@ -541,6 +541,7 @@ func (w *FileWriter) openFile() error {
 	}
 	if w.aigcSource != nil {
 		info.AIGC = w.aigcSource()
+		info.GB45438 = info.AIGC.GB45438Document()
 	}
 	object, err := w.storage.Create(context.Background(), id, info)
 	if err != nil {

@@ -482,6 +482,11 @@ func ValidateAIGCConfig(cfg AIGCConfig) error {
 	if cfg.ImplicitSEI && (cfg.SEIInterval < 100*time.Millisecond || cfg.SEIInterval > time.Minute) {
 		return fmt.Errorf("aigc.sei_interval must be between 100ms and 1m")
 	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Format)) {
+	case "", AIGCFormatLiveForge, AIGCFormatGB45438:
+	default:
+		return fmt.Errorf("aigc.format must be liveforge or gb45438")
+	}
 	return nil
 }
 

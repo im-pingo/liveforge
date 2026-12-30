@@ -100,7 +100,7 @@ LiveForge 把 AI 当作外置能力平面：服务器是媒体总线、策略点
 - **转写与观众侧文本（transcript）**：滚动转写（支持 WebVTT 与 SRT 导出、跨流全文搜索 `GET /api/v1/transcripts/search`、保留期与 S3 归档）、HLS WebVTT 字幕、配音音轨、烧录字幕、fMP4 定时元数据与 WebRTC DataChannel 元数据。
 - **语音 AI（voiceai）**：SIP 通话与双向语音后端的桥接，支持打断、转写与 AIGC 语音提示。
 - **观众聊天（chat）**：每条流的 WebSocket 聊天室（`GET /chat/{stream_key}`，自鉴权），支持消息、点赞、机器人与系统消息、置顶商品卡片、open/signed 访问与聊天令牌（`POST /api/v1/chat/tokens`）、外置审核分类器（`chat.moderation.endpoint`）与隐私脱敏，并通过 `on_chat_message`（需显式订阅）Webhook 触发外置聊天机器人；观看页在有聊天时显示聊天面板。详见 [观众聊天](docs/recipes/viewer-chat.md)（英文）。
-- **配额、隐私与 AIGC 标识**：租户配额与成本指标、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数）。
+- **配额、隐私与 AIGC 标识**：租户配额与成本指标、隐私脱敏与同意记录、AIGC 标识（SEI 与推流参数、EU AI Act 第 50 条披露模板、按 GB 45438-2025 附录 E 形状的 `AIGC` 七字段元数据导出、入站 SEI 与 C2PA 清单存在性检测）。
 - **多目的地转推（restream）**：把推流原样转发到外部 RTMP、RTMPS、SRT 目的地，支持平台预设（YouTube、Twitch、Facebook）、URL 模板、备用地址故障切换和配音流定向；租户 `max_restream_destinations` 限制每条流的目的地数量。详见 [restream](docs/recipes/restream.md)。
 - **控制面**：REST API、MCP 控制面（Agent 可检查流并受审计地控制推流）以及 Webhook 通知（通用 JSON、Slack、飞书、钉钉、企业微信模板）。
 

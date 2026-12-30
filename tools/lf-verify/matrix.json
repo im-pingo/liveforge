@@ -103,6 +103,22 @@
       {
         "package": "github.com/im-pingo/liveforge/module/httpstream",
         "test": "TestHLSPlaylistEmitsProgramDateTimeAndAIGCDateRange"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/aigc",
+        "test": "TestAIGCTemplatesAPI"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/aigc",
+        "test": "TestAIGCDeclarationAPITemplateAndFormat"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/httpstream",
+        "test": "TestTimedEventsBetweenGB45438Emsg"
+      },
+      {
+        "package": "github.com/im-pingo/liveforge/module/record",
+        "test": "TestRecordSessionExportsGB45438Metadata"
       }
     ],
     "cluster": [

@@ -437,6 +437,7 @@ func defaults() *Config {
 			ImplicitSEI:   true,
 			SEIInterval:   2 * time.Second,
 			PublishParams: true,
+			Format:        AIGCFormatLiveForge,
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
