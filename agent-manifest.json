@@ -22,6 +22,8 @@
     "migration": "docs/migrate-from-srs-mediamtx.md",
     "chinese_readme": "README.zh-CN.md",
     "chinese_docs": "docs/zh-CN/",
+    "japanese_readme": "README.ja.md",
+    "japanese_docs": "docs/ja/",
     "deploy_helm": "deploy/helm/liveforge/README.md",
     "deploy_kubernetes": "deploy/k8s/README.md",
     "deploy_systemd": "deploy/systemd/README.md",
@@ -29,6 +31,9 @@
     "roadmap": "ROADMAP.md",
     "editions": "docs/editions.md",
     "releases": "docs/releases.md",
+    "showcase": "docs/showcase.md",
+    "module_development": "docs/recipes/module-development.md",
+    "demo_site": "examples/demo-site/README.md",
     "changelog": "CHANGELOG.md",
     "contributing": "CONTRIBUTING.md",
     "security": "SECURITY.md",
@@ -1527,6 +1532,7 @@
     "docs/recipes/vertical-reframing.md",
     "docs/recipes/viewer-chat.md",
     "docs/recipes/voice-agent-quickstart.md",
-    "docs/recipes/audit-siem.md"
+    "docs/recipes/audit-siem.md",
+    "docs/recipes/module-development.md"
   ]
 }

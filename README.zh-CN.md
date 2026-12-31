@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml/badge.svg)](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml)
 
-[README.md](README.md)（English） · [完整中文文档](docs/zh-CN/README.md)
+[README.md](README.md)（English） · [日本語](README.ja.md) · [完整中文文档](docs/zh-CN/README.md)
 
 </div>
 
@@ -188,11 +188,13 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 
 - [完整中文文档](docs/zh-CN/README.md)（快速上手 / 指南 / 操作手册 / 参考 / 概念）
 - [英文文档索引](docs/README.md)
+- [日文文档](docs/ja/README.md)（[README.ja.md](README.ja.md)）
 - 指南：[部署](docs/zh-CN/deployment.md)、[控制台](docs/zh-CN/console.md)、[配置](docs/zh-CN/configuration.md)、[AI 运维](docs/zh-CN/ai-operations.md)、[从 SRS/MediaMTX 迁移](docs/zh-CN/migrate-from-srs-mediamtx.md)、[常见问题与故障排查](docs/zh-CN/faq.md)
 - 操作手册（英文，`docs/recipes/`）：[运行时配置源](docs/recipes/runtime-config-sources.md)、[鉴权与 TLS](docs/recipes/auth-and-tls.md)、[录像与 DVR](docs/recipes/recording-dvr-management.md)、[回放库与分享链接](docs/recipes/replay-library.md)、[SIP 网关](docs/recipes/sipgateway-management.md)、[协议测试台](docs/recipes/protocol-test-lab.md)、[集群中继](docs/recipes/cluster-relay-operations.md)、[多目的地转推](docs/recipes/restream.md)、[排播与 EPG](docs/recipes/playout.md)、[多租户计费](docs/recipes/billing.md)、[RBAC 与审计](docs/recipes/rbac-audit.md)、[审计导出到 SIEM](docs/recipes/audit-siem.md)、[MCP 控制面](docs/recipes/mcp-control-plane.md)、[MCP 网关与多 Agent 协作](docs/recipes/mcp-gateway.md)、[媒体分析](docs/recipes/analysis-backend.md)、[控制台 AI 工作区](docs/recipes/console-ai-operations.md)、[可观测性](docs/recipes/observability.md)、[观看页/播放器/SDK](docs/recipes/watch-embed-player.md)、[内容保护](docs/recipes/content-protection.md)、[Kubernetes Operator](docs/recipes/kubernetes-operator.md)、[参考 AI 后端](docs/recipes/ai-backend-examples.md)、[语音 Agent 五分钟上手](docs/recipes/voice-agent-quickstart.md)、[Webhook 通知](docs/recipes/notifications.md)、[发布验证](docs/recipes/release-verification.md) 等
 - 参考：[REST API（OpenAPI 3.1）](docs/api/openapi.yaml)、[配置 Schema](docs/config/config.schema.json)、[示例配置](configs/liveforge.yaml)
 - 面向编码 Agent：[AGENTS.md](AGENTS.md)、[agent-manifest.json](agent-manifest.json)、[llms.txt](llms.txt)、[llms-full.txt](llms-full.txt)、[LiveForge Agent Skill](skills/liveforge/SKILL.md)
 - 版本与路线：[开源与企业版边界](docs/editions.md)、[路线图](ROADMAP.md)、[版本发布说明](docs/releases.md)
+- 展示与模块：[参考模式](docs/showcase.md)、[模块开发指南](docs/recipes/module-development.md)、[本地演示站点](examples/demo-site/README.md)
 
 ## 社区
 
@@ -202,6 +204,7 @@ ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$T
 - 版本历史：[CHANGELOG.md](CHANGELOG.md)、[版本发布说明](docs/releases.md)
 - 路线图：[ROADMAP.md](ROADMAP.md)（含评估中与不计划的内容）；开源与企业版边界：[docs/editions.md](docs/editions.md)
 - 问题与建议：使用仓库的 [Issue 模板](.github/ISSUE_TEMPLATE) 提交 Bug 报告或功能请求
+- 日文文档：[README.ja.md](README.ja.md)、[docs/ja/README.md](docs/ja/README.md)
 
 ## 许可证
 

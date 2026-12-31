@@ -2,7 +2,7 @@
 
 > Source-aligned project status. Update this file only after implementation and a passing verification path exist.
 >
-> Last updated: 2026-12-30
+> Last updated: 2026-12-31
 
 ## Current Status
 
@@ -330,6 +330,8 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 | Automatic highlight clips | `module/highlight/module_test.go` (`TestOnAnalysisTriggersRewindWindow`, `TestOnModerationTriggerAndLiveFallback`, `TestRunJobRewindSuccess`, `TestAPIListGetStatus`, `TestHighlightEventEmittedToBus`), `module/highlight/store_test.go`, `module/capture/rewind_service_test.go`, `config/highlight_test.go`, `module/api/console_highlights_test.go`, and `docs/recipes/ai-highlights.md` |
 | Viewer chat, moderation, chat bots, and watch-page chat panel | `module/chat/module_test.go`, `module/chat/hub_test.go`, `module/api/watch_chat_test.go`, `module/api/console_chat_test.go`, `sdk/chat_client_script_test.go`, `examples/ai-backends/tests/test_chat_bot.py`, and `docs/recipes/viewer-chat.md` |
 | Transcript search, SubRip export, transcript insights, translated subtitles, AI participant publisher, multi-camera layout compositor, danmaku bridge, and ASR/dub/reframe/summarize/translate/layout examples | `module/transcript/module_test.go`, `module/transcript/insights_test.go` (`TestValidateInsightRequest`, `TestModuleInsightAPI`, `TestTranscriptPersistInsightAcrossRestart`, `TestTranscriptInsightPersistFailures`), `examples/ai-backends/tests/test_asr_backend.py`, `examples/ai-backends/tests/test_dub_backend.py`, `examples/ai-backends/tests/test_reframe_backend.py`, `examples/ai-backends/tests/test_summarize_backend.py`, `examples/ai-backends/tests/test_translate_subtitles.py`, `examples/ai-backends/tests/test_avatar_publisher.py`, `examples/ai-backends/tests/test_layout_compositor.py`, `examples/ai-backends/tests/test_danmaku_bridge.py`, `config/examples_test.go` (`TestAIExampleConfigLoads`, `TestAIExampleComposeStack`), `docs/recipes/vertical-reframing.md`, `docs/recipes/translated-subtitles.md`, `docs/recipes/ai-participant.md`, `docs/recipes/multicamera-layout.md`, and `docs/recipes/danmaku-bridge.md` |
+| Module development guide and example | `examples/modules/logpublisher/module_test.go` (`TestModuleCountsPublishLifecycle`), `config/docs_ecosystem_test.go` (`TestModuleDevelopmentDocumentContract`, `TestExampleModuleContract`), `examples/modules/logpublisher/module.go`, and `docs/recipes/module-development.md` |
+| Reference patterns, demo site, and Japanese documentation | `config/docs_ecosystem_test.go` (`TestShowcaseDocumentContract`, `TestDemoSiteContract`, `TestJapaneseDocumentationContract`, `TestEcosystemDocsAreLinked`, `TestAgentManifestReferencesEcosystemDocs`), `docs/showcase.md`, `examples/demo-site/`, `README.ja.md`, and `docs/ja/` |
 | Enterprise sign-in: API keys, TOTP MFA, OIDC SSO, tenant principals, and quota persistence | `config/api_auth_test.go` (`TestValidateAPIAuthConfigAcceptsEnterpriseSettings`, `TestValidateAPIAuthConfigRequiresStatePathForStatefulAuth`, `TestValidateAPIOIDCConfig`, `TestValidateQuotaPersistConfig`), `config/runtime/auth_classify_test.go`, `module/api/apikeys_test.go` (`TestAPIKeyHTTPLifecycle`, `TestAPIKeyRoleEscalationAndTenantBinding`), `module/api/mfa_test.go`, `module/api/totp_test.go`, `module/api/oidc_test.go` (`TestOIDCSSOLoginFlowIssuesSession`, `TestOIDCKeyRotationRefetchesJWKS`), `module/api/authstate_test.go`, `module/api/tenancy_test.go`, `module/api/security_status_test.go`, `module/api/registered_security_test.go`, `module/api/console_enterprise_test.go`, `module/quota/persist_test.go`, and `docs/recipes/auth-and-tls.md`, `docs/recipes/rbac-audit.md`, `docs/recipes/tenant-quotas.md` |
 
 ## Operations Documentation
@@ -369,6 +371,9 @@ CGO_ENABLED=1 go test -tags audiocodec -race \
 - Documentation index: `docs/README.md`
 - Quickstart, FAQ, and SRS/MediaMTX migration: `docs/quickstart.md`, `docs/faq.md`, `docs/migrate-from-srs-mediamtx.md`
 - Simplified Chinese documentation: `README.zh-CN.md`, `docs/zh-CN/`
+- Japanese documentation: `README.ja.md`, `docs/ja/`
+- Reference patterns and local demo site: `docs/showcase.md`, `examples/demo-site/README.md`
+- Module development (`core.Module` contract, hooks, reload interfaces, management endpoints, and `examples/modules/logpublisher`): `docs/recipes/module-development.md`
 - Deployment assets: `deploy/helm/liveforge/README.md`, `deploy/k8s/README.md`, `deploy/systemd/README.md`, `deploy/compose/README.md`
 - Community files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`
 

@@ -84,6 +84,17 @@ GitHub release notes contain the full merged pull request list for each tag.
   advertised tools cover. `docs/recipes/mcp-gateway.md` covers reverse proxy
   and OAuth 2.1 topology, proxy header and SSE requirements, and per-agent
   tokens; LiveForge itself does not host a gateway or cloud service.
+- Module development guide and example: `docs/recipes/module-development.md`
+  documents the `core.Module` interface, hook registration, optional reload
+  interfaces, and management endpoints, with a runnable
+  `examples/modules/logpublisher` module and tests; modules are compiled in
+  and there is no out-of-tree plugin loading.
+- Reference patterns and local demo site: `docs/showcase.md` maps deployment
+  patterns to existing recipes and examples and states that they are
+  reference patterns, not customer deployments; `examples/demo-site/` is a
+  local-only page that loads the official player from `/sdk/`.
+- Japanese documentation: `README.ja.md`, `docs/ja/README.md`, and
+  `docs/ja/quickstart.md`.
 
 ### Changed
 

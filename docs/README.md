@@ -1,6 +1,6 @@
 # LiveForge Documentation
 
-This index organizes the repository documentation into five sections: **Quickstart**, **Guides**, **Recipes**, **Reference**, and **Concepts**. Recipes are focused, runnable walkthroughs kept next to the source and checked in CI. Primary guides are also available in Simplified Chinese under [`docs/zh-CN/`](zh-CN/README.md) and in [`README.zh-CN.md`](../README.zh-CN.md).
+This index organizes the repository documentation into five sections: **Quickstart**, **Guides**, **Recipes**, **Reference**, and **Concepts**. Recipes are focused, runnable walkthroughs kept next to the source and checked in CI. Primary guides are also available in Simplified Chinese under [`docs/zh-CN/`](zh-CN/README.md) and in [`README.zh-CN.md`](../README.zh-CN.md), and in Japanese under [`docs/ja/`](ja/README.md) and [`README.ja.md`](../README.ja.md).
 
 ## Quickstart
 
@@ -13,6 +13,7 @@ Get a server running, publish one stream, and play it back.
 | [Local Docker Compose](recipes/docker-local.md) | Build from source or run a released image |
 | [RTMP playback troubleshooting](recipes/rtmp-to-hls.md) | First stream, preview listeners, browser playback issues |
 | [中文快速上手](zh-CN/quickstart.md) | Chinese version of the five-minute path |
+| [日本語クイックスタート](ja/quickstart.md) | Japanese version of the five-minute path |
 
 ## Guides
 
@@ -65,6 +66,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | [WHIP Simulcast](recipes/whip-simulcast.md) | RID layers and WHEP layer selection |
 | [WHIP H.265 + Opus playback](recipes/whip-h265-opus-playback.md) | HEVC/Opus bridging across outputs |
 | [GB28181 voice broadcast and cascade](recipes/gb28181-voice-broadcast-cascade.md) | Speaker broadcast and upper-platform cascade |
+| [Module development](recipes/module-development.md) | `core.Module` contract, hooks, optional reload interfaces, management endpoints, and `examples/modules/logpublisher` |
 
 Chinese guides: [部署指南](zh-CN/deployment.md), [控制台指南](zh-CN/console.md), [配置指南](zh-CN/configuration.md), [AI 运维](zh-CN/ai-operations.md), [从 SRS/MediaMTX 迁移](zh-CN/migrate-from-srs-mediamtx.md).
 
@@ -101,6 +103,8 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | [Roadmap](../ROADMAP.md), [Open-source core and commercial offerings](editions.md), [Release notes and versioning](releases.md) | What is planned, the OSS and commercial boundary, versioning, and the deprecation policy |
 | [Contributing](../CONTRIBUTING.md), [Security policy](../SECURITY.md), [Code of Conduct](../CODE_OF_CONDUCT.md) | Community and vulnerability reporting |
 | [常见问题与故障排查](zh-CN/faq.md) | Chinese FAQ |
+| [Showcase](showcase.md) | Reference patterns built from existing recipes and examples; not customer deployments |
+| [日本語ドキュメント](ja/README.md) | Japanese documentation index and quickstart |
 
 ## Concepts
 

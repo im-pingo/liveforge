@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveForge demo site</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; padding: 1.5rem; line-height: 1.5; }
+  main { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 0.5rem; }
+  .note { opacity: 0.8; }
+  form { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin: 1rem 0; }
+  label { display: flex; flex-direction: column; font-size: 0.85rem; gap: 0.25rem; }
+  input { font: inherit; padding: 0.4rem 0.5rem; }
+  button { font: inherit; padding: 0.5rem 1rem; cursor: pointer; grid-column: 1 / -1; justify-self: start; }
+  .player { width: 100%; aspect-ratio: 16 / 9; background: #000; margin-top: 0.5rem; }
+  #status { min-height: 1.5em; font-size: 0.9rem; }
+  .links { font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>LiveForge demo site</h1>
+  <p class="note">This is a static local demo page, not a hosted demo. It loads the official
+    <code>liveforge-player.js</code> bundle from a LiveForge management listener and plays one
+    stream with WebRTC (WHEP), HLS, or HTTP-FLV fallback. Start LiveForge locally first; see
+    <code>docs/quickstart.md</code>.</p>
+
+  <form id="demo-form">
+    <label>Stream key
+      <input id="stream" value="live/demo" autocomplete="off">
+    </label>
+    <label>Management API base (serves <code>/sdk/</code>)
+      <input id="apiBase" value="http://127.0.0.1:8090" autocomplete="off">
+    </label>
+    <label>HTTP media base (HLS, HTTP-FLV)
+      <input id="httpBase" value="http://127.0.0.1:8080" autocomplete="off">
+    </label>
+    <label>WebRTC media base (WHEP)
+      <input id="webrtcBase" value="http://127.0.0.1:8443" autocomplete="off">
+    </label>
+    <label>Viewer token (optional)
+      <input id="token" value="" autocomplete="off">
+    </label>
+    <button type="submit">Play</button>
+  </form>
+
+  <p id="status" role="status">Loading the player assets...</p>
+  <div id="player" class="player"></div>
+  <p class="links">
+    <a id="watch-link" href="http://127.0.0.1:8090/watch/live/demo">Open watch page</a> ·
+    <a id="console-link" href="http://127.0.0.1:8090/console">Open console</a>
+  </p>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  // Loaded in this order from <apiBase>/sdk/ so the player can fall back from
+  // WebRTC (WHEP) to HLS and then HTTP-FLV.
+  var assetNames = ["hls.min.js", "mpegts.min.js", "liveforge-player.js"];
+  var loadedBase = "";
+  var player = null;
+
+  function byId(id) { return document.getElementById(id); }
+  function trimSlash(value) { return String(value || "").replace(/\/+$/, ""); }
+  function streamKeyPath(streamKey) {
+    return String(streamKey).split("/").map(encodeURIComponent).join("/");
+  }
+  function setStatus(message) { byId("status").textContent = message; }
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = src;
+      script.async = false;
+      script.onload = function () { resolve(); };
+      script.onerror = function () { reject(new Error("failed to load " + src)); };
+      document.head.appendChild(script);
+    });
+  }
+
+  function ensureAssets(apiBase) {
+    if (window.LiveForgePlayer && loadedBase === apiBase) return Promise.resolve();
+    var chain = Promise.resolve();
+    assetNames.forEach(function (name) {
+      chain = chain.then(function () { return loadScript(apiBase + "/sdk/" + name); });
+    });
+    return chain.then(function () { loadedBase = apiBase; });
+  }
+
+  function updateLinks(apiBase, streamKey) {
+    byId("watch-link").href = apiBase + "/watch/" + streamKeyPath(streamKey);
+    byId("console-link").href = apiBase + "/console";
+  }
+
+  function start() {
+    var streamKey = byId("stream").value.trim() || "live/demo";
+    var apiBase = trimSlash(byId("apiBase").value.trim()) || "http://127.0.0.1:8090";
+    var httpBase = trimSlash(byId("httpBase").value.trim());
+    var webrtcBase = trimSlash(byId("webrtcBase").value.trim());
+    var token = byId("token").value.trim();
+
+    updateLinks(apiBase, streamKey);
+    if (player) {
+      player.destroy();
+      player = null;
+    }
+    setStatus("Loading player assets from " + apiBase + "/sdk/ ...");
+    ensureAssets(apiBase).then(function () {
+      if (!window.LiveForgePlayer) throw new Error("liveforge-player.js did not register LiveForgePlayer");
+      player = LiveForgePlayer.create(byId("player"), {
+        streamKey: streamKey,
+        httpBase: httpBase,
+        webrtcBase: webrtcBase,
+        token: token,
+        layer: "auto",
+        // This page is served from another origin; keep QoE beacons off.
+        qoe: false
+      });
+      setStatus("Playing " + streamKey + " (WebRTC, then HLS, then HTTP-FLV).");
+    }).catch(function (err) {
+      setStatus("Could not start the player: " + (err && err.message ? err.message : err));
+    });
+  }
+
+  function prefill() {
+    var params = new URLSearchParams(window.location.search);
+    var fields = { stream: "stream", apiBase: "apiBase", httpBase: "httpBase", webrtcBase: "webrtcBase", token: "token" };
+    Object.keys(fields).forEach(function (id) {
+      var value = params.get(fields[id]);
+      if (value !== null && value !== "") byId(id).value = value;
+    });
+  }
+
+  prefill();
+  byId("demo-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    start();
+  });
+  start();
+})();
+</script>
+</body>
+</html>

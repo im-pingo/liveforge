@@ -8,7 +8,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml/badge.svg)](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml)
 
-**[Documentation](docs/README.md)** · **[Quickstart](docs/quickstart.md)** · **[FAQ](docs/faq.md)** · **[简体中文](README.zh-CN.md)**
+**[Documentation](docs/README.md)** · **[Quickstart](docs/quickstart.md)** · **[FAQ](docs/faq.md)** · **[简体中文](README.zh-CN.md)** · **[日本語](README.ja.md)**
 
 </div>
 
@@ -50,7 +50,7 @@ LiveForge is a modular live streaming media server that ingests, transmuxes, and
 
 > The sample configuration `configs/liveforge.yaml` is for local development. It disables authentication and TLS and uses the development console credentials `admin/admin`; never use it for public exposure. For anything beyond local evaluation, generate a token-authenticated configuration with `liveforge init` (see [Quick Start](#quick-start)) or use the deployment assets under [`deploy/`](deploy).
 
-Full steps: [docs/quickstart.md](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [README.zh-CN.md](README.zh-CN.md) · [FAQ and troubleshooting](docs/faq.md) · [Documentation index](docs/README.md).
+Full steps: [docs/quickstart.md](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [日本語クイックスタート](docs/ja/quickstart.md) · [README.zh-CN.md](README.zh-CN.md) · [README.ja.md](README.ja.md) · [FAQ and troubleshooting](docs/faq.md) · [Documentation index](docs/README.md).
 
 ## Highlights
 
@@ -878,22 +878,23 @@ The first command skips FFmpeg-tagged transcoding integration tests. The second 
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md), organized into Quickstart, Guides, Recipes, Reference, and Concepts. Primary guides are also available in Simplified Chinese: [中文文档](docs/zh-CN/README.md) and [README.zh-CN.md](README.zh-CN.md).
+Start with the [documentation index](docs/README.md), organized into Quickstart, Guides, Recipes, Reference, and Concepts. Primary guides are also available in Simplified Chinese ([中文文档](docs/zh-CN/README.md), [README.zh-CN.md](README.zh-CN.md)) and in Japanese ([日本語ドキュメント](docs/ja/README.md), [README.ja.md](README.ja.md)).
 
 | Need | Read |
 |------|------|
-| First stream in five minutes | [Quickstart](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) |
+| First stream in five minutes | [Quickstart](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [日本語クイックスタート](docs/ja/quickstart.md) |
 | Deploy to production | [Helm chart](deploy/helm/liveforge/README.md) · [Kubernetes manifests](deploy/k8s/README.md) · [systemd](deploy/systemd/README.md) · [production Compose](deploy/compose/README.md) · [deployment guide](docs/zh-CN/deployment.md) |
 | Migrate from SRS or MediaMTX | [Migration guide](docs/migrate-from-srs-mediamtx.md) · [中文迁移指南](docs/zh-CN/migrate-from-srs-mediamtx.md) |
 | Configure and operate | [Configuration](docs/zh-CN/configuration.md) · [Console](docs/zh-CN/console.md) · [AI operations](docs/zh-CN/ai-operations.md) · [FAQ and troubleshooting](docs/faq.md) · [中文 FAQ](docs/zh-CN/faq.md) |
 | Release contents and verification | [Release verification](docs/recipes/release-verification.md) · [FAQ: release contents and cosign verification](docs/faq.md#what-does-a-release-contain) |
 | Editions, roadmap, and release policy | [Open-source core and commercial offerings](docs/editions.md) · [Roadmap](ROADMAP.md) · [Release notes and versioning](docs/releases.md) |
+| Showcase, demo, and module development | [Reference patterns](docs/showcase.md) · [Local demo site](examples/demo-site/README.md) · [Module development](docs/recipes/module-development.md) |
 
 A release attaches the Linux (amd64/arm64) and macOS (amd64/arm64) binaries, `SHA256SUMS`, cosign signature bundles (`.bundle`) for each binary and the checksum file, and SPDX SBOMs (`*.spdx.json`) for the main container image and the source tree. Container images are signed keyless by digest. See [release verification](docs/recipes/release-verification.md) for the commands.
 
 For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). [`skills/liveforge/SKILL.md`](skills/liveforge/SKILL.md) is an Agent Skill operating manual for Claude Code and other Agent Skills-compatible clients. The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
 
-Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [replay library and share links](docs/recipes/replay-library.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [restream](docs/recipes/restream.md), [playout](docs/recipes/playout.md), [billing](docs/recipes/billing.md), [RBAC/audit](docs/recipes/rbac-audit.md), [audit SIEM export](docs/recipes/audit-siem.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [MCP gateway and multi-agent template](docs/recipes/mcp-gateway.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [observability](docs/recipes/observability.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [content protection](docs/recipes/content-protection.md), [Kubernetes operator](docs/recipes/kubernetes-operator.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [voice agent quickstart](docs/recipes/voice-agent-quickstart.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
+Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [replay library and share links](docs/recipes/replay-library.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [restream](docs/recipes/restream.md), [playout](docs/recipes/playout.md), [billing](docs/recipes/billing.md), [RBAC/audit](docs/recipes/rbac-audit.md), [audit SIEM export](docs/recipes/audit-siem.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [MCP gateway and multi-agent template](docs/recipes/mcp-gateway.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [observability](docs/recipes/observability.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [content protection](docs/recipes/content-protection.md), [Kubernetes operator](docs/recipes/kubernetes-operator.md), [module development](docs/recipes/module-development.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [voice agent quickstart](docs/recipes/voice-agent-quickstart.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
 
 Community: [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md), and [issue templates](.github/ISSUE_TEMPLATE).
 
