@@ -10,7 +10,7 @@ import (
 )
 
 func TestModuleSelfTestRunsWithoutExternalDevice(t *testing.T) {
-	ports, err := portalloc.New(41000, 41020)
+	ports, err := portalloc.New(21000, 21020)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestModuleSelfTestFailsPortCheckWhenConfiguredPairIsExternallyOccupied(t *t
 }
 
 func TestModuleSelfTestCoversLocalGBSignalingAndMediaLifecycle(t *testing.T) {
-	ports, err := portalloc.New(41000, 41020)
+	ports, err := portalloc.New(21000, 21020)
 	if err != nil {
 		t.Fatal(err)
 	}

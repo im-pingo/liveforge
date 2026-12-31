@@ -390,10 +390,14 @@ func allocUDPAddr() string {
 // the same ports.
 func allocUDPPortRange(pairCount int, excluded ...[]int) []int {
 	const (
-		// The 35000-39999 band belongs to the gb28181 lab tests; disjoint
-		// bands keep parallel package test binaries off each other's ports.
-		minimumPort = 40000
-		maximumPort = 59999
+		// Stay below 32768: Linux assigns ephemeral ports from 32768-60999
+		// (macOS and Windows from 49152), so a band inside that range can
+		// have ports stolen by kernel-assigned sockets from parallel package
+		// test binaries. 10000-10010 is the fixed RTSP test band, 22000-29999
+		// belongs to the gb28181 lab tests, and 30000-40000 is the RTSP
+		// default range.
+		minimumPort = 12000
+		maximumPort = 19999
 	)
 	portCount := pairCount * 2
 	if pairCount <= 0 || portCount > maximumPort-minimumPort+1 {

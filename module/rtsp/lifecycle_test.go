@@ -459,7 +459,7 @@ func TestInterleavedPublisherReplacementDuringPacketStopsWithoutActivity(t *test
 }
 
 func TestUDPPublishActivityRefreshesSession(t *testing.T) {
-	ports, err := portalloc.New(42200, 42201)
+	ports, err := portalloc.New(10100, 10101)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -545,7 +545,7 @@ func TestUDPPublishLoopStopsForStaleMalformedRTPWithoutActivity(t *testing.T) {
 }
 
 func TestUDPPublishLoopStopsForClosedPublisher(t *testing.T) {
-	ports, err := portalloc.New(42202, 42203)
+	ports, err := portalloc.New(10102, 10103)
 	if err != nil {
 		t.Fatal(err)
 	}

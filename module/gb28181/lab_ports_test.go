@@ -19,6 +19,19 @@ func TestFreeGBLabRTPPortRangeRandomizesStart(t *testing.T) {
 	}
 }
 
+func TestFreeGBLabRTPPortRangeStaysBelowEphemeralRange(t *testing.T) {
+	// Linux assigns ephemeral ports from 32768-60999 and macOS and Windows
+	// from 49152-65535. A test band at or above 32768 can have its ports
+	// stolen by kernel-assigned sockets from the lab's fake devices or from
+	// parallel package test binaries.
+	for i := 0; i < 32; i++ {
+		portRange := freeGBLabRTPPortRange(t, 1)
+		if portRange[1] >= 32768 {
+			t.Fatalf("freeGBLabRTPPortRange(1) = %v, want ports below the ephemeral range floor 32768", portRange)
+		}
+	}
+}
+
 func TestProbeGBLabRTPPortRangeSkipsOccupiedPairs(t *testing.T) {
 	base := freeGBLabTestUDPBlock(t, 6)
 	occupyGBLabTestUDPPorts(t, base, base+1)

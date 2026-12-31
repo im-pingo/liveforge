@@ -46,7 +46,7 @@ func newShutdownTestModule(t *testing.T, drainTimeout time.Duration) (*Module, *
 		Server: config.ServerConfig{DrainTimeout: drainTimeout},
 		RTSP: config.RTSPConfig{
 			Listen:       "127.0.0.1:0",
-			RTPPortRange: []int{42300, 42319},
+			RTPPortRange: []int{10200, 10219},
 		},
 		Stream: config.StreamConfig{RingBufferSize: 16},
 	}

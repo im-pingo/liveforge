@@ -37,7 +37,7 @@ func TestChannelLiveAndPlaybackDeleteRoutesReachHandlers(t *testing.T) {
 }
 
 func TestSelfTestRouteReturnsLocalProtocolReport(t *testing.T) {
-	ports, err := portalloc.New(42120, 42140)
+	ports, err := portalloc.New(21220, 21240)
 	if err != nil {
 		t.Fatal(err)
 	}

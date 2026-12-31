@@ -187,7 +187,7 @@ func TestRegisterRequiresDigestBeforeRegistryMutation(t *testing.T) {
 func TestInboundInviteRejectsAuthorizationBeforeResourceMutation(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42000, 42001)
+	ports, err := portalloc.New(21100, 21101)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestOutboundAPIsRejectAuthorizationBeforeResourceMutation(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			bus := core.NewEventBus()
 			hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-			ports, err := portalloc.New(42002, 42003)
+			ports, err := portalloc.New(21102, 21103)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -474,7 +474,7 @@ func TestNewCascadeClientValidation(t *testing.T) {
 	sipSvc := newRecordingSIPService()
 	registry := NewDeviceRegistry(time.Minute, "")
 	t.Cleanup(registry.Stop)
-	ports, err := portalloc.New(42400, 42403)
+	ports, err := portalloc.New(21500, 21503)
 	if err != nil {
 		t.Fatal(err)
 	}
