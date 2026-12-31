@@ -1992,3 +1992,89 @@ func TestRecordSessionStoresAIGCMetadata(t *testing.T) {
 		t.Fatalf("recording metadata aigc = %+v, want declared label", info.AIGC)
 	}
 }
+
+func TestRecordSessionExportsGB45438Metadata(t *testing.T) {
+	dir := t.TempDir()
+	cfg := newTestConfig(dir)
+	s := core.NewServer(cfg)
+	stream, err := s.StreamHub().GetOrCreate("live/rec-aigc-gb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = stream.SetPublisher(&testPublisher{
+		id:   "pub-rec-aigc-gb",
+		info: &avframe.MediaInfo{VideoCodec: avframe.CodecH264},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stream.SetAIGCWithFormat(&core.AIGCMetadata{
+		Label:      "AI generated",
+		Template:   "eu-ai-act-art50",
+		Disclosure: "This content has been artificially generated or manipulated.",
+		GB45438: core.AIGCGB45438Override{
+			ContentProducer:   "Acme Studio",
+			ProduceID:         "p-9",
+			ContentPropagator: "Acme Live",
+			PropagateID:       "live-7",
+		},
+	}, core.AIGCDeclaredByAPI, 0, core.AIGCFormatGB45438)
+
+	session, err := NewRecordSession("live/rec-aigc-gb", stream, cfg.Record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		session.Run()
+		close(done)
+	}()
+	stream.WriteFrame(avframe.NewAVFrame(
+		avframe.MediaTypeVideo, avframe.CodecH264, avframe.FrameTypeKeyframe,
+		0, 0, []byte{0x00, 0x01, 0x02, 0x03},
+	))
+	time.Sleep(100 * time.Millisecond)
+	session.Stop()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("session did not stop in time")
+	}
+
+	raw, err := os.ReadFile(session.writer.FilePath() + metadataSuffix)
+	if err != nil {
+		t.Fatalf("read recording metadata: %v", err)
+	}
+	var info RecordingInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		t.Fatalf("decode recording metadata: %v", err)
+	}
+	want := core.AIGCGB45438Document{AIGC: core.AIGCGB45438Metadata{
+		Label:             "AI generated",
+		ContentProducer:   "Acme Studio",
+		ProduceID:         "p-9",
+		ContentPropagator: "Acme Live",
+		PropagateID:       "live-7",
+	}}
+	if info.GB45438 == nil || *info.GB45438 != want {
+		t.Fatalf("recording metadata GB45438 = %+v, want %+v", info.GB45438, want)
+	}
+	if info.AIGC == nil || info.AIGC.Format != core.AIGCFormatGB45438 {
+		t.Fatalf("recording metadata aigc = %+v", info.AIGC)
+	}
+
+	var sidecar map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &sidecar); err != nil {
+		t.Fatalf("decode sidecar: %v", err)
+	}
+	if string(sidecar["aigc"]) == "" || string(sidecar["AIGC"]) == "" {
+		t.Fatalf("sidecar missing aigc/AIGC: %s", raw)
+	}
+	var gb map[string]map[string]string
+	if err := json.Unmarshal(sidecar["AIGC"], &gb); err != nil {
+		t.Fatalf("decode sidecar AIGC: %v", err)
+	}
+	fields := gb["AIGC"]
+	if len(fields) != 7 || fields["Label"] != "AI generated" || fields["ContentProducer"] != "Acme Studio" {
+		t.Fatalf("sidecar AIGC object = %v", gb)
+	}
+}

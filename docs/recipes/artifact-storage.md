@@ -1,9 +1,9 @@
 # Artifact Storage: Local And S3
 
 Modules that produce persistent artifacts can write them to the local
-filesystem or to an S3-compatible bucket. The `capture` module is the first
-consumer: snapshots and clips are staged locally, uploaded on completion, and
-served from the selected backend.
+filesystem or to an S3-compatible bucket. Capture, recording, and DVR use the
+shared `storage.s3` block: artifacts are staged locally, uploaded on completion
+(or segment rotation), and served from the selected backend.
 
 ## Configuration
 
@@ -87,9 +87,9 @@ The playback request streams the object from S3; a missing object returns
 
 ## Limitations
 
-- Recordings and DVR still use the local filesystem in this release; S3 is
-  wired to capture artifacts. The same `storage.s3` block is shared so later
-  integrations reuse the credentials and bucket.
+- Recording and DVR files can also use this backend through `record.storage`
+  and `dvr.storage`; see `docs/recipes/replay-library.md` for staging, listing,
+  playback, and deletion behavior.
 - Artifact metadata is in memory. After a restart the management list is
   empty, and remote objects are reaped by age at startup rather than listed as
   recordings.

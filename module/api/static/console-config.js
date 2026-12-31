@@ -203,6 +203,7 @@ function syncCommonConfigControls() {
     if (input.type === "checkbox") input.checked = value === true;
     else input.value = typeof value === "string" || typeof value === "number" ? value : "";
   });
+  renderConfigNotifyEndpoints();
 }
 
 function changeCommonConfig(input) {
@@ -439,4 +440,240 @@ function refreshRuntimeConfigNow() {
     .finally(function() {
       button.disabled = !canManage("operator");
     });
+}
+
+var configNotifyRenderKey = null;
+var configNotifyTestSequence = 0;
+
+function configNotifyFormatLabel(format) {
+  switch (String(format || "").trim().toLowerCase()) {
+    case "slack": return "Slack";
+    case "feishu": return "Feishu";
+    case "dingtalk": return "DingTalk";
+    case "wecom": return "WeCom";
+    case "json": case "": return "Generic JSON";
+    default: return String(format);
+  }
+}
+
+function configNotifyEndpointsFromDocument(doc) {
+  if (!doc) return [];
+  var node = doc.getIn(["notify", "http", "endpoints"]);
+  if (!node) return [];
+  try {
+    var value = typeof node.toJSON === "function" ? node.toJSON() : node;
+    return Array.isArray(value) ? value : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function configNotifyEndpoints() {
+  return configNotifyEndpointsFromDocument(configCommonDocument);
+}
+
+function configNotifyEndpointIsRedacted(ep) {
+  if (!ep || typeof ep !== "object") return false;
+  if (ep.secret === "[REDACTED]") return true;
+  if (typeof ep.url !== "string") return false;
+  return ep.url === "[REDACTED]" ||
+    ep.url.indexOf("/__liveforge_redacted_path__/") >= 0 ||
+    ep.url.indexOf("__liveforge_redacted__=1") >= 0 ||
+    /^[a-z][a-z0-9+.-]*:\/\/REDACTED@/i.test(ep.url);
+}
+
+function updateConfigNotifyControls() {
+  var canOperate = !!configCommonDocument && sourceWritable && canManage("operator");
+  ["config-notify-url", "config-notify-format", "config-notify-events", "config-notify-secret", "config-notify-retry", "config-notify-timeout"].forEach(function(id) {
+    var input = document.getElementById(id);
+    if (input) input.disabled = !canOperate;
+  });
+  ["config-notify-test", "config-notify-add"].forEach(function(id) {
+    var button = document.getElementById(id);
+    if (button) button.disabled = !canOperate;
+  });
+  return canOperate;
+}
+
+function renderConfigNotifyEndpoints() {
+  var tbody = document.getElementById("config-notify-tbody");
+  var empty = document.getElementById("config-notify-empty");
+  var state = document.getElementById("config-notify-state");
+  if (!tbody || !empty || !state) return;
+  var editorText = document.getElementById("config-editor").value;
+  state.textContent = editorText && !configCommonDocument ? consoleText("Invalid YAML") : "";
+  var canOperate = updateConfigNotifyControls();
+  var endpoints = configNotifyEndpoints();
+  var count = document.getElementById("config-notify-count");
+  if (count) count.textContent = String(endpoints.length);
+  var draft = hasConfigDraft();
+  var renderKey = JSON.stringify([endpoints, canOperate, draft]);
+  if (renderKey === configNotifyRenderKey) return;
+  configNotifyRenderKey = renderKey;
+  tbody.textContent = "";
+  empty.style.display = endpoints.length ? "none" : "";
+  endpoints.forEach(function(raw, index) {
+    var ep = raw && typeof raw === "object" ? raw : {};
+    var tr = document.createElement("tr");
+    var urlCell = document.createElement("td");
+    urlCell.className = "mono";
+    urlCell.textContent = typeof ep.url === "string" && ep.url ? ep.url : "-";
+    var formatCell = document.createElement("td");
+    formatCell.textContent = consoleText(configNotifyFormatLabel(ep.format));
+    var eventsCell = document.createElement("td");
+    eventsCell.className = "mono";
+    eventsCell.textContent = Array.isArray(ep.events) && ep.events.length ? ep.events.join(", ") : consoleText("All events");
+    var retryCell = document.createElement("td");
+    retryCell.textContent = typeof ep.retry === "number" || (typeof ep.retry === "string" && ep.retry) ? String(ep.retry) : "-";
+    var timeoutCell = document.createElement("td");
+    timeoutCell.textContent = typeof ep.timeout === "string" || typeof ep.timeout === "number" ? String(ep.timeout) : "-";
+    var actionsCell = document.createElement("td");
+    var redacted = configNotifyEndpointIsRedacted(ep);
+    var testButton = document.createElement("button");
+    testButton.type = "button";
+    testButton.className = "btn";
+    testButton.textContent = consoleText("Test");
+    testButton.disabled = !canOperate || (redacted && draft);
+    testButton.title = testButton.disabled && canOperate ? consoleText("Apply changes before testing configured endpoints") : "";
+    testButton.addEventListener("click", function() { testNotifyEndpointRow(ep, index, testButton); });
+    var removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "btn btn-danger";
+    removeButton.textContent = consoleText("Remove");
+    removeButton.disabled = !canOperate;
+    removeButton.addEventListener("click", function() { removeNotifyEndpoint(index); });
+    actionsCell.appendChild(testButton);
+    actionsCell.appendChild(removeButton);
+    tr.appendChild(urlCell);
+    tr.appendChild(formatCell);
+    tr.appendChild(eventsCell);
+    tr.appendChild(retryCell);
+    tr.appendChild(timeoutCell);
+    tr.appendChild(actionsCell);
+    tbody.appendChild(tr);
+  });
+}
+
+function notifyEndpointFormValues() {
+  return {
+    url: document.getElementById("config-notify-url").value.trim(),
+    format: document.getElementById("config-notify-format").value || "json",
+    events: document.getElementById("config-notify-events").value.split(/[\s,]+/).filter(function(value) { return value !== ""; }),
+    secret: document.getElementById("config-notify-secret").value,
+    retry: document.getElementById("config-notify-retry").value.trim(),
+    timeout: document.getElementById("config-notify-timeout").value.trim()
+  };
+}
+
+function clearNotifyEndpointForm() {
+  ["config-notify-url", "config-notify-events", "config-notify-secret", "config-notify-retry", "config-notify-timeout"].forEach(function(id) {
+    document.getElementById(id).value = "";
+  });
+}
+
+function updateNotifyEndpoints(mutator) {
+  if (!sourceWritable || !canManage("operator")) return false;
+  var editor = document.getElementById("config-editor");
+  try {
+    var doc = parseConfigDocument(editor.value);
+    var next = mutator(configNotifyEndpointsFromDocument(doc));
+    doc.setIn(["notify", "http", "endpoints"], next);
+    editor.value = doc.toString();
+    editor.dispatchEvent(new Event("input"));
+    return true;
+  } catch (_) {
+    document.getElementById("config-notify-state").textContent = consoleText("Invalid YAML");
+    return false;
+  }
+}
+
+function notifyEndpointDurationValid(value) {
+  return /^\d+(\.\d+)?(ns|us|µs|μs|ms|s|m|h)$/.test(value);
+}
+
+function addNotifyEndpoint() {
+  var values = notifyEndpointFormValues();
+  if (!values.url) { showToast(consoleText("Endpoint URL is required")); return; }
+  if (!/^https?:\/\//i.test(values.url)) { showToast(consoleText("Endpoint URL must start with http:// or https://")); return; }
+  var endpoint = { url: values.url, format: values.format };
+  if (values.events.length) endpoint.events = values.events;
+  if (values.secret) endpoint.secret = values.secret;
+  if (values.retry) {
+    if (!/^\d+$/.test(values.retry)) { showToast(consoleText("Retry must be a non-negative integer")); return; }
+    endpoint.retry = Number(values.retry);
+  }
+  if (values.timeout) {
+    if (!notifyEndpointDurationValid(values.timeout)) { showToast(consoleText("Timeout must be a duration such as 5s")); return; }
+    endpoint.timeout = values.timeout;
+  }
+  if (!updateNotifyEndpoints(function(endpoints) { return endpoints.concat([endpoint]); })) return;
+  clearNotifyEndpointForm();
+  document.getElementById("config-notify-test-result").textContent = "";
+  showToast(consoleText("Endpoint added to the draft"));
+}
+
+function removeNotifyEndpoint(index) {
+  if (!updateNotifyEndpoints(function(endpoints) {
+    return endpoints.filter(function(_, i) { return i !== index; });
+  })) return;
+  document.getElementById("config-notify-test-result").textContent = "";
+  showToast(consoleText("Endpoint removed from the draft"));
+}
+
+function setNotifyTestStatus(text, isError) {
+  var status = document.getElementById("config-notify-test-result");
+  if (!status) return;
+  status.textContent = text;
+  status.className = isError ? "health-bad" : (text ? "health-good" : "");
+}
+
+function runNotifyTest(payload, button) {
+  var sequence = ++configNotifyTestSequence;
+  var original = button ? button.textContent : "";
+  if (button) { button.disabled = true; button.textContent = consoleText("Testing..."); }
+  setNotifyTestStatus(consoleText("Testing..."), false);
+  return apiFetch("/api/v1/notify/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  }).then(function(result) {
+    if (sequence !== configNotifyTestSequence) return;
+    var format = configNotifyFormatLabel(result && result.format);
+    var status = result && typeof result.status === "number" && result.status ? result.status : "-";
+    var latency = result && typeof result.latency_ms === "number" ? result.latency_ms : 0;
+    var detail = consoleText("Webhook sent as") + " " + consoleText(format) + " · HTTP " + status + " · " + latency + " ms";
+    if (result && result.delivered) {
+      setNotifyTestStatus(consoleText("Test webhook delivered") + " · " + detail, false);
+    } else {
+      setNotifyTestStatus(consoleText("Test webhook failed") + ": " + (result && result.error ? result.error : "") + " · " + detail, true);
+    }
+  }).catch(function(err) {
+    if (sequence !== configNotifyTestSequence) return;
+    setNotifyTestStatus(consoleText("Test webhook failed") + ": " + managementErrorMessage(err), true);
+  }).then(function() {
+    if (button && document.body.contains(button)) {
+      button.disabled = !(sourceWritable && canManage("operator"));
+      button.textContent = original || consoleText("Test");
+    }
+  });
+}
+
+function testNotifyEndpointForm() {
+  var values = notifyEndpointFormValues();
+  if (!values.url) { setNotifyTestStatus(consoleText("Endpoint URL is required"), true); return; }
+  var payload = { url: values.url, format: values.format };
+  if (values.secret) payload.secret = values.secret;
+  if (values.timeout) payload.timeout = values.timeout;
+  runNotifyTest(payload, document.getElementById("config-notify-test"));
+}
+
+function testNotifyEndpointRow(ep, index, button) {
+  if (configNotifyEndpointIsRedacted(ep)) {
+    runNotifyTest({ index: index }, button);
+    return;
+  }
+  var payload = { url: ep.url, format: typeof ep.format === "string" ? ep.format : "json" };
+  if (typeof ep.secret === "string" && ep.secret) payload.secret = ep.secret;
+  if (typeof ep.timeout === "string" && ep.timeout) payload.timeout = ep.timeout;
+  runNotifyTest(payload, button);
 }

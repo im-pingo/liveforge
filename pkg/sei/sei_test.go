@@ -80,3 +80,45 @@ func TestFindUserDataSEIH265SuffixSEI(t *testing.T) {
 		t.Fatalf("suffix SEI was not parsed")
 	}
 }
+
+func TestFindUserDataSEIsCollectsAllMessages(t *testing.T) {
+	first := [16]byte{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}
+	second := [16]byte{2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2}
+	for _, h265 := range []bool{false, true} {
+		name := "h264"
+		if h265 {
+			name = "h265"
+		}
+		t.Run(name, func(t *testing.T) {
+			au := avccNAL([]byte{0x65, 0x88, 0x84, 0x00})
+			au = AppendUserDataSEI(au, h265, first, []byte(`{"AIGC":{"Label":"1"}}`))
+			au = append(au, avccNAL([]byte{0x06, 0x05, 0x01, 0x80})...)
+			au = AppendUserDataSEI(au, h265, second, []byte("second"))
+			messages := FindUserDataSEIs(au, h265)
+			if len(messages) != 2 {
+				t.Fatalf("messages = %d, want 2: %+v", len(messages), messages)
+			}
+			if messages[0].UUID != first || string(messages[0].Data) != `{"AIGC":{"Label":"1"}}` {
+				t.Fatalf("first message = %+v", messages[0])
+			}
+			if messages[1].UUID != second || string(messages[1].Data) != "second" {
+				t.Fatalf("second message = %+v", messages[1])
+			}
+		})
+	}
+}
+
+func TestFindUserDataSEIsIgnoresMalformedAndNonSEI(t *testing.T) {
+	uuid := [16]byte{3}
+	if got := FindUserDataSEIs([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0x06}, false); len(got) != 0 {
+		t.Fatalf("malformed payload returned %+v", got)
+	}
+	au := avccNAL([]byte{0x65, 0x88, 0x84})
+	au = AppendUserDataSEI(au, false, uuid, []byte("x"))
+	// A trailing truncated NAL keeps the messages found before it.
+	au = append(au, 0x00, 0x00, 0x00, 0x05, 0x06)
+	got := FindUserDataSEIs(au, false)
+	if len(got) != 1 || got[0].UUID != uuid || string(got[0].Data) != "x" {
+		t.Fatalf("messages before truncation = %+v", got)
+	}
+}

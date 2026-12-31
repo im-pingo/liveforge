@@ -10,6 +10,10 @@ var currentMSEObjectURL = null;
 var currentHls = null;
 var currentDash = null;
 var currentVideoEventCleanup = null;
+var currentPlayerHLS = null;
+var playerSubtitles = null;
+var playerSubtitleSelection = "";
+var playerSubtitleRequest = 0;
 var playerGeneration = 0;
 var whepStatusPoll = null;
 var streamMedia = Object.create(null);
@@ -76,7 +80,6 @@ function expireConsoleSession() {
   consoleSessionExpired = true;
   sourceWritable = false;
   stopActiveViewPolling();
-  if (typeof stopAIPolling === "function") stopAIPolling();
   var banner = document.getElementById("console-session-expired");
   banner.hidden = false;
   banner.classList.add("show");
@@ -97,7 +100,6 @@ function resumeConsoleSession() {
     configDocumentKey = null;
     applyManagementPermissions();
     startActiveViewPolling();
-    if (typeof startAIPolling === "function" && document.body.classList.contains("ai-route")) startAIPolling();
   }).catch(function(err) { showToast(managementErrorMessage(err)); }).finally(function() {
     consoleSessionCheck = null;
     document.getElementById("console-resume").disabled = false;

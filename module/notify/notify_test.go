@@ -36,7 +36,7 @@ func TestWebhookFailureLogsRedactedEndpoint(t *testing.T) {
 	ep := config.NotifyEndpointConfig{
 		URL: "https://webhook-user:webhook-password@example.test/private/signature-value?token=secret-query-value&signature=query-signature",
 	}
-	NewHTTPSender(nil).deliverToEndpoint(client, ep, []byte(`{"event":"test"}`), 1)
+	NewHTTPSender(nil).deliverToEndpoint(client, ep, &NotifyPayload{Event: "test"}, 1)
 
 	output := logs.String()
 	if !strings.Contains(output, "https://example.test") {
@@ -85,6 +85,13 @@ func TestMatchEvent(t *testing.T) {
 	}
 	if matchEvent([]string{"on_publish"}, "on_subscribe") {
 		t.Error("should not match on_subscribe")
+	}
+	// High-volume chat messages are opt-in.
+	if matchEvent(nil, "on_chat_message") {
+		t.Error("empty filter must not match on_chat_message")
+	}
+	if !matchEvent([]string{"on_chat_message"}, "on_chat_message") {
+		t.Error("explicit filter should match on_chat_message")
 	}
 }
 

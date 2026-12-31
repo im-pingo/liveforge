@@ -1,7 +1,9 @@
 function formatDate(value) {
   if (!value || value === "0001-01-01T00:00:00Z") return "-";
   var date = new Date(value);
-  return isNaN(date.getTime()) ? "-" : date.toLocaleString();
+  if (isNaN(date.getTime())) return "-";
+  if (typeof consoleFormatDateTime === "function") return consoleFormatDateTime(date);
+  return date.toLocaleString();
 }
 
 function formatBytes(value) {
@@ -38,6 +40,7 @@ function appendActionButton(container, label, className, action, actionID) {
 function createDynamicActionHandlers() {
   return {
     "stream-preview": function(value) { openPlayer(value); },
+    "stream-share": function(value) { shareStream(value); },
     "stream-kick": function(value) { kickStream(value); },
     "stream-delete": function(value) { deleteStream(value); },
     "sip-detail": function(value) { loadSIPCall(value); },
@@ -48,6 +51,7 @@ function createDynamicActionHandlers() {
     "recording-play": function(value) { playRecording(value, recordingFormats[value]); },
     "recording-download": function(value) { downloadRecording(value); },
     "recording-delete": function(value) { deleteRecording(value); },
+    "recording-share": function(value) { openReplayShare(value); },
     "dvr-detail": function(value) { loadDVRSession(value); },
     "dvr-play": function(value) { playDVR(value); },
     "gb-toggle-device": function(value) { toggleDevice(value); },
@@ -60,7 +64,8 @@ function createDynamicActionHandlers() {
     "gb-preview": function(value) { openPlayer(value); },
     "gb-close-session": function(value) { gbCloseSession(value); },
     "gb-lab-preview": function(value, button) { openPlayer(value, { video_codec: button.dataset.videoCodec || "H264", audio_codec: button.dataset.audioCodec || "G711A" }, button.playbackMetadata); },
-    "gb-lab-stop": function(value) { stopGBLab(value); }
+    "gb-lab-stop": function(value) { stopGBLab(value); },
+    "api-key-revoke": function(value) { revokeAPIKey(value); }
   };
 }
 
@@ -295,6 +300,7 @@ function renderRecordings(items, allowPlayback) {
     if (item.state === "completed" && allowPlayback !== false) {
       appendActionButton(actions, "Play", "btn-play", "recording-play", item.id);
       appendActionButton(actions, "Download", "", "recording-download", item.id);
+      if (canManage("operator")) appendActionButton(actions, "Share", "", "recording-share", item.id);
     }
     if (canManage("admin")) appendActionButton(actions, "Delete", "btn-danger", "recording-delete", item.id);
     actionCell.appendChild(actions);
@@ -434,6 +440,207 @@ function deleteRecording(recordingID) {
   });
 }
 
+/* Replay sharing */
+var replayShareRecordingID = "";
+var replayShareOptions = [1800, 3600, 21600, 86400, 604800, 2592000];
+var replayShareTimers = {};
+
+function replayShareURL(pageURL) {
+  if (!pageURL) return "";
+  if (/^https?:\/\//i.test(pageURL)) return pageURL;
+  return shareStreamOrigin() + pageURL;
+}
+
+function replayShareTTLLabel(seconds) {
+  var units = [[86400, "day", "days"], [3600, "hour", "hours"], [60, "minute", "minutes"], [1, "second", "seconds"]];
+  for (var i = 0; i < units.length; i++) {
+    if (seconds % units[i][0] === 0) {
+      var count = seconds / units[i][0];
+      return count + " " + (count === 1 ? units[i][1] : units[i][2]);
+    }
+  }
+  return seconds + " seconds";
+}
+
+function replayShareStateLabel(state) {
+  var value = String(state || "");
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "-";
+}
+
+function showReplayShareNote(message) {
+  var note = document.getElementById("replay-share-note");
+  if (!note) return;
+  note.textContent = message ? consoleText(message) : "";
+  note.hidden = !message;
+}
+
+function renderReplayShareTTL(policy) {
+  var select = document.getElementById("replay-share-ttl");
+  if (!select) return;
+  select.replaceChildren();
+  var maxTTL = Number(policy && policy.max_ttl_seconds) || 0;
+  var defaultTTL = Number(policy && policy.default_ttl_seconds) || 0;
+  var candidates = replayShareOptions.filter(function(seconds) { return maxTTL <= 0 || seconds <= maxTTL; });
+  if (!candidates.length && maxTTL > 0) candidates = [maxTTL];
+  if (defaultTTL > 0 && (maxTTL <= 0 || defaultTTL <= maxTTL) && candidates.indexOf(defaultTTL) < 0) {
+    candidates.push(defaultTTL);
+    candidates.sort(function(a, b) { return a - b; });
+  }
+  var selected = 0;
+  candidates.forEach(function(seconds, index) {
+    var option = document.createElement("option");
+    option.value = String(seconds);
+    option.textContent = consoleText(replayShareTTLLabel(seconds));
+    if (defaultTTL > 0 && seconds === defaultTTL) selected = index;
+    select.appendChild(option);
+  });
+  if (candidates.length) select.selectedIndex = selected;
+  select.disabled = !(policy && policy.enabled) || !candidates.length;
+  var create = document.getElementById("replay-share-create");
+  if (create) create.disabled = select.disabled;
+  var note = document.getElementById("replay-share-note");
+  if (note && policy && !policy.enabled) {
+    note.textContent = consoleText("Replay sharing is disabled. Enable record.share.enabled and set record.share.secret.");
+    note.hidden = false;
+  } else if (note && policy && policy.enabled && (!note.textContent || note.textContent === consoleText("Replay sharing is disabled. Enable record.share.enabled and set record.share.secret."))) {
+    note.hidden = true;
+  }
+}
+
+function renderReplayShares(data) {
+  data = data || {};
+  renderReplayShareTTL(data.share || {});
+  var list = document.getElementById("replay-share-list");
+  if (!list) return;
+  list.replaceChildren();
+  var shares = data.shares || [];
+  if (!shares.length) {
+    var empty = document.createElement("p");
+    empty.className = "replay-share-empty";
+    empty.textContent = consoleText("No replay links");
+    list.appendChild(empty);
+    return;
+  }
+  shares.forEach(function(share) {
+    var item = document.createElement("div");
+    item.className = "replay-share-item";
+    var meta = document.createElement("div");
+    meta.className = "replay-share-meta";
+    var title = document.createElement("strong");
+    title.textContent = share.id || "";
+    var expires = document.createElement("span");
+    expires.textContent = consoleText("Expires") + " " + formatDate(share.expires_at);
+    var state = document.createElement("span");
+    state.textContent = consoleText(replayShareStateLabel(share.state));
+    meta.appendChild(title);
+    meta.appendChild(expires);
+    meta.appendChild(state);
+    item.appendChild(meta);
+    if (share.state === "active" && canManage("operator")) {
+      var revoke = document.createElement("button");
+      revoke.className = "btn btn-danger";
+      revoke.type = "button";
+      revoke.textContent = consoleText("Revoke");
+      revoke.addEventListener("click", function() { revokeReplayShare(share.id); });
+      item.appendChild(revoke);
+    }
+    list.appendChild(item);
+  });
+}
+
+function loadReplayShares(recordingID) {
+  return apiFetch("/api/v1/replays/shares", { query: { recording_id: recordingID } })
+    .then(function(data) {
+      if (replayShareRecordingID !== recordingID) return;
+      renderReplayShares(data);
+    })
+    .catch(function(err) {
+      if (replayShareRecordingID !== recordingID) return;
+      showReplayShareNote(managementErrorMessage(err));
+    });
+}
+
+function openReplayShare(recordingID) {
+  replayShareRecordingID = String(recordingID || "");
+  var target = document.getElementById("replay-share-recording");
+  if (target) target.textContent = replayShareRecordingID;
+  var output = document.getElementById("replay-share-output");
+  if (output) output.hidden = true;
+  var url = document.getElementById("replay-share-url");
+  if (url) url.value = "";
+  showReplayShareNote("");
+  var list = document.getElementById("replay-share-list");
+  if (list) list.replaceChildren();
+  var modal = document.getElementById("replay-share-modal");
+  if (modal) modal.classList.add("active");
+  var close = document.getElementById("replay-share-close");
+  if (close) close.focus();
+  loadReplayShares(replayShareRecordingID);
+}
+
+function closeReplayShareModal() {
+  var modal = document.getElementById("replay-share-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function createReplayShare() {
+  var button = document.getElementById("replay-share-create");
+  var select = document.getElementById("replay-share-ttl");
+  var recordingID = replayShareRecordingID;
+  if (!button || !select || !recordingID) return;
+  button.disabled = true;
+  showReplayShareNote("");
+  apiFetch("/api/v1/replays/shares", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recording_id: recordingID, ttl_seconds: Number(select.value) || 0 })
+  }).then(function(data) {
+    if (replayShareRecordingID !== recordingID || !data) return;
+    var output = document.getElementById("replay-share-output");
+    var url = document.getElementById("replay-share-url");
+    if (url) url.value = replayShareURL(data.page_url || "");
+    if (output) output.hidden = !data.page_url;
+    showToast("Replay link created");
+    return loadReplayShares(recordingID);
+  }).catch(function(err) {
+    if (replayShareRecordingID !== recordingID) return;
+    showReplayShareNote(managementErrorMessage(err));
+  }).finally(function() {
+    button.disabled = !(select && !select.disabled);
+  });
+}
+
+function revokeReplayShare(shareID) {
+  var recordingID = replayShareRecordingID;
+  if (!shareID) return;
+  apiFetch("/api/v1/replays/shares/" + encodeURIComponent(shareID), { method: "DELETE" })
+    .then(function() {
+      showToast("Replay link revoked");
+      if (replayShareRecordingID !== recordingID) return;
+      return loadReplayShares(recordingID);
+    })
+    .catch(function(err) {
+      if (replayShareRecordingID !== recordingID) return;
+      showReplayShareNote(managementErrorMessage(err));
+    });
+}
+
+function initializeReplayShareModal() {
+  var modal = document.getElementById("replay-share-modal");
+  var close = document.getElementById("replay-share-close");
+  if (close) close.addEventListener("click", closeReplayShareModal);
+  if (modal) modal.addEventListener("click", function(event) {
+    if (event.target === modal) closeReplayShareModal();
+  });
+  document.addEventListener("keydown", function(event) {
+    if (event.key === "Escape" && modal && modal.classList.contains("active")) closeReplayShareModal();
+  });
+  var create = document.getElementById("replay-share-create");
+  if (create) create.addEventListener("click", createReplayShare);
+  var copy = document.getElementById("replay-share-copy");
+  if (copy) copy.addEventListener("click", function() { shareCopyField("replay-share-url", copy); });
+}
+
 function loadDVRSession(streamKey) {
   clearManagementError("storage");
   apiFetch("/api/v1/dvr/sessions/" + String(streamKey).split("/").map(encodeURIComponent).join("/"))
@@ -488,7 +695,9 @@ function refreshSecurity(signal) {
   clearManagementError("security");
   return Promise.all([
     settledRequest(apiFetch("/api/v1/security/status", { signal: signal })),
-    settledRequest(apiFetch("/api/v1/audit", { signal: signal, page:"audit", query:consoleAuditFilters() }))
+    settledRequest(apiFetch("/api/v1/audit", { signal: signal, page:"audit", query:consoleAuditFilters() })),
+    settledRequest(apiFetch("/api/v1/auth/api-keys", { signal: signal })),
+    settledRequest(apiFetch("/api/v1/auth/mfa/status", { signal: signal }))
   ]).then(function(results) {
     if (results[0].error) {
       showManagementError("security", results[0].error);
@@ -504,6 +713,11 @@ function refreshSecurity(signal) {
     document.getElementById("security-console").textContent = consoleText(status.console_configured ? "Configured" : "Disabled");
     document.getElementById("security-legacy").textContent = consoleText(status.legacy_bearer_configured ? "Configured" : "Disabled");
     document.getElementById("security-audit").textContent = consoleText(status.audit_enabled ? "Enabled" : "Disabled");
+    document.getElementById("security-api-keys").textContent = consoleText(status.api_keys_enabled ? "Enabled" : "Disabled") + (status.api_keys_enabled ? " (" + (status.api_keys_active || 0) + ")" : "");
+    document.getElementById("security-mfa").textContent = consoleText(!status.mfa_enabled ? "Disabled" : status.mfa_enrolled ? "Enabled" : "Not enrolled");
+    var oidcField = document.getElementById("security-oidc");
+    oidcField.textContent = consoleText(status.oidc_enabled ? "Enabled" : "Disabled");
+    oidcField.title = status.oidc_issuer || "";
     var persistence = status.audit_persistence || {};
     var persistenceState = document.getElementById("security-audit-persistence");
     persistenceState.textContent = consoleText(!persistence.enabled ? "Disabled" : persistence.healthy ? "Healthy" : "Unhealthy");
@@ -517,6 +731,16 @@ function refreshSecurity(signal) {
       return "<tr><td class=\"mono\">" + esc(binding.name || "unnamed") + "</td><td>" + esc(binding.role || "-") + "</td></tr>";
     }).join("");
     renderEmptyTable("security-token-tbody", "security-token-empty", tokenRows);
+    if (results[2].error) {
+      showManagementError("security", results[2].error);
+    } else {
+      renderAPIKeyPanel(results[2].value || {});
+    }
+    if (results[3].error) {
+      showManagementError("security", results[3].error);
+    } else {
+      renderMFAPanel(results[3].value || {});
+    }
     if (results[1].error) {
       showManagementError("security", results[1].error);
       return;
@@ -528,6 +752,194 @@ function refreshSecurity(signal) {
       return "<tr><td>" + formatDate(entry.time) + "</td><td class=\"mono\">" + esc(entry.principal) + "</td><td>" + esc(entry.role || "-") + "</td><td class=\"mono\">" + esc(entry.action) + "</td><td class=\"mono\">" + esc(entry.resource) + "</td><td class=\"" + resultClass + "\">" + esc(entry.result) + "</td></tr>";
     }).join("");
     renderEmptyTable("audit-tbody", "audit-empty", auditRows);
+  });
+}
+
+function apiKeyStatusLabel(key) {
+  if (key.active) return "Active";
+  if (key.revoked_at) return "Revoked";
+  if (key.expires_at) return "Expired";
+  return "Inactive";
+}
+
+function renderAPIKeyPanel(list) {
+  list = list || {};
+  var tbody = document.getElementById("api-key-tbody");
+  tbody.innerHTML = "";
+  (list.keys || []).forEach(function(key) {
+    var row = document.createElement("tr");
+    appendTextCell(row, key.name || "unnamed");
+    appendTextCell(row, key.role || "-");
+    appendTextCell(row, (key.scopes || []).join(", ") || "-", "mono");
+    appendTextCell(row, key.tenant || "-");
+    var status = apiKeyStatusLabel(key);
+    appendTextCell(row, consoleText(status), status === "Active" ? "health-good" : status === "Inactive" ? "health-warn" : "health-bad");
+    appendTextCell(row, key.expires_at ? formatDate(key.expires_at) : consoleText("Never"));
+    appendTextCell(row, key.last_used_at ? formatDate(key.last_used_at) : consoleText("Never"));
+    var actions = row.insertCell();
+    if (status === "Active") appendActionButton(actions, "Revoke", "btn-danger", "api-key-revoke", key.id);
+    tbody.appendChild(row);
+  });
+  renderEmptyTable("api-key-tbody", "api-key-empty", tbody.innerHTML);
+}
+
+function refreshAPIKeys(signal) {
+  return apiFetch("/api/v1/auth/api-keys", { signal: signal }).then(function(list) {
+    renderAPIKeyPanel(list || {});
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function createAPIKey() {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return Promise.resolve();
+  }
+  var name = document.getElementById("api-key-name").value.trim();
+  if (!name) {
+    showToast("Enter a key name");
+    return Promise.resolve();
+  }
+  var body = {
+    name: name,
+    role: document.getElementById("api-key-role").value || "viewer"
+  };
+  var scopes = document.getElementById("api-key-scopes").value.split(",").map(function(scope) { return scope.trim(); }).filter(function(scope) { return scope !== ""; });
+  if (scopes.length) body.scopes = scopes;
+  var tenant = document.getElementById("api-key-tenant").value.trim();
+  if (tenant) body.tenant = tenant;
+  var expiresIn = document.getElementById("api-key-expires").value.trim();
+  if (expiresIn) body.expires_in = expiresIn;
+  return apiFetch("/api/v1/auth/api-keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }).then(function(created) {
+    created = created || {};
+    var tokenBox = document.getElementById("api-key-token");
+    tokenBox.textContent = consoleText("Copy this API key now. It will not be shown again.") + "\n" + (created.token || "");
+    tokenBox.hidden = false;
+    document.getElementById("api-key-name").value = "";
+    document.getElementById("api-key-scopes").value = "";
+    document.getElementById("api-key-tenant").value = "";
+    document.getElementById("api-key-expires").value = "";
+    showToast("API key created");
+    return refreshAPIKeys();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function revokeAPIKey(id) {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return;
+  }
+  showModal("Revoke API key", "Revoke this API key? Requests using it will fail immediately.", function() {
+    return apiFetch("/api/v1/auth/api-keys/" + encodeURIComponent(id), { method: "DELETE" })
+      .then(function() {
+        showToast("API key revoked");
+        return refreshAPIKeys();
+      })
+      .catch(function(err) { showManagementError("security", err); });
+  });
+}
+
+function refreshMFAStatus(signal) {
+  return apiFetch("/api/v1/auth/mfa/status", { signal: signal }).then(function(status) {
+    renderMFAPanel(status || {});
+  }).catch(function(err) {
+    if (err && err.name === "AbortError") return;
+    showManagementError("security", err);
+  });
+}
+
+function renderMFAPanel(status) {
+  status = status || {};
+  var state = document.getElementById("mfa-state");
+  var label = !status.enabled ? "Disabled" : status.enrolled ? "Enabled" : status.pending ? "Pending activation" : "Not enrolled";
+  state.textContent = consoleText(label);
+  state.className = "ops-field-value" + (!status.enabled ? "" : status.enrolled ? " health-good" : " health-warn");
+  document.getElementById("mfa-recovery-remaining").textContent = status.recovery_codes_remaining || 0;
+  document.getElementById("mfa-activated-at").textContent = formatDate(status.activated_at);
+  document.getElementById("mfa-enroll").hidden = !status.enabled || !!status.enrolled;
+  var activateForm = document.getElementById("mfa-activate-form");
+  var activate = !!status.enabled && !!status.pending && !status.enrolled;
+  activateForm.hidden = !activate;
+  if (!activate) document.getElementById("mfa-activate-code").value = "";
+  var disableForm = document.getElementById("mfa-disable-form");
+  var disable = !!status.enabled && !!status.enrolled;
+  disableForm.hidden = !disable;
+  if (!disable) document.getElementById("mfa-disable-code").value = "";
+}
+
+function enrollMFA() {
+  if (!canManage("admin")) {
+    showToast("This console role cannot perform that action.");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/enroll", { method: "POST" }).then(function(enrollment) {
+    enrollment = enrollment || {};
+    var box = document.getElementById("mfa-enrollment");
+    box.textContent = consoleText("Add this secret to your authenticator app:") + "\n" + (enrollment.secret || "") + "\n" + (enrollment.otpauth_url || "");
+    box.hidden = false;
+    document.getElementById("mfa-activate-form").hidden = false;
+    showToast("MFA enrollment started");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function activateMFA() {
+  var code = document.getElementById("mfa-activate-code").value.trim();
+  if (!code) {
+    showToast("Enter a verification code");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  }).then(function(result) {
+    result = result || {};
+    var codes = result.recovery_codes || [];
+    var box = document.getElementById("mfa-recovery-codes");
+    box.textContent = consoleText("Store these recovery codes now. They will not be shown again.") + (codes.length ? "\n" + codes.join("\n") : "");
+    box.hidden = false;
+    var enrollment = document.getElementById("mfa-enrollment");
+    enrollment.hidden = true;
+    enrollment.textContent = "";
+    document.getElementById("mfa-activate-form").hidden = true;
+    document.getElementById("mfa-activate-code").value = "";
+    showToast("MFA enabled");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
+  });
+}
+
+function disableMFA() {
+  var code = document.getElementById("mfa-disable-code").value.trim();
+  if (!code) {
+    showToast("Enter a verification code");
+    return Promise.resolve();
+  }
+  return apiFetch("/api/v1/auth/mfa/disable", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code })
+  }).then(function() {
+    document.getElementById("mfa-disable-form").hidden = true;
+    document.getElementById("mfa-disable-code").value = "";
+    var box = document.getElementById("mfa-recovery-codes");
+    box.hidden = true;
+    box.textContent = "";
+    showToast("MFA disabled");
+    return refreshMFAStatus();
+  }).catch(function(err) {
+    showManagementError("security", err);
   });
 }
 
@@ -550,7 +962,8 @@ var activeViewRefreshers = {
   cluster: function(signal) { return Promise.all([refreshServerInfo(signal), refreshCluster(signal)]); },
   sip: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSIPCalls(signal)]); },
   storage: function(signal) { return Promise.all([refreshServerInfo(signal), refreshStorage(signal)]); },
-  security: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSecurity(signal)]); }
+  security: function(signal) { return Promise.all([refreshServerInfo(signal), refreshSecurity(signal)]); },
+  ai: function(signal) { return refreshAIWorkspace(signal); }
 };
 
 function refreshActiveView() {
@@ -571,7 +984,7 @@ function stopActiveViewPolling() {
 
 function startActiveViewPolling() {
   stopActiveViewPolling();
-  if (document.hidden || consoleSessionExpired || document.body.classList.contains("ai-route")) return;
+  if (document.hidden || consoleSessionExpired) return;
   refreshActiveView();
   activeViewInterval = setInterval(refreshActiveView, 3000);
   if (activeTab === "streams" && selectedStreamKey) startStreamTrendPolling();

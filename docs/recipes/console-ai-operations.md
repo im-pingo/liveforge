@@ -1,15 +1,15 @@
 # Console AI Operations Workspace
 
-`GET /console/ai` serves the authenticated embedded console document in a dedicated AI operations workspace. It is a standalone shell route like `/console/publish`: it adds no management tab and does not change the canonical seven-tab view contract (Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab).
+AI Operations is a main navigation tab of the authenticated console document (the `AI` group between Workspace and Operations, `tab-ai` / `view-ai`). It is part of the canonical eight-tab view contract (Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is a surface inside Security, not a separate tab). `GET /console/ai` still opens the same console document with the AI tab selected.
 
-The workspace brings the AI module control planes into one page: moderation review with capture evidence, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
+The tab opens with a read-only operations overview (live streams, live and unique viewers, QoE, AI events, quota rejections, and AI billable usage) and brings the AI module control planes into one view: moderation review with capture evidence, transcript live view and cross-stream search, automatic highlights, analysis sessions, voice AI calls, viewer chat, tenant quotas, and privacy consent. It talks only to the existing management APIs, so every action is subject to the same RBAC permissions, audit logging, and module availability as the REST endpoints.
 
 ## Access And Login
 
 - Unauthenticated `GET /console/ai` redirects to `/console/login?redirect=%2Fconsole%2Fai`.
 - A successful login with `redirect=/console/ai` returns to `/console/ai`; any other return target falls back to `/console`.
-- The topbar `AI Operations` button on `/console` opens `/console/ai`; `Back to Console` returns to `/console`.
-- Polling on `/console` stops while the AI route is open and restarts only when a management tab becomes active again. `/console/ai` polling stops when the browser tab is hidden or the console session expires.
+- The topbar `AI Operations` button switches to the AI tab in place (it falls back to navigating to `/console/ai` when the tab is not present, such as from `/console/publish`).
+- The AI tab uses the shared active-view polling: polling starts when the tab becomes active and stops when another tab is selected, the browser tab is hidden, or the console session expires.
 
 The checked-in sample configuration is for local development only: it disables TLS and authentication and uses the console credentials `admin/admin`. Never expose it publicly unchanged.
 
@@ -17,9 +17,14 @@ The checked-in sample configuration is for local development only: it disables T
 
 | Panel | Request | Permission |
 | --- | --- | --- |
+| Operations overview: streams | `GET /api/v1/streams` | `streams:read` |
+| Operations overview: QoE | `GET /api/v1/qoe/summary?window=15m` | `server:read` |
+| Operations overview: AI events | `GET /api/v1/events/timeline?limit=500` | `server:read` |
+| Operations overview: usage and rejects | `GET /api/v1/quota/status` | `server:read` |
 | Moderation status | `GET /api/v1/moderation/status` | `server:read` |
 | Review queue | `GET /api/v1/moderation/reviews?status=open&stream_key=&limit=100` | `server:read` |
 | Review a hit | `POST /api/v1/moderation/reviews/{hit_id}` | `moderation:review` |
+| Manually mute, cut, or slate | `POST /api/v1/moderation/actions` | `moderation:review` |
 | Erase a hit | `DELETE /api/v1/moderation/reviews/{hit_id}` | `moderation:review` |
 | Snapshot from a hit | `POST /api/v1/captures/snapshot/{stream_key}` | `streams:read` |
 | Clip from a hit | `POST /api/v1/captures/clips/{stream_key}` | `streams:read` |
@@ -27,6 +32,10 @@ The checked-in sample configuration is for local development only: it disables T
 | Capture content | `GET /api/v1/captures/{capture_id}/content` | `streams:read` |
 | Transcript status | `GET /api/v1/transcripts/status` | `server:read` |
 | Transcript live view | `GET /api/v1/transcripts/{stream_key}?limit=100` | `streams:read` |
+| Transcript search | `GET /api/v1/transcripts/search?q=&limit=50` | `streams:read` |
+| Highlight status | `GET /api/v1/highlights/status` | `server:read` |
+| Highlight list | `GET /api/v1/highlights?stream_key=&state=&limit=20` | `streams:read` |
+| Highlight clip content | `GET /api/v1/captures/{capture_id}/content` | `streams:read` |
 | Analysis status | `GET /api/v1/analyze/status` | authenticated management access |
 | Analysis sessions | `GET /api/v1/analyze/sessions` | `server:read` |
 | Start analysis session | `POST /api/v1/analyze/sessions` | `analyze:write` |
@@ -35,6 +44,12 @@ The checked-in sample configuration is for local development only: it disables T
 | Voice AI calls | `GET /api/v1/voiceai/calls` | `server:read` |
 | Dial outbound call | `POST /api/v1/voiceai/calls` | `voiceai:call` |
 | Hang up voice call | `DELETE /api/v1/voiceai/calls/{call_id}` | `voiceai:call` |
+| Chat status | `GET /api/v1/chat/status` | `server:read` |
+| Chat room | `GET /api/v1/chat/streams/{stream_key}?limit=100` | `streams:read` |
+| Post bot or system message | `POST /api/v1/chat/streams/{stream_key}` | `chat:write` |
+| Delete chat message | `DELETE /api/v1/chat/messages/{message_id}` | `chat:moderate` |
+| Pin product card | `PUT /api/v1/chat/products/{stream_key}` | `chat:write` |
+| Clear product card | `DELETE /api/v1/chat/products/{stream_key}` | `chat:write` |
 | Quota status | `GET /api/v1/quota/status` | `server:read` |
 | Privacy status | `GET /api/v1/privacy/status` | `server:read` |
 | Stored consent list | `GET /api/v1/privacy/consent` | `privacy:manage` |
@@ -47,21 +62,32 @@ All controls call the same-origin console session endpoint through the shared `a
 
 ### Viewer vs operator
 
-Viewers can read every status panel, list moderation hits, view captures and transcript segments, list analysis sessions and voice calls, and load one consent record. Operator controls (`Start session`, `Dial outbound call`, `Save consent`, `Erase all consent records`) carry `data-permission="operator"` and disabled state for viewers, and the row actions shown below are not rendered for them:
+Viewers can read the operations overview, every status panel, list moderation hits, view captures and transcript segments, search transcripts, list highlights, list analysis sessions and voice calls, and load one consent record. The highlight and transcript search panels have no operator-only controls. Operator controls (`Start session`, `Dial outbound call`, `Save consent`, `Erase all consent records`) carry `data-permission="operator"` and disabled state for viewers, and the row actions shown below are not rendered for them:
 
-- Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Snapshot`, `Clip`, `Erase`.
+- Moderation rows: `Acknowledge`, `Resolve`, `Reopen`, `Mute`, `Cut`, `Slate`, `Snapshot`, `Clip`, `Erase`.
 - Analysis sessions: `Stop` for sessions that are not `stopped`, `completed`, or `expired`.
 - Voice calls: `Hang up` when a `call_id` is present.
+- Viewer chat: `Post message`, `Pin product`, `Unpin product`, and the per-message `Delete` action.
 - Stored consent rows: `Withdraw` and `Erase`.
 
 The stored consent list requires `privacy:manage`, so viewers do not request it; the table shows `Operator role required to list consent decisions` instead.
 
 ## Panel Behavior
 
+### Operations overview
+
+- The overview section (`#ai-ops-section`) is rendered at the top of the AI workspace and refreshes with the rest of the workspace every 3 seconds while visible. It is read-only for every role, including viewers.
+- Stat cards show live streams (`state` is `publishing` from `GET /api/v1/streams`), live viewers (sum of `active_sessions` in the 15-minute QoE summary), unique viewers (sum of `unique_viewers`), weighted rebuffer ratio (`rebuffer_ms_total / (watch_ms_total + rebuffer_ms_total)`), average startup (`startup_ms_total / startup_samples`, or `-` without samples), and AI events in the last hour (timeline entries whose `time` is within the last hour).
+- Fields show the QoE window (`last 15m`), first-frame rate (`first_frames / sessions`), playback `errors / stall_count`, accepted QoE reports (`total_reports`), streams with QoE data, quota rejections (sum of the tenant rejected counters for publishers, subscribers, analyze, voice, capture, and restream), AI billable usage (`analyze <bytes> · voice <seconds> s · capture <bytes>`), and the last-hour event mix (for example `on_analysis 2, on_alarm 1`, or `-` when empty).
+- The **Stream QoE (last 15 minutes)** table lists the top 10 streams by live viewers with tenant, active/unique viewers, first-frame rate, average startup, rebuffer ratio, and errors/stalls; stream names fall back to the stream key. The **AI usage and quota rejects by tenant** table lists each quota tenant with analyze bytes, voice seconds, capture bytes, and rejection totals. Both tables show an empty state when there is no data.
+- There is no price model in the repository, so the overview shows billable usage units (the cost drivers enforced by tenant quotas) rather than currency. See [observability.md](observability.md) for the Prometheus series and Grafana assets that expose the same data.
+
 ### Moderation review queue and captures
 
 - The status filter defaults to `open`; choices are `open`, `acknowledged`, `resolved`, and `all`. An optional stream key narrows the request, and an optional reviewer note is sent with status changes.
 - Each row renders time, stream, rule, evidence (text, label, event type, confidence, policy, kicked/applied flags), action, status, reviewer/note, and actions.
+- Evidence also shows an inline thumbnail of the newest `ready` snapshot for the stream (from `GET /api/v1/captures?limit=20`), linked to its authenticated content endpoint; the fetch is non-fatal, so moderation still renders when capture is disabled.
+- `Mute`, `Cut`, and `Slate` confirm first and then call `POST /api/v1/moderation/actions` with the hit ID. Mute and cut use a five-second `duration_ms`; slate omits `duration_ms` and lets the server use the hit policy (or request `slate_stream`). A successful action toasts the applied outcome and refreshes both the review queue and captures. Errors use the shared management error banner; `404` means the hit is no longer retained and `409` means the stream stopped publishing or the slate is not ready.
 - `Snapshot` requests a JPEG snapshot of the hit's stream through the capture API (`POST /api/v1/captures/snapshot/{stream_key}`). `Clip` sends the hit's `window_start_ms`/`window_end_ms` as `from`/`to` when they form a positive media DTS window; otherwise it requests `{"duration_seconds":10}`. Both refresh the recent-captures table.
 - `Erase` is a permanent delete of the retained hit and its evidence and is guarded by a confirmation dialog; `Acknowledge` and `Resolve` are reversible through `Reopen`.
 - Recent captures list the newest 20 artifacts. A `ready` artifact exposes `Open image` or `Open clip` linking to its authenticated content endpoint; a failed artifact shows its bounded error.
@@ -72,6 +98,19 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - Enter a stream key and submit `Show transcript` to fetch the latest 100 segments `(Start, End, Speaker, Text, Language, Confidence, Source)`.
 - With `Follow live` checked, the selected stream's transcript is re-fetched on every poll. Unchecked, the visible transcript stays fixed until the next manual submit.
 - When the server truncates a response, the note shows `Showing N of M segments for {stream_key}.`
+
+### Transcript search
+
+- Enter a search term and submit `Search transcripts` to query `GET /api/v1/transcripts/search?q=<term>&limit=50`. The search is a case-insensitive substring match across every retained stream transcript.
+- Results list stream, start, end, speaker, text, and language, newest first. The note shows `Showing N of M matches for "{query}".` when the server truncated the result set, and the empty state prompts for a search term before any query has run.
+- Search runs only on submit, not on the 3-second poll, so the result list stays stable while reading.
+
+### Automatic highlights
+
+- Status cards show triggered count, ready/failed counts, queued/active jobs, and skipped/dropped triggers; fields show whether the module is enabled, its trigger events, the clip mode (`DVR rewind with live fallback` or `Live clip`), and the stream pattern.
+- The filter form sends `stream_key` (exact) and `state` (`pending`, `ready`, `failed`) with `limit=20` to `GET /api/v1/highlights`. Rows show created time, stream, trigger, event type/label, text, the requested window, state, and the clip link.
+- A `ready` highlight exposes an `Open clip` link to its authenticated capture content (`content_path`); a `failed` highlight shows its bounded error. Highlights refresh on every poll, on `Load highlights`, and on filter submit.
+- `503` from the status or list request means the module is disabled or unavailable; the panel shows the error banner and the empty state.
 
 ### Analysis sessions
 
@@ -84,6 +123,14 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - Status cards show active calls, frames sent, barge-ins/clears, and reconnects; fields show whether the bridge is enabled, its credential-redacted endpoint, protocol/sample rate, and outbound dialing state.
 - `Dial outbound call` sends `{target, stream_key}` to `POST /api/v1/voiceai/calls`. Targets must match `voiceai.outbound.allowlist` (`403` otherwise), and accepted dials are rate-limited (`429`).
 - Calls list stream, call ID, direction, state, start time, reconnects, frames sent, and a `Hang up` action guarded by confirmation.
+
+### Viewer chat
+
+- Status cards show rooms/viewers, accepted/rejected messages, blocked/redacted messages, and bot messages/deleted messages. Fields show whether the `chat` module is enabled, the access mode (`open` or `signed`), whether the external moderation webhook is configured, and the stream pattern. A `last_error` appears as a warning note under the cards.
+- `Load room` reads `GET /api/v1/chat/streams/{stream_key}?limit=100` and fills the room fields (viewers, likes, pinned product title and price) and the message table with time, kind (`chat`, `bot`, `system`), name, text, and a `Delete` action for each message.
+- `Post as bot or system` sends `{kind, name?, text}` to `POST /api/v1/chat/streams/{stream_key}`; the message is broadcast to connected viewers immediately and does not emit `on_chat_message`. `Pin product` sends `{title, price, url, image_url}` to `PUT /api/v1/chat/products/{stream_key}`, and `Unpin product` calls `DELETE` on the same path. Both broadcast a `product` frame to viewers.
+- `Delete` calls `DELETE /api/v1/chat/messages/{message_id}` and broadcasts a `delete` frame; the deletion is recorded in the audit log.
+- When the module is disabled, the status endpoint fails and the panel renders the error in the workspace banner; enable `chat` and reload the runtime configuration to restore the panel.
 
 ### Tenant quotas
 
@@ -101,7 +148,7 @@ The stored consent list requires `privacy:manage`, so viewers do not request it;
 - The workspace refreshes every panel on entry, on `Refresh all`, and every 3 seconds while visible. Each refresh first reads `GET /api/v1/security/status` to update `console_role` and permission-aware control states, then fetches status and list endpoints in parallel.
 - `Refresh all`, form submits, and row actions refresh only the affected panel; row action responses refresh that panel's list.
 - Errors are shown in the workspace error banner and as per-action toasts. A `409` or `422` on a clip request means the stream is not publishing or the requested rewind window is not retained; use the live clip option or wait for the stream. A `503` means the module is disabled or a persistence write failed; inspect the module status `persist` object and `last_error`.
-- Polling pauses with the browser tab and resumes when it becomes visible again; `stopAIPolling` also aborts the in-flight workspace request.
+- Polling pauses with the browser tab and resumes when it becomes visible again; selecting another tab or stopping the active view aborts the in-flight workspace request.
 
 ## Diagnostics And Verification
 
@@ -110,12 +157,20 @@ Status endpoints used by the page are also the diagnostic surface:
 ```bash
 curl -s -c /tmp/lf.cookies -X POST http://127.0.0.1:8090/console/login \
   -d 'username=admin&password=admin&redirect=/console/ai'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/streams
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/qoe/summary?window=15m'
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/events/timeline?limit=500'
 curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/moderation/reviews?status=open&limit=100'
 curl -s -b /tmp/lf.cookies -X POST http://127.0.0.1:8090/api/v1/moderation/reviews/hit_123 \
   -H 'Content-Type: application/json' -d '{"status":"acknowledged","note":"reviewed"}'
 curl -s -b /tmp/lf.cookies -X POST http://127.0.0.1:8090/api/v1/captures/clips/live/test \
   -H 'Content-Type: application/json' -d '{"from":1000,"to":4000}'
 curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/live/test?limit=100'
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/transcripts/search?q=budget&limit=50'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/highlights/status
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/highlights?limit=20'
+curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/chat/status
+curl -s -b /tmp/lf.cookies 'http://127.0.0.1:8090/api/v1/chat/streams/live/test?limit=100'
 curl -s -b /tmp/lf.cookies http://127.0.0.1:8090/api/v1/quota/status
 ```
 
@@ -131,4 +186,4 @@ When the metrics module is enabled, the same operations feed `liveforge_analyze_
 - Consent: `Withdraw` restores the configured default decision for that stream; saving a new record overrides the default again.
 - If a module is disabled in configuration, its panel renders an unavailable/disabled status and write actions fail; enable the module and reload the runtime configuration to restore the controller.
 
-Related recipes: [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).
+Related recipes: [observability](observability.md), [analysis-driven moderation](moderation.md), [rolling transcripts](transcript.md), [automatic highlights](ai-highlights.md), [streaming analysis sessions](analyze-streaming.md), [voice AI bridge](voice-ai-bridge.md), [viewer chat](viewer-chat.md), [tenant quotas](tenant-quotas.md), [privacy controls](privacy-controls.md), [media capture](media-capture.md), [RBAC and audit](rbac-audit.md), and [AI data persistence](ai-data-persistence.md).

@@ -73,7 +73,7 @@ func (m *Module) Init(s *core.Server) error {
 	m.server = s
 	cfg := s.Config().DVR
 	m.storePolicy(cfg)
-	storage, err := newDVRStorage(cfg.Path)
+	storage, err := newDVRStorageForConfig(cfg, s.Config().Storage.S3)
 	if err != nil {
 		return err
 	}
@@ -106,7 +106,7 @@ func (m *Module) Init(s *core.Server) error {
 	}()
 
 	slog.Info("listening", "module", "dvr", "addr", ln.Addr(),
-		"window", cfg.Window, "segment", cfg.SegmentDuration)
+		"window", cfg.Window, "segment", cfg.SegmentDuration, "storage", dvrStorageName(cfg))
 
 	return nil
 }
@@ -130,6 +130,7 @@ func (m *Module) OnReload(s *core.Server) error {
 	cfg.Enabled = current.Enabled
 	cfg.Listen = current.Listen
 	cfg.Path = current.Path
+	cfg.Storage = current.Storage
 	m.storePolicy(cfg)
 	select {
 	case m.reloadCh <- struct{}{}:
@@ -329,7 +330,7 @@ func (m *Module) onPublish(ctx *core.EventContext) error {
 		}
 
 		if m.storage == nil {
-			m.storage, err = newDVRStorage(cfg.Path)
+			m.storage, err = m.newStorage(cfg)
 			if err != nil {
 				m.mu.Unlock()
 				slog.Error("failed to open dvr storage", "module", "dvr", "stream", ctx.StreamKey, "error", err)
@@ -438,7 +439,52 @@ func (m *Module) SessionStatus() any {
 
 func (m *Module) DVRStatus() DVRStatusSnapshot {
 	sessions, _ := m.SessionStatus().([]DVRSessionStatus)
-	return DVRStatusSnapshot{Sessions: sessions, Storage: dvrStorageHealth(m.Policy().Path), Metrics: m.metrics.Snapshot()}
+	return DVRStatusSnapshot{Sessions: sessions, Storage: m.storageHealth(), Metrics: m.metrics.Snapshot()}
+}
+
+func dvrStorageName(cfg config.DVRConfig) string {
+	if isDVRStorageS3(cfg.Storage) {
+		return "s3"
+	}
+	return "local"
+}
+
+func (m *Module) newStorage(cfg config.DVRConfig) (dvrStorageBoundary, error) {
+	if m.server != nil {
+		return newDVRStorageForConfig(cfg, m.server.Config().Storage.S3)
+	}
+	return newDVRStorageForConfig(cfg, config.S3Config{})
+}
+
+func (m *Module) storageHealth() DVRStorageHealth {
+	cfg := m.Policy()
+	health := dvrStorageHealth(cfg.Path)
+	if m.storage == nil {
+		if isDVRStorageS3(cfg.Storage) {
+			health.Backend = "s3"
+			health.Healthy = false
+			health.Error = "object storage is not initialized"
+		}
+		return health
+	}
+	provider, ok := m.storage.(dvrObjectProvider)
+	if !ok || provider.dvrObjects() == nil {
+		return health
+	}
+	objects := provider.dvrObjects()
+	health.Backend = objects.Backend()
+	probeCtx, cancel := context.WithTimeout(context.Background(), dvrObjectListTimeout)
+	err := objects.probe(probeCtx)
+	cancel()
+	if err != nil {
+		health.Healthy = false
+		if health.Error == "" {
+			health.Error = err.Error()
+		} else {
+			health.Error += "; " + err.Error()
+		}
+	}
+	return health
 }
 
 func (m *Module) DVRSession(streamKey string) (DVRSessionStatus, bool) {

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/im-pingo/liveforge/core"
@@ -16,20 +17,33 @@ import (
 // Handlers holds the API handler methods. It only depends on *core.Server,
 // so it can be registered on any http.ServeMux (httpstream, standalone API, etc.).
 type Handlers struct {
-	server *core.Server
-	audit  *AuditStore
+	server       *core.Server
+	audit        *AuditStore
+	auth         *authState
+	timeline     *eventTimeline
+	redactor     core.TextRedactor
+	redactorOnce sync.Once
+	oidcOnce     sync.Once
+	oidc         *oidcClient
 }
 
 // NewHandlers creates API handlers backed by the given server.
 func NewHandlers(s *core.Server) *Handlers {
-	return &Handlers{server: s, audit: NewAuditStore(s.Config().API.Audit.MaxEntries)}
+	return newHandlersWithAudit(s, nil)
 }
 
 func newHandlersWithAudit(s *core.Server, audit *AuditStore) *Handlers {
+	return newHandlersWithAuditAndAuth(s, audit, nil)
+}
+
+func newHandlersWithAuditAndAuth(s *core.Server, audit *AuditStore, auth *authState) *Handlers {
 	if audit == nil {
 		audit = NewAuditStore(s.Config().API.Audit.MaxEntries)
 	}
-	return &Handlers{server: s, audit: audit}
+	h := &Handlers{server: s, audit: audit, auth: auth}
+	h.timeline = newEventTimeline(timelineCapacity, timelineMaxExtraBytes)
+	h.registerTimelineHooks()
+	return h
 }
 
 // apiResponse is the standard API response envelope.
@@ -67,6 +81,8 @@ type StreamInfo struct {
 	TranscodeTasks []TranscodeTaskInfo `json:"transcode_tasks,omitempty"`
 	Stats          *StreamStatsDetail  `json:"stats,omitempty"`
 	AIGC           *core.AIGCState     `json:"aigc,omitempty"`
+	// SimulcastLayers lists simulcast rids from highest to lowest bitrate.
+	SimulcastLayers []string `json:"simulcast_layers,omitempty"`
 }
 
 // TranscodeTaskInfo describes an on-demand audio conversion currently owned
@@ -103,6 +119,9 @@ func (h *Handlers) handleStreams(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query().Get("q")
 	streams := filteredStreams(h.server.StreamHub(), query)
+	if p, ok := principalFromContext(r.Context()); ok && p.Tenant != "" {
+		streams = filterStreamsByTenant(h.server, streams, p.Tenant)
+	}
 	selected := pageItems(streams, page)
 	resp := StreamsResponse{Streams: make([]StreamInfo, 0, len(selected))}
 	for _, stream := range selected {
@@ -132,6 +151,9 @@ func buildStreamInfo(stream *core.Stream, includeStats bool) StreamInfo {
 		GOPGeneration:  gopDetail.Generation,
 		Subscribers:    subs,
 		AIGC:           stream.AIGCState(),
+	}
+	if family := stream.Simulcast(); family != nil && family.Active() {
+		info.SimulcastLayers = family.LayerRIDs()
 	}
 	if tm := stream.TranscodeManager(); tm != nil {
 		for _, task := range tm.TranscodeTasks() {
@@ -469,6 +491,13 @@ type SecurityStatus struct {
 	AuditEntries           int                    `json:"audit_entries"`
 	AuditEvents            uint64                 `json:"audit_events_total"`
 	AuditPersistence       AuditPersistenceStatus `json:"audit_persistence"`
+	AuditSIEM              AuditSIEMStatus        `json:"audit_siem"`
+	APIKeysEnabled         bool                   `json:"api_keys_enabled"`
+	APIKeysActive          int                    `json:"api_keys_active"`
+	MFAEnabled             bool                   `json:"mfa_enabled"`
+	MFAEnrolled            bool                   `json:"mfa_enrolled"`
+	OIDCEnabled            bool                   `json:"oidc_enabled"`
+	OIDCIssuer             string                 `json:"oidc_issuer,omitempty"`
 }
 
 func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) {
@@ -478,6 +507,16 @@ func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) 
 		tokens = append(tokens, SecurityTokenStatus{Name: binding.Name, Role: defaultRole(binding.Role)})
 	}
 	entries := h.audit.Entries()
+	apiKeysActive := 0
+	mfaEnrolled := false
+	if h.auth != nil {
+		for _, key := range h.auth.listAPIKeys(time.Now()) {
+			if key.Active {
+				apiKeysActive++
+			}
+		}
+		mfaEnrolled, _, _, _ = h.auth.mfaSummary()
+	}
 	writeJSON(w, http.StatusOK, SecurityStatus{
 		LegacyBearerConfigured: cfg.Auth.BearerToken != "",
 		Tokens:                 tokens,
@@ -487,6 +526,13 @@ func (h *Handlers) handleSecurityStatus(w http.ResponseWriter, r *http.Request) 
 		AuditEntries:           len(entries),
 		AuditEvents:            h.audit.Total(),
 		AuditPersistence:       h.audit.PersistenceStatus(),
+		AuditSIEM:              h.audit.SIEMStatus(),
+		APIKeysEnabled:         cfg.Auth.APIKeys.Enabled,
+		APIKeysActive:          apiKeysActive,
+		MFAEnabled:             cfg.Auth.MFA.Enabled,
+		MFAEnrolled:            mfaEnrolled,
+		OIDCEnabled:            cfg.Auth.OIDC.Enabled,
+		OIDCIssuer:             cfg.Auth.OIDC.Issuer,
 	})
 }
 

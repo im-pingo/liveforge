@@ -1,0 +1,53 @@
+[Unit]
+Description=LiveForge live streaming server
+Documentation=https://github.com/im-pingo/liveforge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=liveforge
+Group=liveforge
+WorkingDirectory=/var/lib/liveforge
+EnvironmentFile=-/etc/liveforge/liveforge.env
+ExecStart=/usr/local/bin/liveforge -c /etc/liveforge/liveforge.yaml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+
+# Runtime directories: /var/lib/liveforge for recordings, captures, DVR, and
+# audit logs; /var/log/liveforge if you enable log files.
+StateDirectory=liveforge
+StateDirectoryMode=0750
+LogsDirectory=liveforge
+LogsDirectoryMode=0750
+
+# Hardening. The service binds only unprivileged ports (>= 1935), so no
+# capabilities are needed.
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

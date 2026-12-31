@@ -15,6 +15,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/internal/localfs"
+	"github.com/im-pingo/liveforge/internal/objectstore"
 	"golang.org/x/sys/unix"
 )
 
@@ -24,6 +25,7 @@ var (
 	ErrRecordingNotReady    = errors.New("recording is not ready")
 	ErrRecordingNoMedia     = errors.New("recording contains no media frames")
 	ErrRecordingCodecConfig = errors.New("recording codec configuration is incomplete")
+	ErrRecordingNotLocal    = errors.New("recording storage is not local")
 )
 
 type RecordingState string
@@ -37,16 +39,17 @@ const (
 // RecordingInfo is the stable management representation of one recording.
 // ID is a slash-separated path relative to the configured local storage root.
 type RecordingInfo struct {
-	ID          string          `json:"id"`
-	StreamKey   string          `json:"stream_key,omitempty"`
-	Format      string          `json:"format,omitempty"`
-	State       RecordingState  `json:"state"`
-	Size        int64           `json:"size_bytes"`
-	StartedAt   time.Time       `json:"started_at,omitempty"`
-	CompletedAt time.Time       `json:"completed_at,omitempty"`
-	DurationSec float64         `json:"duration_sec,omitempty"`
-	AIGC        *core.AIGCState `json:"aigc,omitempty"`
-	Error       string          `json:"error,omitempty"`
+	ID          string                    `json:"id"`
+	StreamKey   string                    `json:"stream_key,omitempty"`
+	Format      string                    `json:"format,omitempty"`
+	State       RecordingState            `json:"state"`
+	Size        int64                     `json:"size_bytes"`
+	StartedAt   time.Time                 `json:"started_at,omitempty"`
+	CompletedAt time.Time                 `json:"completed_at,omitempty"`
+	DurationSec float64                   `json:"duration_sec,omitempty"`
+	AIGC        *core.AIGCState           `json:"aigc,omitempty"`
+	GB45438     *core.AIGCGB45438Document `json:"AIGC,omitempty"`
+	Error       string                    `json:"error,omitempty"`
 }
 
 type StorageHealth struct {
@@ -115,15 +118,53 @@ type LocalStorage struct {
 	listIndex recordingListIndex
 }
 
-func newStorageForConfig(cfg config.RecordConfig) (*LocalStorage, string, error) {
+// newStorageForConfig builds the recording backend selected by cfg.Storage.
+// Local recordings use the configured path root directly. S3 recordings stage
+// files under a hidden spool directory below the same root and upload object
+// keys relative to the configured S3 prefix.
+func newStorageForConfig(cfg config.RecordConfig, s3 config.S3Config) (Storage, string, error) {
 	if err := config.ValidateRecordConfig(cfg); err != nil {
 		return nil, "", err
 	}
+	if err := config.ValidateRecordStorage(cfg, s3); err != nil {
+		return nil, "", err
+	}
+	root, template, err := resolveRecordPattern(cfg)
+	if err != nil {
+		return nil, "", err
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Storage), "s3") {
+		objects, s3Err := objectstore.NewS3Store(s3)
+		if s3Err != nil {
+			return nil, "", fmt.Errorf("record.storage: %w", s3Err)
+		}
+		staging, s3Err := NewLocalStorage(filepath.Join(root, s3RecordStagingDir))
+		if s3Err != nil {
+			_ = objects.Close()
+			return nil, "", s3Err
+		}
+		storage, s3Err := NewS3Storage(staging, objects)
+		if s3Err != nil {
+			_ = staging.Close()
+			_ = objects.Close()
+			return nil, "", s3Err
+		}
+		storage.recoverStaging(context.Background())
+		return storage, template, nil
+	}
+	storage, err := NewLocalStorage(root)
+	if err != nil {
+		return nil, "", err
+	}
+	return storage, template, nil
+}
+
+func resolveRecordPattern(cfg config.RecordConfig) (string, string, error) {
 	pattern := cfg.Path
 	if pattern != "" {
 		resolved, err := config.ResolveUserPath(pattern)
 		if err != nil {
-			return nil, "", fmt.Errorf("record path: %w", err)
+			return "", "", fmt.Errorf("record path: %w", err)
 		}
 		pattern = resolved
 	}
@@ -139,26 +180,28 @@ func newStorageForConfig(cfg config.RecordConfig) (*LocalStorage, string, error)
 	}
 	placeholder := strings.IndexByte(pattern, '{')
 	if placeholder < 0 {
-		root := filepath.Dir(pattern)
-		storage, err := NewLocalStorage(root)
-		return storage, filepath.Base(pattern), err
+		return filepath.Dir(pattern), filepath.Base(pattern), nil
 	}
 	prefix := pattern[:placeholder]
 	root := filepath.Clean(prefix)
-	if strings.HasSuffix(prefix, string(filepath.Separator)) {
-		root = filepath.Clean(prefix)
-	} else {
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
 		root = filepath.Dir(prefix)
 	}
 	rel, err := filepath.Rel(root, filepath.Clean(pattern))
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
-	storage, err := NewLocalStorage(root)
-	if err != nil {
-		return nil, "", err
+	return root, filepath.ToSlash(rel), nil
+}
+
+// invalidateList drops the cached recording list after storage mutations.
+func (s *LocalStorage) invalidateList() { s.listIndex.invalidate() }
+
+func closeRecordStorage(storage Storage) error {
+	if closer, ok := storage.(interface{ Close() error }); ok {
+		return closer.Close()
 	}
-	return storage, filepath.ToSlash(rel), nil
+	return nil
 }
 
 func NewLocalStorage(root string) (*LocalStorage, error) {
@@ -238,7 +281,7 @@ func (s *LocalStorage) scanRecordings(ctx context.Context) ([]RecordingInfo, err
 		if strings.HasSuffix(entry.RelPath, metadataSuffix) || strings.HasSuffix(entry.RelPath, ".partial") {
 			continue
 		}
-		if isTSPlaybackArtifact(entry.RelPath) {
+		if isInternalRecordPath(entry.RelPath) || isTSPlaybackArtifact(entry.RelPath) {
 			continue
 		}
 		item := s.readMetadata(entry.RelPath)
@@ -428,6 +471,26 @@ func (s *LocalStorage) Open(ctx context.Context, id string) (ReadSeekCloser, Rec
 	return file, info, nil
 }
 
+// LocalPath returns the absolute filesystem path of a completed recording.
+// Active partials and failed recordings are rejected with ErrRecordingNotReady.
+func (s *LocalStorage) LocalPath(id string) (string, error) {
+	info, err := s.Stat(context.Background(), id)
+	if err != nil {
+		return "", err
+	}
+	cleanID, err := cleanRecordingID(id)
+	if err != nil {
+		return "", err
+	}
+	if !isRecordingMediaID(cleanID) {
+		return "", ErrInvalidRecordingID
+	}
+	if info.State != RecordingCompleted {
+		return "", fmt.Errorf("recording %q is %s: %w", cleanID, info.State, ErrRecordingNotReady)
+	}
+	return filepath.Join(s.root, filepath.FromSlash(cleanID)), nil
+}
+
 func (s *LocalStorage) Delete(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -509,7 +572,11 @@ func cleanRecordingID(id string) (string, error) {
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", ErrInvalidRecordingID
 	}
-	return filepath.ToSlash(clean), nil
+	normalized := filepath.ToSlash(clean)
+	if isInternalRecordPath(normalized) {
+		return "", ErrInvalidRecordingID
+	}
+	return normalized, nil
 }
 
 func (s *LocalStorage) readMetadata(id string) RecordingInfo {
@@ -738,6 +805,9 @@ func (s *LocalStorage) recoverPartials(ctx context.Context) error {
 	}
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.RelPath, ".partial") || strings.HasSuffix(entry.RelPath, metadataSuffix+".partial") {
+			continue
+		}
+		if isInternalRecordPath(entry.RelPath) {
 			continue
 		}
 		original := strings.TrimSuffix(filepath.Base(filepath.FromSlash(entry.RelPath)), ".partial")

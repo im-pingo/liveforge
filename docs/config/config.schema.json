@@ -79,8 +79,18 @@
     "dvr": {
       "$ref": "#/$defs/dvr"
     },
+    "restream": {
+      "$ref": "#/$defs/restream"
+    },
+    "playout": {
+      "$ref": "#/$defs/playout"
+    },
     "metrics": {
       "$ref": "#/$defs/metrics",
+      "x-liveforge-reload": "restart_required"
+    },
+    "tracing": {
+      "$ref": "#/$defs/tracing",
       "x-liveforge-reload": "restart_required"
     },
     "api": {
@@ -96,6 +106,9 @@
     "transcript": {
       "$ref": "#/$defs/transcript"
     },
+    "highlight": {
+      "$ref": "#/$defs/highlight"
+    },
     "alarm_enrich": {
       "$ref": "#/$defs/alarm_enrich"
     },
@@ -105,11 +118,17 @@
     "quota": {
       "$ref": "#/$defs/quota"
     },
+    "billing": {
+      "$ref": "#/$defs/billing"
+    },
     "privacy": {
       "$ref": "#/$defs/privacy"
     },
     "aigc": {
       "$ref": "#/$defs/aigc"
+    },
+    "chat": {
+      "$ref": "#/$defs/chat"
     }
   },
   "$defs": {
@@ -289,6 +308,16 @@
             "warn",
             "error"
           ],
+          "x-liveforge-reload": "hot_reload"
+        },
+        "log_format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "json"
+          ],
+          "default": "text",
+          "description": "Log output format: text (logfmt-style key=value) or json (one JSON object per line). Changing it reconfigures the default logger immediately.",
           "x-liveforge-reload": "hot_reload"
         },
         "drain_timeout": {
@@ -1461,6 +1490,18 @@
                   "url": {
                     "type": "string"
                   },
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "slack",
+                      "feishu",
+                      "dingtalk",
+                      "wecom"
+                    ],
+                    "default": "json",
+                    "description": "Payload template: json (default), slack, feishu, dingtalk, or wecom."
+                  },
                   "events": {
                     "type": "array",
                     "items": {
@@ -1806,6 +1847,16 @@
           "type": "boolean",
           "x-liveforge-reload": "restart_required"
         },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "local",
+            "s3"
+          ],
+          "default": "local",
+          "description": "Recording artifact backend. s3 uploads completed recordings to storage.s3 and stages in-flight files under the local record path.",
+          "x-liveforge-reload": "restart_required"
+        },
         "stream_pattern": {
           "type": "string",
           "description": "Glob matched against the complete stream key. Ordinary GB28181 inbound streams use {gb28181.stream_prefix}/{channel_id}; use gb28181/* (or *) to include them.",
@@ -1855,6 +1906,34 @@
           "properties": {
             "url": {
               "type": "string"
+            }
+          }
+        },
+        "share": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Public replay share links for completed recordings. Links are signed with secret, expire after the requested TTL, and can be revoked.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "secret": {
+              "type": "string",
+              "description": "HMAC signing secret for replay share links. Rotating it invalidates every existing link.",
+              "writeOnly": true,
+              "x-liveforge-secret": true,
+              "x-liveforge-reload": "hot_reload"
+            },
+            "default_ttl": {
+              "$ref": "#/$defs/duration",
+              "description": "Lifetime applied when a share request omits ttl_seconds. Defaults to 24h; must be between 30s and max_ttl.",
+              "x-liveforge-reload": "hot_reload"
+            },
+            "max_ttl": {
+              "$ref": "#/$defs/duration",
+              "description": "Maximum accepted share link lifetime. Defaults to 168h; must be between 30s and 8760h.",
+              "x-liveforge-reload": "hot_reload"
             }
           }
         }
@@ -2267,6 +2346,16 @@
           "type": "boolean",
           "x-liveforge-reload": "restart_required"
         },
+        "storage": {
+          "type": "string",
+          "enum": [
+            "local",
+            "s3"
+          ],
+          "default": "local",
+          "description": "DVR segment backend. s3 uploads segments to storage.s3 and stages them under the local DVR path before upload.",
+          "x-liveforge-reload": "restart_required"
+        },
         "listen": {
           "type": "string",
           "x-liveforge-reload": "restart_required"
@@ -2334,6 +2423,34 @@
         }
       }
     },
+    "tracing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Export sampled spans as OTLP/HTTP JSON to an OpenTelemetry Collector or compatible backend. Requires a restart."
+        },
+        "endpoint": {
+          "type": "string",
+          "default": "http://localhost:4318/v1/traces",
+          "description": "Full OTLP/HTTP traces URL (http or https). Defaults to the standard OpenTelemetry Collector receiver."
+        },
+        "service_name": {
+          "type": "string",
+          "default": "liveforge",
+          "description": "Resource service.name reported with every exported span."
+        },
+        "sample_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1,
+          "description": "Fraction of root traces to record, from 0 to 1. Incoming W3C traceparent sampling decisions are respected."
+        }
+      }
+    },
     "api": {
       "type": "object",
       "additionalProperties": false,
@@ -2394,7 +2511,145 @@
                       "type": "string"
                     },
                     "description": "Optional RFC 8707 resource identifiers this token may access. Empty allows every management endpoint; a non-empty list restricts the token to requests whose resource identifier (api.oauth.resource for MCP, otherwise the server origin) matches one entry."
+                  },
+                  "tenant": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "Optional quota tenant this token is restricted to. The token may then list or inspect only that tenant's streams, tenants, and QoE data."
                   }
+                }
+              }
+            },
+            "state_path": {
+              "type": "string",
+              "default": "",
+              "x-liveforge-reload": "restart_required",
+              "description": "JSON file holding self-service API keys, MFA enrollment, and the generated console session secret. Required when api_keys, mfa, or oidc is enabled. Trusted environment references and ~/ expand; the file is written with mode 0600."
+            },
+            "api_keys": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "Self-service management API keys. Only token hashes are stored in api.auth.state_path.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Allow creating, listing, and revoking management API keys through /api/v1/auth/api-keys."
+                },
+                "max_keys": {
+                  "type": "integer",
+                  "default": 100,
+                  "anyOf": [
+                    {
+                      "const": 0
+                    },
+                    {
+                      "minimum": 1,
+                      "maximum": 10000
+                    }
+                  ],
+                  "description": "Maximum active API keys; zero selects the default of 100."
+                }
+              }
+            },
+            "mfa": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "TOTP multi-factor authentication for console logins.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Require a TOTP code in addition to the console password once an authenticator is enrolled."
+                },
+                "issuer": {
+                  "type": "string",
+                  "default": "LiveForge",
+                  "maxLength": 64,
+                  "description": "Issuer label shown by authenticator apps."
+                },
+                "recovery_codes": {
+                  "type": "integer",
+                  "default": 8,
+                  "anyOf": [
+                    {
+                      "const": 0
+                    },
+                    {
+                      "minimum": 4,
+                      "maximum": 20
+                    }
+                  ],
+                  "description": "Single-use recovery codes issued at enrollment; zero selects the default of 8."
+                }
+              }
+            },
+            "oidc": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "hot_reload",
+              "description": "OpenID Connect single sign-on for the console using the authorization code flow with PKCE. The ID token is verified against the issuer JWKS and mapped to an RBAC role.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false
+                },
+                "issuer": {
+                  "type": "string",
+                  "description": "OIDC issuer URL. Must use https except for loopback development hosts."
+                },
+                "client_id": {
+                  "type": "string"
+                },
+                "client_secret": {
+                  "type": "string",
+                  "writeOnly": true,
+                  "x-liveforge-secret": true
+                },
+                "redirect_url": {
+                  "type": "string",
+                  "description": "Redirect URI registered at the identity provider. Empty derives it from the request."
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Authorization scopes; openid is always requested."
+                },
+                "username_claim": {
+                  "type": "string",
+                  "default": "preferred_username"
+                },
+                "role_claim": {
+                  "type": "string",
+                  "default": "roles"
+                },
+                "role_mapping": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "description": "RBAC role to claim values that grant it. Supports dotted claim paths; the highest-ranked matching role wins."
+                },
+                "default_role": {
+                  "type": "string",
+                  "enum": [
+                    "",
+                    "viewer",
+                    "operator",
+                    "admin"
+                  ],
+                  "default": "viewer"
+                },
+                "session_ttl": {
+                  "$ref": "#/$defs/nonnegative_duration",
+                  "description": "Console session lifetime after OIDC login; zero selects 12h."
                 }
               }
             }
@@ -2450,6 +2705,53 @@
                 }
               ],
               "description": "Maximum bytes per audit data file. Zero selects8MiB; retains at most two data files. Existing files above a tightened limit fail startup. Restart required."
+            },
+            "siem": {
+              "type": "object",
+              "additionalProperties": false,
+              "x-liveforge-reload": "restart_required",
+              "description": "Optional syslog forwarding of management audit events to a SIEM collector. Delivery is best effort over a bounded queue. Restart required.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Forward sanitized management audit events to the collector."
+                },
+                "network": {
+                  "type": "string",
+                  "enum": [
+                    "udp",
+                    "tcp"
+                  ],
+                  "default": "udp",
+                  "description": "Syslog transport."
+                },
+                "address": {
+                  "type": "string",
+                  "default": "",
+                  "description": "Collector host:port, for example 10.0.0.5:6514."
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "json",
+                    "cef"
+                  ],
+                  "default": "json",
+                  "description": "Wire format: one JSON object per line or ArcSight CEF."
+                },
+                "timeout": {
+                  "$ref": "#/$defs/duration",
+                  "description": "Dial and write timeout, 100ms to 30s. Default 2s."
+                },
+                "queue_size": {
+                  "type": "integer",
+                  "default": 1024,
+                  "minimum": 16,
+                  "maximum": 65536,
+                  "description": "Bounded in-memory queue; events are dropped when the queue is full."
+                }
+              }
             }
           }
         },
@@ -3134,6 +3436,127 @@
         }
       }
     },
+    "highlight": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Automatic highlight clips derived from analysis, moderation, and alarm events. Each trigger requests a rewind clip from retained DVR segments when rewind is true, falling back to a live clip otherwise. Requires capture.enabled.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Glob matched against the complete stream key.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "events": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "analysis",
+              "moderation",
+              "alarm"
+            ]
+          },
+          "description": "Event sources that can trigger a highlight.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "analysis_types": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "description": "Optional analysis event type allow list; empty accepts every type.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "labels": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": "Optional label allow list for moderation and alarm triggers; empty accepts every label.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "min_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Minimum trigger confidence; zero accepts every confidence.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "pre_roll": {
+          "$ref": "#/$defs/duration",
+          "description": "Media time added before the matched window; 0 to 1m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "post_roll": {
+          "$ref": "#/$defs/duration",
+          "description": "Media time added after the matched window; 0 to 1m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "duration": {
+          "$ref": "#/$defs/duration",
+          "description": "Live clip duration when rewind is disabled or unavailable; at least 1s and not above max_clip.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_clip": {
+          "$ref": "#/$defs/duration",
+          "description": "Largest highlight clip; 1s to 10m. Longer rewind ranges are trimmed from the start.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "rewind": {
+          "type": "boolean",
+          "description": "Request a rewind clip from retained DVR segments; falls back to a live clip when DVR is unavailable.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "cooldown": {
+          "$ref": "#/$defs/duration",
+          "description": "Per-stream minimum interval between triggered highlights; 0 to 1h.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16,
+          "description": "Concurrent highlight clip jobs. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "queue_size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "description": "Queued highlight jobs before new triggers are dropped. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration",
+          "description": "Wall-clock ceiling for one highlight clip job; 1s to 10m.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "max_highlights": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Retained highlight records; the oldest record is evicted first. Requires a restart.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retention": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum age of a highlight record before cleanup removes it; 1m to 720h.",
+          "x-liveforge-reload": "hot_reload"
+        }
+      }
+    },
     "alarm_enrich": {
       "type": "object",
       "additionalProperties": false,
@@ -3278,11 +3701,427 @@
                 "type": "integer",
                 "minimum": 0,
                 "description": "Capture artifact bytes allowed per rolling window. 0 is unlimited."
+              },
+              "max_restream_destinations": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Restream destinations one stream may push to. 0 is unlimited."
               }
             },
             "required": [
               "name",
               "stream_pattern"
+            ]
+          }
+        },
+        "persist": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Persist admitted and rejected counters plus the rolling usage window across restarts. The file is written with mode 0600.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep quota usage across restarts.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Usage state JSON file; trusted environment references and ~/ expand. Required when enabled.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "interval": {
+              "$ref": "#/$defs/nonnegative_duration",
+              "description": "Flush interval; zero selects 30s.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
+        }
+      }
+    },
+    "billing": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Per-tenant usage billing over calendar-month periods. Meters publisher and subscriber hours, voice AI hours, analyzed bytes, and capture artifact bytes; enabled, currency, timezone, and persist require restart, while plans, default_plan, and tenants reload live. Amounts are integer micros (1e-6 currency units).",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the billing module. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "currency": {
+          "type": "string",
+          "default": "USD",
+          "pattern": "^[A-Z]{3}$",
+          "description": "Three-letter uppercase currency code echoed in statements. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "timezone": {
+          "type": "string",
+          "default": "UTC",
+          "description": "IANA time zone name defining calendar-month period boundaries. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "default_plan": {
+          "type": "string",
+          "description": "Plan applied to tenants without an explicit binding. Empty leaves unbound tenants unmetered.",
+          "x-liveforge-reload": "hot_reload"
+        },
+        "plans": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Rate cards. Names must be unique. Time quantities are billed per hour and data quantities per GiB.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "description": "Unique plan name referenced by default_plan and tenants."
+              },
+              "base_fee_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Flat fee charged every period. Defaults to 0."
+              },
+              "included_publisher_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Publisher hours included free each period. Defaults to 0."
+              },
+              "included_subscriber_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Subscriber hours included free each period. Defaults to 0."
+              },
+              "included_voice_hours": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Voice AI call hours included free each period. Defaults to 0."
+              },
+              "included_analyze_gib": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Analyzed media GiB included free each period. Defaults to 0."
+              },
+              "included_capture_gib": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000,
+                "description": "Capture artifact GiB included free each period. Defaults to 0."
+              },
+              "publisher_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable publisher hour. Defaults to 0."
+              },
+              "subscriber_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable subscriber hour. Defaults to 0."
+              },
+              "voice_hour_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable voice AI hour. Defaults to 0."
+              },
+              "analyze_gib_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable analyzed GiB. Defaults to 0."
+              },
+              "capture_gib_micros": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000000000000,
+                "description": "Charge per billable capture artifact GiB. Defaults to 0."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "tenants": {
+          "type": "array",
+          "maxItems": 1024,
+          "description": "Tenant to plan bindings. Tenant names must be unique.",
+          "x-liveforge-reload": "hot_reload",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "description": "Tenant name as resolved by the quota module, or default for unmatched streams."
+              },
+              "plan": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Plan name from billing.plans."
+              }
+            },
+            "required": [
+              "name",
+              "plan"
+            ]
+          }
+        },
+        "persist": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Persist current-period usage and closed period history across restarts. The file is written with mode 0600.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep billing usage and history across restarts.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "path": {
+              "type": "string",
+              "default": "",
+              "description": "Usage state JSON file; trusted environment references and ~/ expand. Required when enabled.",
+              "x-liveforge-reload": "restart_required"
+            },
+            "interval": {
+              "$ref": "#/$defs/nonnegative_duration",
+              "description": "Flush interval; zero selects 30s.",
+              "x-liveforge-reload": "restart_required"
+            }
+          }
+        }
+      }
+    },
+    "restream": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Multi-destination restreaming of publishing streams to external RTMP, RTMPS, and SRT endpoints. Media is forwarded without transcoding. Requires restart to change.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable restreaming. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "stream_pattern": {
+          "type": "string",
+          "description": "Default glob matched against publishing stream keys. A bare * matches every stream.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retry_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Delay before the first reconnect attempt. Defaults to 2s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "retry_max_interval": {
+          "$ref": "#/$defs/duration",
+          "description": "Upper bound for exponential reconnect backoff. Defaults to 30s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "max_destinations_per_stream": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64,
+          "description": "Maximum destinations one stream pushes to. 0 selects the default of 8.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "srt": {
+          "$ref": "#/$defs/cluster_srt",
+          "description": "SRT transport settings shared by SRT destinations.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "destinations": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "External restream targets. Order is preserved and matters when max_destinations_per_stream truncates a stream's destination list. Names must be unique.",
+          "x-liveforge-reload": "restart_required",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Unique destination name."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Disabled destinations are skipped. Defaults to true."
+              },
+              "preset": {
+                "type": "string",
+                "enum": [
+                  "custom",
+                  "youtube",
+                  "twitch",
+                  "facebook"
+                ],
+                "description": "Platform preset that builds the ingest URL; stream_key is appended as the final path segment. Presets only build the URL and still require a platform account and a stream key that is allowed to publish."
+              },
+              "url": {
+                "type": "string",
+                "description": "Custom ingest URL template, or a base URL override for a preset. Supports {stream}, {primary}, {lang}, and {key} placeholders; without a placeholder the stream name is appended to the path."
+              },
+              "stream_key": {
+                "type": "string",
+                "writeOnly": true,
+                "x-liveforge-secret": true,
+                "description": "Platform stream key for preset destinations."
+              },
+              "stream_pattern": {
+                "type": "string",
+                "description": "Glob matched against the source stream key. Defaults to restream.stream_pattern."
+              },
+              "dub": {
+                "type": "string",
+                "description": "Canonical language tag selecting the AI-dubbed companion stream for that language instead of the primary stream."
+              },
+              "backup_urls": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Fallback URL templates tried after failover_after consecutive failures on the current target."
+              },
+              "failover_after": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "description": "Consecutive failed attempts on one target before rotating to the next backup URL. 0 selects the default of 3."
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      }
+    },
+    "playout": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "24/7 scheduled playout channels (VOD-as-live). Each channel runs an external ffmpeg process that reads a concat list of playlist items at native frame rate and publishes it to the local RTMP listener, so DVR, recording, restream, and AI pipelines see an ordinary live publisher. LiveForge never decodes or transcodes playout media in-process. Requires restart to change.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable scheduled playout. Requires restart to change.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "media_dir": {
+          "type": "string",
+          "description": "Root directory that relative file items resolve under. Defaults to ./playout.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "ffmpeg_path": {
+          "type": "string",
+          "description": "ffmpeg executable used to publish each channel. Defaults to ffmpeg.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "publish_base_url": {
+          "type": "string",
+          "description": "Local RTMP ingest base URL; the channel stream key is appended as the URL path. Defaults to rtmp://127.0.0.1:1935.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "restart_delay": {
+          "$ref": "#/$defs/duration",
+          "description": "Delay before retrying a channel after its ffmpeg process exits unexpectedly, 0s-1h. Defaults to 2s.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "epg_window": {
+          "$ref": "#/$defs/duration",
+          "description": "Maximum time span one EPG query may request, 1h-7d. Defaults to 24h.",
+          "x-liveforge-reload": "restart_required"
+        },
+        "channels": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "Playout channels. Names and resolved stream keys must be unique; at least one channel is required when playout is enabled.",
+          "x-liveforge-reload": "restart_required",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$",
+                "description": "Unique channel name."
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "Disabled channels are not started. Defaults to true."
+              },
+              "stream_key": {
+                "type": "string",
+                "description": "Publishing stream key in <app>/<stream> form. Defaults to playout/<name>."
+              },
+              "loop": {
+                "type": "boolean",
+                "description": "Repeat the playlist forever. Defaults to true; false plays the playlist once and finishes."
+              },
+              "anchor": {
+                "type": "string",
+                "description": "RFC 3339 timestamp that starts the repeating EPG schedule. Defaults to the playout module start time."
+              },
+              "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 256,
+                "description": "Playlist items played in order. Their declared durations define one EPG schedule cycle.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "description": "Display title shown in the EPG. Defaults to a name derived from the media source."
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1024,
+                      "description": "EPG program description."
+                    },
+                    "file": {
+                      "type": "string",
+                      "description": "Relative path below playout.media_dir."
+                    },
+                    "recording": {
+                      "type": "string",
+                      "description": "Completed recording ID from the record module. Only local storage recordings can be played."
+                    },
+                    "dvr": {
+                      "type": "string",
+                      "description": "Stream key whose retained local DVR segments are played."
+                    },
+                    "duration": {
+                      "$ref": "#/$defs/duration",
+                      "description": "Scheduled slot length, greater than 0 and at most 24h. Keep it close to the media's real duration."
+                    }
+                  },
+                  "required": [
+                    "duration"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "name",
+              "items"
             ]
           }
         }
@@ -3291,7 +4130,7 @@
     "aigc": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Inbound labels published by the broadcaster are always parsed and exposed.",
+      "description": "Stream-level AIGC (AI-generated content) labeling. A declaration injects an implicit label into video keyframe SEI and is advertised through the API, HLS playlists and webhooks. Declarations may carry an EU AI Act Article 50 disclosure template, explicit disclosure text, and GB 45438 export fields. Inbound labels and C2PA manifest presence published by the broadcaster are always parsed and exposed.",
       "properties": {
         "enabled": {
           "type": "boolean",
@@ -3317,8 +4156,155 @@
           "type": "boolean",
           "description": "Accept stream-level declarations from publish parameters such as aigc=1.",
           "x-liveforge-reload": "hot_reload"
+        },
+        "format": {
+          "type": "string",
+          "enum": ["liveforge", "gb45438"],
+          "default": "liveforge",
+          "description": "Metadata layout for declarations: liveforge (native JSON envelope) or gb45438 (seven-field AIGC object shaped after GB 45438-2025 Appendix E; a layout, not a compliance certification).",
+          "x-liveforge-reload": "hot_reload"
         }
       }
+    },
+    "chat": {
+    "type": "object",
+    "additionalProperties": false,
+    "description": "Viewer chat rooms over WebSocket: messages, likes, bot and system posts, a pinned product card, and an optional external moderation classifier. State is kept in memory per server process.",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "description": "Enable the chat module. Requires restart to change.",
+        "x-liveforge-reload": "restart_required"
+      },
+      "stream_pattern": {
+        "type": "string",
+        "description": "Glob matched against the complete stream key. Only matching streams get a chat room.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "access": {
+        "type": "string",
+        "enum": [
+          "open",
+          "signed"
+        ],
+        "description": "open admits any viewer; signed requires a chat token minted with token_secret.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "token_secret": {
+        "anyOf": [
+          {
+            "const": ""
+          },
+          {
+            "type": "string",
+            "minLength": 16
+          }
+        ],
+        "writeOnly": true,
+        "x-liveforge-secret": true,
+        "description": "HS256 secret for chat tokens. Required when access is signed; at least 16 bytes when set.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "allowed_origins": {
+        "type": "array",
+        "maxItems": 32,
+        "description": "Browser Origin host patterns allowed to open the chat WebSocket, for example example.com or *.example.com. Empty accepts any origin.",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_message_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4096,
+        "description": "Maximum viewer message size in bytes (default 500).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_name_bytes": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64,
+        "description": "Maximum display name size in bytes (default 32).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "history_size": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000,
+        "description": "Messages retained per room and sent in the welcome frame (default 100).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_streams": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536,
+        "description": "Maximum number of concurrent chat rooms (default 1024).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "max_clients_per_stream": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "description": "Maximum viewers connected to one room (default 1000).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "rate_limit": {
+        "type": "number",
+        "exclusiveMinimum": 0,
+        "maximum": 100,
+        "description": "Per-client message rate in messages per second (default 1).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "burst": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "description": "Per-client message burst size (default 5).",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "blocked_words": {
+        "type": "array",
+        "maxItems": 256,
+        "description": "Case-insensitive substrings rejected before external moderation.",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "x-liveforge-reload": "hot_reload"
+      },
+      "announce_highlights": {
+        "type": "boolean",
+        "description": "Post a system message to the room when a highlight clip becomes ready.",
+        "x-liveforge-reload": "hot_reload"
+      },
+      "moderation": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Optional external classifier called before each viewer message is broadcast.",
+        "x-liveforge-reload": "hot_reload",
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "Absolute http or https URL of the classifier. Empty disables moderation.",
+            "x-liveforge-reload": "hot_reload"
+          },
+          "timeout": {
+            "$ref": "#/$defs/duration",
+            "description": "Classifier request timeout; 100ms to 10s when endpoint is set (default 2s).",
+            "x-liveforge-reload": "hot_reload"
+          },
+          "fail_open": {
+            "type": "boolean",
+            "description": "Publish the original message when the classifier fails. Defaults to true.",
+            "x-liveforge-reload": "hot_reload"
+          }
+        }
+      }
+    }
     },
     "persist": {
       "type": "object",

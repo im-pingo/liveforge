@@ -952,7 +952,7 @@ func isScalarConfigURLValue(value any) bool {
 
 func isSensitiveConfigKey(key string) bool {
 	key = strings.ToLower(strings.TrimSpace(key))
-	for _, marker := range []string{"token", "password", "secret", "credential", "passphrase", "private_key", "api_key", "key_file"} {
+	for _, marker := range []string{"token", "password", "secret", "credential", "passphrase", "private_key", "api_key", "key_file", "stream_key"} {
 		if strings.Contains(key, marker) {
 			return true
 		}

@@ -1,0 +1,19 @@
+apiVersion: v2
+name: liveforge
+description: Go modular live streaming server with multi-protocol ingest, AI pipelines, and a web console
+type: application
+version: 0.1.0
+appVersion: "v0.1.0"
+home: https://github.com/im-pingo/liveforge
+sources:
+  - https://github.com/im-pingo/liveforge
+keywords:
+  - streaming
+  - rtmp
+  - rtsp
+  - webrtc
+  - gb28181
+  - hls
+maintainers:
+  - name: liveforge
+    url: https://github.com/im-pingo/liveforge

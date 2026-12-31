@@ -20,6 +20,7 @@ type DVRMetricsSnapshot struct {
 	SegmentBytes    uint64 `json:"segment_bytes"`
 	WriteRetries    uint64 `json:"write_retries"`
 	WriteFailures   uint64 `json:"write_failures"`
+	UploadFailures  uint64 `json:"upload_failures"`
 	CleanupDeleted  uint64 `json:"cleanup_deleted"`
 	CleanupBytes    uint64 `json:"cleanup_bytes"`
 	CleanupFailures uint64 `json:"cleanup_failures"`
@@ -27,7 +28,7 @@ type DVRMetricsSnapshot struct {
 
 func dvrStorageHealth(pathTemplate string) DVRStorageHealth {
 	root := dvrStorageRoot(pathTemplate)
-	health := DVRStorageHealth{Root: root}
+	health := DVRStorageHealth{Root: root, Backend: "local"}
 	probe := root
 	for {
 		if _, err := os.Stat(probe); err == nil {
@@ -71,6 +72,7 @@ type DVRMetrics struct {
 	segmentBytes    atomic.Uint64
 	writeRetries    atomic.Uint64
 	writeFailures   atomic.Uint64
+	uploadFailures  atomic.Uint64
 	cleanupDeleted  atomic.Uint64
 	cleanupBytes    atomic.Uint64
 	cleanupFailures atomic.Uint64
@@ -82,6 +84,7 @@ func (m *DVRMetrics) Snapshot() DVRMetricsSnapshot {
 		SegmentBytes:    m.segmentBytes.Load(),
 		WriteRetries:    m.writeRetries.Load(),
 		WriteFailures:   m.writeFailures.Load(),
+		UploadFailures:  m.uploadFailures.Load(),
 		CleanupDeleted:  m.cleanupDeleted.Load(),
 		CleanupBytes:    m.cleanupBytes.Load(),
 		CleanupFailures: m.cleanupFailures.Load(),
@@ -90,6 +93,7 @@ func (m *DVRMetrics) Snapshot() DVRMetricsSnapshot {
 
 type DVRStorageHealth struct {
 	Root           string `json:"root"`
+	Backend        string `json:"backend,omitempty"`
 	Healthy        bool   `json:"healthy"`
 	LowSpace       bool   `json:"low_space"`
 	TotalBytes     uint64 `json:"total_bytes"`

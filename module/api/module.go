@@ -22,6 +22,7 @@ import (
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/ratelimit"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 // Module implements the management API as a standalone HTTP server.
@@ -33,6 +34,7 @@ type Module struct {
 	limiterMu     sync.RWMutex
 	rateCfg       config.RateLimitConfig
 	audit         *AuditStore
+	auth          *authState
 	security      SecurityCounters
 	wg            sync.WaitGroup
 	permissionFor managementPermissionResolver
@@ -55,6 +57,12 @@ func (m *Module) Init(s *core.Server) error {
 		return fmt.Errorf("initialize audit storage: %w", err)
 	}
 	m.audit = audit
+	auth, err := openAuthState(cfg.API.Auth)
+	if err != nil {
+		_ = m.audit.Close()
+		return fmt.Errorf("initialize auth state: %w", err)
+	}
+	m.auth = auth
 
 	ln, err := s.MakeListenerAutoTLS(cfg.API.Listen, cfg.API.TLS)
 	if err != nil {
@@ -64,10 +72,11 @@ func (m *Module) Init(s *core.Server) error {
 	m.listener = ln
 
 	mux := http.NewServeMux()
-	registerRoutes(mux, s, m.audit)
+	registerRoutesWithAuth(mux, s, m.audit, m.auth)
 	m.permissionFor = newManagementPermissionResolver(mux, s)
 
-	var handler http.Handler = buildSecurityHandler(mux, s, m.audit, &m.security)
+	handler := buildSecurityHandlerWithAuth(mux, s, m.audit, m.auth, &m.security)
+	handler = tracing.HTTPMiddleware(handler, skipTraceRequest)
 	if rl := cfg.Limits.RateLimit; rl.Enabled && rl.Rate > 0 {
 		m.limiter = ratelimit.NewWithTrustedProxies(rl.Rate, rl.Burst, rl.TrustedProxies)
 	}
@@ -115,7 +124,7 @@ func (m *Module) auditRateLimitDenial(r *http.Request) {
 	if m.audit == nil || !isAuditedOperation(permission) {
 		return
 	}
-	p, ok := resolvePrincipal(r, m.server.Config().API)
+	p, ok := resolvePrincipal(r, m.server.Config().API, m.auth)
 	if !ok {
 		p = principal{Name: "unknown"}
 	}
@@ -259,6 +268,13 @@ func buildAuthHandler(mux *http.ServeMux, cfg config.APIConfig) http.Handler {
 					return
 				}
 			}
+			mux.ServeHTTP(w, r)
+			return
+		}
+
+		// Console static assets are public so the login page can load the shared
+		// localization and styling runtime before a session exists.
+		if strings.HasPrefix(r.URL.Path, "/console/static/") {
 			mux.ServeHTTP(w, r)
 			return
 		}

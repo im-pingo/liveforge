@@ -1,0 +1,207 @@
+# Minimal LiveForge deployment without Helm.
+# Apply with: kubectl apply -f deploy/k8s/liveforge.yaml
+# The Helm chart in deploy/helm/liveforge is the recommended path; it adds
+# Ingress, ServiceMonitor, and values-driven configuration. Replace the
+# REPLACE_WITH_* placeholders before applying and keep the Secret out of Git.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: liveforge
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: liveforge-credentials
+  namespace: liveforge
+type: Opaque
+stringData:
+  api-token: REPLACE_WITH_RANDOM_API_TOKEN
+  console-password: REPLACE_WITH_RANDOM_CONSOLE_PASSWORD
+  publish-secret: REPLACE_WITH_RANDOM_PUBLISH_SECRET
+  subscribe-secret: REPLACE_WITH_RANDOM_SUBSCRIBE_SECRET
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: liveforge-config
+  namespace: liveforge
+data:
+  liveforge.yaml: |
+    server:
+      name: liveforge
+      log_level: info
+    api:
+      enabled: true
+      listen: ":8090"
+      auth:
+        bearer_token: "${LIVEFORGE_API_TOKEN}"
+      console:
+        username: admin
+        password: "${LIVEFORGE_CONSOLE_PASSWORD}"
+        role: admin
+      audit:
+        max_entries: 1000
+        path: /data/audit.jsonl
+    auth:
+      enabled: true
+      publish:
+        mode: token
+        token:
+          secret: "${LIVEFORGE_PUBLISH_SECRET}"
+      subscribe:
+        mode: token
+        token:
+          secret: "${LIVEFORGE_SUBSCRIBE_SECRET}"
+    rtmp:
+      enabled: true
+      listen: ":1935"
+    rtsp:
+      enabled: true
+      listen: ":8554"
+    http_stream:
+      enabled: true
+      listen: ":8080"
+      cors: true
+      llhls:
+        enabled: true
+    webrtc:
+      enabled: true
+      listen: ":8443"
+      ice_lite: true
+      udp_port_range: [20000, 30000]
+    srt:
+      enabled: true
+      listen: ":6000"
+    record:
+      enabled: false
+      path: /data/record/{date}/{stream_key}_{time}.{ext}
+    capture:
+      enabled: false
+      output_dir: /data/captures
+    dvr:
+      enabled: false
+      listen: ":8070"
+      path: /data/dvr/{stream_key}
+    metrics:
+      enabled: true
+      listen: ":9090"
+      path: /metrics
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: liveforge-data
+  namespace: liveforge
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: liveforge
+  namespace: liveforge
+  labels:
+    app.kubernetes.io/name: liveforge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: liveforge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: liveforge
+    spec:
+      serviceAccountName: liveforge
+      securityContext:
+        fsGroup: 10001
+      containers:
+        - name: liveforge
+          image: ghcr.io/im-pingo/liveforge:v0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - -c
+            - /etc/liveforge/liveforge.yaml
+          ports:
+            - {name: api, containerPort: 8090}
+            - {name: http-stream, containerPort: 8080}
+            - {name: rtmp, containerPort: 1935}
+            - {name: rtsp, containerPort: 8554}
+            - {name: webrtc, containerPort: 8443}
+            - {name: srt, containerPort: 6000, protocol: UDP}
+            - {name: sip, containerPort: 5060, protocol: UDP}
+            - {name: dvr, containerPort: 8070}
+            - {name: metrics, containerPort: 9090}
+          env:
+            - name: LIVEFORGE_API_TOKEN
+              valueFrom:
+                secretKeyRef: {name: liveforge-credentials, key: api-token}
+            - name: LIVEFORGE_CONSOLE_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: liveforge-credentials, key: console-password}
+            - name: LIVEFORGE_PUBLISH_SECRET
+              valueFrom:
+                secretKeyRef: {name: liveforge-credentials, key: publish-secret}
+            - name: LIVEFORGE_SUBSCRIBE_SECRET
+              valueFrom:
+                secretKeyRef: {name: liveforge-credentials, key: subscribe-secret}
+          livenessProbe:
+            httpGet: {path: /api/v1/server/health, port: 8090}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /api/v1/server/health, port: 8090}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - {name: config, mountPath: /etc/liveforge/liveforge.yaml, subPath: liveforge.yaml, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap:
+            name: liveforge-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: liveforge-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: liveforge
+  namespace: liveforge
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: liveforge
+  namespace: liveforge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: liveforge
+  ports:
+    - {name: api, port: 8090, targetPort: api}
+    - {name: http-stream, port: 8080, targetPort: http-stream}
+    - {name: rtmp, port: 1935, targetPort: rtmp}
+    - {name: rtsp, port: 8554, targetPort: rtsp}
+    - {name: webrtc, port: 8443, targetPort: webrtc}
+    - {name: srt, port: 6000, targetPort: srt, protocol: UDP}
+    - {name: sip, port: 5060, targetPort: sip, protocol: UDP}
+    - {name: dvr, port: 8070, targetPort: dvr}
+    - {name: metrics, port: 9090, targetPort: metrics}

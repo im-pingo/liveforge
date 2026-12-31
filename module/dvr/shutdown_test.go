@@ -279,7 +279,7 @@ func TestModuleRejectsStalePublishAndClosesCandidateOwnedDirectory(t *testing.T)
 
 func assertDVRSegmentReadable(t *testing.T, session *Session, segment Segment, want []byte) {
 	t.Helper()
-	file, _, err := session.openIndexedSegment(segment)
+	file, _, err := session.openIndexedSegment(context.Background(), segment)
 	if err != nil {
 		t.Fatalf("open retained segment after stale cleanup: %v", err)
 	}

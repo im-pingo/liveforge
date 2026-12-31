@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 	"golang.org/x/net/html"
@@ -22,26 +23,75 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	if workspace == nil {
 		t.Fatal("console is missing ai-workspace")
 	}
-	if !consoleHasAttribute(workspace, "hidden") {
-		t.Error("ai-workspace must stay hidden on the management console route")
+	view := elements["view-ai"]
+	if view == nil {
+		t.Fatal("console is missing the AI view panel")
 	}
-	if consoleHasClass(workspace, "nav-tab") || consoleAttribute(workspace, "role") == "tabpanel" {
-		t.Error("ai-workspace must not be a management tab panel")
+	if !consoleHasAttribute(view, "hidden") {
+		t.Error("the AI view must start hidden because Streams is the default tab")
 	}
-	var walk func(*html.Node)
+	if consoleAttribute(view, "role") != "tabpanel" || consoleAttribute(view, "aria-labelledby") != "tab-ai" {
+		t.Error("the AI view must be a tabpanel labelled by tab-ai")
+	}
+	if !consoleHasClass(view, "console-view") {
+		t.Error("the AI view must use the shared console-view class")
+	}
+	tabs := 0
+	walk := func(*html.Node) {}
 	walk = func(node *html.Node) {
-		if node.Type == html.ElementNode && node.Data == "button" && consoleAttribute(node, "data-view") != "" {
-			t.Errorf("ai-workspace must not add navigation views: found data-view %q", consoleAttribute(node, "data-view"))
+		if node.Type == html.ElementNode && node.Data == "button" && consoleAttribute(node, "data-view") == "ai" {
+			tabs++
+			if consoleAttribute(node, "id") != "tab-ai" {
+				t.Errorf("AI navigation tab id = %q, want tab-ai", consoleAttribute(node, "id"))
+			}
+			if consoleAttribute(node, "aria-controls") != "view-ai" {
+				t.Errorf("AI navigation tab aria-controls = %q, want view-ai", consoleAttribute(node, "aria-controls"))
+			}
+			if consoleAttribute(node, "hidden") == "" && consoleHasAttribute(node, "hidden") {
+				t.Error("AI navigation tab must not be hidden")
+			}
 		}
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			walk(child)
 		}
 	}
-	walk(workspace)
+	walk(doc)
+	if tabs != 1 {
+		t.Errorf("console navigation has %d AI tabs, want exactly 1", tabs)
+	}
+	insideView := false
+	for node := workspace.Parent; node != nil; node = node.Parent {
+		if node == view {
+			insideView = true
+			break
+		}
+	}
+	if !insideView {
+		t.Error("ai-workspace must live inside view-ai")
+	}
 	for _, id := range []string{
 		"btn-ai-workspace",
 		"ai-refresh",
 		"ai-error",
+		"ai-ops-section",
+		"ai-ops-streams",
+		"ai-ops-viewers",
+		"ai-ops-unique",
+		"ai-ops-rebuffer",
+		"ai-ops-startup",
+		"ai-ops-events",
+		"ai-ops-window",
+		"ai-ops-first-frame",
+		"ai-ops-errors",
+		"ai-ops-reports",
+		"ai-ops-rejects",
+		"ai-ops-usage",
+		"ai-ops-event-mix",
+		"ai-ops-qoe-streams",
+		"ai-ops-tbody",
+		"ai-ops-empty",
+		"ai-ops-qoe-tbody",
+		"ai-ops-qoe-empty",
 		"ai-moderation-filter",
 		"ai-moderation-status",
 		"ai-moderation-stream",
@@ -50,12 +100,32 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 		"ai-moderation-empty",
 		"ai-captures-tbody",
 		"ai-captures-empty",
+		"ai-highlights-section",
+		"ai-highlights-triggered",
+		"ai-highlights-ready",
+		"ai-highlights-queue",
+		"ai-highlights-skipped",
+		"ai-highlights-enabled",
+		"ai-highlights-events",
+		"ai-highlights-rewind",
+		"ai-highlights-pattern",
+		"ai-highlights-filter",
+		"ai-highlights-stream",
+		"ai-highlights-state",
+		"ai-highlights-tbody",
+		"ai-highlights-empty",
+		"ai-highlights-note",
 		"ai-transcript-form",
 		"ai-transcript-stream",
 		"ai-transcript-follow",
 		"ai-transcript-tbody",
 		"ai-transcript-empty",
 		"ai-transcript-note",
+		"ai-transcript-search-form",
+		"ai-transcript-search-q",
+		"ai-transcript-search-tbody",
+		"ai-transcript-search-empty",
+		"ai-transcript-search-note",
 		"ai-analyze-form",
 		"ai-analyze-stream",
 		"ai-analyze-backend",
@@ -84,7 +154,6 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 		"ai-privacy-tbody",
 		"ai-privacy-empty",
 		"ai-privacy-erase-all",
-		"ai-back-console",
 	} {
 		if elements[id] == nil {
 			t.Errorf("AI workspace is missing element %q", id)
@@ -97,9 +166,13 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	}
 	for _, call := range []string{
 		`apiFetch("/api/v1/security/status"`,
+		`apiFetch("/api/v1/streams"`,
+		`apiFetch("/api/v1/qoe/summary"`,
+		`apiFetch("/api/v1/events/timeline"`,
 		`apiFetch("/api/v1/moderation/status"`,
 		`apiFetch("/api/v1/moderation/reviews"`,
 		`apiFetch("/api/v1/moderation/reviews/"`,
+		`apiFetch("/api/v1/moderation/actions"`,
 		`apiFetch("/api/v1/captures"`,
 		`apiFetch("/api/v1/captures/snapshot/"`,
 		`apiFetch("/api/v1/captures/clips/"`,
@@ -122,6 +195,7 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 	}
 	for _, action := range []string{
 		"ai-mod-ack", "ai-mod-resolve", "ai-mod-reopen", "ai-mod-snapshot", "ai-mod-clip", "ai-mod-erase",
+		"ai-mod-mute", "ai-mod-cut", "ai-mod-slate",
 		"ai-analyze-stop", "ai-voice-hangup", "ai-privacy-withdraw", "ai-privacy-erase",
 	} {
 		if !strings.Contains(script, `"`+action+`"`) {
@@ -133,15 +207,33 @@ func TestConsoleAIWorkspaceContract(t *testing.T) {
 			t.Errorf("%s constructs inline click handlers", function)
 		}
 	}
-	if !strings.Contains(script, `document.body.classList.add("ai-route")`) {
-		t.Error("console init does not activate the AI workspace route")
+	if strings.Contains(script, `classList.add("ai-route")`) || strings.Contains(script, `contains("ai-route")`) {
+		t.Error("AI workspace must be selected through the shared tab router, not a separate ai-route body class")
+	}
+	if !strings.Contains(script, `switchTab(location.pathname === "/console/ai" ? "ai" : "streams")`) {
+		t.Error("console init must select the AI tab on /console/ai")
+	}
+	refreshers := consoleFunctionSource(t, script, "refreshActiveView")
+	_ = refreshers
+	if !strings.Contains(consoleFunctionSource(t, script, "refreshAIWorkspace"), "refreshAIOps(signal)") {
+		t.Error("the AI workspace refresh must load the operations overview")
+	}
+	if !strings.Contains(script, `ai: function(signal) { return refreshAIWorkspace(signal); }`) {
+		t.Error("active view refreshers must refresh the AI workspace when the AI tab is active")
 	}
 	initStart := strings.Index(script, "/* === Init === */")
-	if initStart < 0 || !strings.Contains(script[initStart:], `location.pathname === "/console/ai"`) {
-		t.Error("console init does not open the AI workspace on /console/ai")
+	if initStart < 0 || !strings.Contains(script[initStart:], "initializeConsoleAI();") {
+		t.Error("console init must wire the AI workspace controls on every console view")
 	}
-	if !strings.Contains(script, `location.href = "/console/ai"`) {
-		t.Error("console topbar does not navigate to the AI workspace")
+	openAI := consoleFunctionSource(t, script, "openAIWorkspace")
+	if !strings.Contains(openAI, `switchTab("ai")`) {
+		t.Error("the topbar AI shortcut must switch to the AI tab")
+	}
+	if !strings.Contains(openAI, `location.href = "/console/ai"`) {
+		t.Error("the topbar AI shortcut must keep the /console/ai fallback")
+	}
+	if strings.Contains(script, "startAIPolling") || strings.Contains(script, "stopAIPolling") {
+		t.Error("AI workspace polling must use the shared active view polling")
 	}
 	if strings.Contains(script, "sessionStorage") || strings.Contains(script, "Authorization") {
 		t.Error("AI workspace script must not persist or render bearer credentials")
@@ -226,6 +318,17 @@ func (s *consoleAIStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v1/moderation/reviews/42" && r.Method == http.MethodPost:
 		s.hitStatus = "acknowledged"
 		write(map[string]any{"id": "42", "status": s.hitStatus})
+	case r.URL.Path == "/api/v1/moderation/actions" && r.Method == http.MethodPost:
+		var request struct {
+			HitID      string `json:"hit_id"`
+			Action     string `json:"action"`
+			DurationMS int64  `json:"duration_ms"`
+		}
+		_ = json.Unmarshal(body, &request)
+		write(map[string]any{
+			"hit_id": "42", "stream_key": "live/test", "action": request.Action, "applied": true,
+			"kicked": request.Action == "slate", "duration_ms": request.DurationMS, "manual": true, "operator": s.role,
+		})
 	case r.URL.Path == "/api/v1/captures":
 		write(map[string]any{"captures": s.captures})
 	case r.URL.Path == "/api/v1/captures/snapshot/live/test" && r.Method == http.MethodPost:
@@ -248,6 +351,28 @@ func (s *consoleAIStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		write(map[string]any{"enabled": true, "endpoint": "ws://ai.local/ws", "protocol": "twilio", "sample_rate": 8000, "outbound_enabled": true, "active_calls": 1, "frames_sent": 50, "barge_ins": 1, "clears": 0, "reconnects": 0})
 	case r.URL.Path == "/api/v1/voiceai/calls":
 		write(map[string]any{"calls": []map[string]any{{"stream_key": "live/voice", "call_id": "call-1", "direction": "outbound", "state": "active", "started_at": "2026-12-24T10:00:00Z", "reconnects": 0, "frames_sent": 10}}})
+	case r.URL.Path == "/api/v1/streams":
+		write(map[string]any{"streams": []map[string]any{
+			{"key": "live/test", "state": "publishing", "subscribers": map[string]any{"rtmp": 2}},
+			{"key": "live/other", "state": "idle"},
+		}})
+	case r.URL.Path == "/api/v1/qoe/summary":
+		write(map[string]any{
+			"total_reports": 12,
+			"streams": []map[string]any{
+				{"stream_key": "live/test", "tenant": "default", "active_sessions": 3, "unique_viewers": 5, "sessions": 10, "first_frames": 9, "first_frame_rate": 0.9, "startup_ms_avg": 850, "startup_samples": 8, "startup_ms_total": 6800, "rebuffer_ms_total": 4000, "watch_ms_total": 96000, "rebuffer_ratio": 0.04, "errors": 2, "stall_count": 1},
+				{"stream_key": "live/other", "tenant": "acme", "active_sessions": 1, "unique_viewers": 2, "sessions": 4, "first_frames": 4, "first_frame_rate": 1.0, "startup_ms_avg": 700, "startup_samples": 4, "startup_ms_total": 2800, "rebuffer_ms_total": 0, "watch_ms_total": 50000, "rebuffer_ratio": 0, "errors": 0, "stall_count": 0},
+			},
+		})
+	case r.URL.Path == "/api/v1/events/timeline":
+		now := time.Now().UTC()
+		write(map[string]any{"events": []map[string]any{
+			{"seq": 1, "time": now.Add(-2 * time.Minute).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/test"},
+			{"seq": 2, "time": now.Add(-3 * time.Minute).Format(time.RFC3339), "event": "on_moderation", "stream_key": "live/test"},
+			{"seq": 3, "time": now.Add(-3 * time.Minute).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/other"},
+			{"seq": 4, "time": now.Add(-2 * time.Hour).Format(time.RFC3339), "event": "on_analysis", "stream_key": "live/test"},
+			{"seq": 5, "time": now.Add(-1 * time.Minute).Format(time.RFC3339), "event": "on_alarm", "stream_key": "live/test"},
+		}, "count": 5, "limit": 500})
 	case r.URL.Path == "/api/v1/quota/status":
 		write(map[string]any{
 			"enabled": true, "window": "1h",
@@ -304,7 +429,7 @@ func withConsoleAIBrowser(t *testing.T, role string, run func(context.Context, *
 		}
 		t.Fatalf("open AI workspace: %v", err)
 	}
-	if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){ stopAIPolling(); await refreshAIWorkspace(); return true; })()`, nil)); err != nil {
+	if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){ stopActiveViewPolling(); await refreshAIWorkspace(); return true; })()`, nil)); err != nil {
 		t.Fatalf("refresh AI workspace: %v", err)
 	}
 	run(browserCtx, stub)
@@ -313,9 +438,10 @@ func withConsoleAIBrowser(t *testing.T, role string, run func(context.Context, *
 func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 	withConsoleAIBrowser(t, "operator", func(browserCtx context.Context, stub *consoleAIStub) {
 		var initial struct {
-			RouteActive    bool   `json:"routeActive"`
+			TabSelected    bool   `json:"tabSelected"`
 			Visible        bool   `json:"visible"`
-			NavHidden      bool   `json:"navHidden"`
+			NavVisible     bool   `json:"navVisible"`
+			StreamsHidden  bool   `json:"streamsHidden"`
 			ModOpen        string `json:"modOpen"`
 			ModRows        int    `json:"modRows"`
 			CaptureRows    int    `json:"captureRows"`
@@ -324,12 +450,25 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 			QuotaRows      int    `json:"quotaRows"`
 			PrivacyRows    int    `json:"privacyRows"`
 			TranscriptNote string `json:"transcriptNote"`
+			OpsStreams     string `json:"opsStreams"`
+			OpsViewers     string `json:"opsViewers"`
+			OpsUnique      string `json:"opsUnique"`
+			OpsRebuffer    string `json:"opsRebuffer"`
+			OpsStartup     string `json:"opsStartup"`
+			OpsEvents      string `json:"opsEvents"`
+			OpsErrors      string `json:"opsErrors"`
+			OpsRejects     string `json:"opsRejects"`
+			OpsMix         string `json:"opsMix"`
+			OpsUsage       string `json:"opsUsage"`
+			OpsQoERows     int    `json:"opsQoERows"`
+			OpsTenantRows  int    `json:"opsTenantRows"`
 		}
 		if err := chromedp.Run(browserCtx, consoleAwait(`(function(){
 			return {
-				routeActive: document.body.classList.contains("ai-route"),
-				visible: document.getElementById("ai-workspace").getClientRects().length > 0,
-				navHidden: getComputedStyle(document.getElementById("nav-tabs")).display === "none",
+				tabSelected: document.getElementById("tab-ai").getAttribute("aria-selected") === "true",
+				visible: document.getElementById("view-ai").getClientRects().length > 0,
+				navVisible: getComputedStyle(document.getElementById("nav-tabs")).display !== "none",
+				streamsHidden: document.getElementById("view-streams").hidden,
 				modOpen: document.getElementById("ai-mod-open").textContent,
 				modRows: document.querySelectorAll("#ai-moderation-tbody tr").length,
 				captureRows: document.querySelectorAll("#ai-captures-tbody tr").length,
@@ -337,16 +476,64 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 				voiceRows: document.querySelectorAll("#ai-voice-tbody tr").length,
 				quotaRows: document.querySelectorAll("#ai-quota-tbody tr").length,
 				privacyRows: document.querySelectorAll("#ai-privacy-tbody tr").length,
-				transcriptNote: document.getElementById("ai-transcript-note").textContent
+				transcriptNote: document.getElementById("ai-transcript-note").textContent,
+				opsStreams: document.getElementById("ai-ops-streams").textContent,
+				opsViewers: document.getElementById("ai-ops-viewers").textContent,
+				opsUnique: document.getElementById("ai-ops-unique").textContent,
+				opsRebuffer: document.getElementById("ai-ops-rebuffer").textContent,
+				opsStartup: document.getElementById("ai-ops-startup").textContent,
+				opsEvents: document.getElementById("ai-ops-events").textContent,
+				opsErrors: document.getElementById("ai-ops-errors").textContent,
+				opsRejects: document.getElementById("ai-ops-rejects").textContent,
+				opsMix: document.getElementById("ai-ops-event-mix").textContent,
+				opsUsage: document.getElementById("ai-ops-usage").textContent,
+				opsQoERows: document.querySelectorAll("#ai-ops-qoe-tbody tr").length,
+				opsTenantRows: document.querySelectorAll("#ai-ops-tbody tr").length
 			};
 		})()`, &initial)); err != nil {
 			t.Fatalf("probe AI workspace render: %v", err)
 		}
-		if !initial.RouteActive || !initial.Visible || !initial.NavHidden {
-			t.Errorf("AI route state = %#v", initial)
+		if !initial.TabSelected || !initial.Visible || !initial.NavVisible || !initial.StreamsHidden {
+			t.Errorf("AI tab state = %#v", initial)
 		}
 		if initial.ModOpen != "1" || initial.ModRows != 1 || initial.CaptureRows != 0 || initial.AnalyzeRows != 1 || initial.VoiceRows != 1 || initial.QuotaRows != 1 || initial.PrivacyRows != 1 {
 			t.Errorf("AI workspace rows = %#v", initial)
+		}
+		if initial.OpsStreams != "1" || initial.OpsViewers != "4" || initial.OpsUnique != "7" ||
+			initial.OpsRebuffer != "2.67%" || initial.OpsStartup != "800 ms" || initial.OpsEvents != "4" ||
+			initial.OpsErrors != "2 / 1" || initial.OpsRejects != "1" ||
+			initial.OpsMix != "on_analysis 2, on_alarm 1, on_moderation 1" ||
+			!strings.Contains(initial.OpsUsage, "1.0 KiB") || !strings.Contains(initial.OpsUsage, "5 s") ||
+			initial.OpsQoERows != 2 || initial.OpsTenantRows != 1 {
+			t.Errorf("AI operations overview = %#v", initial)
+		}
+
+		var switching struct {
+			StreamsVisible bool `json:"streamsVisible"`
+			AIHidden       bool `json:"aiHidden"`
+			AIVisible      bool `json:"aiVisible"`
+			StreamsHidden  bool `json:"streamsHidden"`
+			TabSelected    bool `json:"tabSelected"`
+		}
+		if err := chromedp.Run(browserCtx, consoleAwait(`(function(){
+			switchTab("streams");
+			const streamsVisible = !document.getElementById("view-streams").hidden;
+			const aiHidden = document.getElementById("view-ai").hidden;
+			document.getElementById("tab-ai").click();
+			const result = {
+				streamsVisible: streamsVisible,
+				aiHidden: aiHidden,
+				aiVisible: !document.getElementById("view-ai").hidden && document.getElementById("view-ai").getClientRects().length > 0,
+				streamsHidden: document.getElementById("view-streams").hidden,
+				tabSelected: document.getElementById("tab-ai").getAttribute("aria-selected") === "true"
+			};
+			stopActiveViewPolling();
+			return result;
+		})()`, &switching)); err != nil {
+			t.Fatalf("switch console tabs to and from AI: %v", err)
+		}
+		if !switching.StreamsVisible || !switching.AIHidden || !switching.AIVisible || !switching.StreamsHidden || !switching.TabSelected {
+			t.Errorf("AI tab switching = %#v", switching)
 		}
 
 		var transcriptText string
@@ -398,11 +585,84 @@ func TestConsoleAIWorkspaceBrowserBehavior(t *testing.T) {
 			t.Errorf("capture rows = %q", capturesText)
 		}
 
+		var thumbnail struct {
+			Count int    `json:"count"`
+			Src   string `json:"src"`
+			Href  string `json:"href"`
+			Alt   string `json:"alt"`
+		}
+		if err := chromedp.Run(browserCtx, consoleAwait(`(async function(){
+			for (var i = 0; i < 100; i++) {
+				var img = document.querySelector("#ai-moderation-tbody img.ai-snapshot-thumb");
+				if (img) {
+					var link = img.closest("a");
+					return {
+						count: document.querySelectorAll("#ai-moderation-tbody img.ai-snapshot-thumb").length,
+						src: img.getAttribute("src"),
+						href: link ? link.getAttribute("href") : "",
+						alt: img.getAttribute("alt")
+					};
+				}
+				await new Promise(function(resolve) { setTimeout(resolve, 25); });
+			}
+			return {count: 0};
+		})()`, &thumbnail)); err != nil {
+			t.Fatalf("probe moderation snapshot thumbnail: %v", err)
+		}
+		if thumbnail.Count != 1 || !strings.HasSuffix(thumbnail.Src, "/api/v1/captures/cap-snap/content") || !strings.HasSuffix(thumbnail.Href, "/api/v1/captures/cap-snap/content") || thumbnail.Alt != "Snapshot preview" {
+			t.Errorf("moderation snapshot thumbnail = %#v", thumbnail)
+		}
+
+		manualActions := []struct {
+			action   string
+			message  string
+			bodyWant []string
+			bodyGone []string
+		}{
+			{"mute", `Mute stream "live/test" for 5 seconds?`, []string{`"action":"mute"`, `"duration_ms":5000`}, nil},
+			{"cut", `Cut stream "live/test" for 5 seconds?`, []string{`"action":"cut"`, `"duration_ms":5000`}, nil},
+			{"slate", `Switch stream "live/test" to the configured slate stream?`, []string{`"action":"slate"`}, []string{`"duration_ms"`}},
+		}
+		for _, manual := range manualActions {
+			var message string
+			probe := `(async function(){
+				document.querySelector('[data-action="ai-mod-` + manual.action + `"]').click();
+				var message = document.getElementById("modal-msg").textContent;
+				document.getElementById("modal-confirm").click();
+				for (var i = 0; i < 200; i++) {
+					if (!document.getElementById("modal").classList.contains("active")) return message;
+					await new Promise(function(resolve) { setTimeout(resolve, 25); });
+				}
+				return message + "|timeout";
+			})()`
+			if err := chromedp.Run(browserCtx, consoleAwait(probe, &message)); err != nil {
+				t.Fatalf("apply moderation %s action: %v", manual.action, err)
+			}
+			if message != manual.message {
+				t.Errorf("moderation %s confirmation = %q, want %q", manual.action, message, manual.message)
+			}
+			body := stub.bodyOf("POST", "/api/v1/moderation/actions")
+			for _, want := range manual.bodyWant {
+				if !strings.Contains(body, want) {
+					t.Errorf("moderation %s request body = %q, want %s", manual.action, body, want)
+				}
+			}
+			for _, gone := range manual.bodyGone {
+				if strings.Contains(body, gone) {
+					t.Errorf("moderation %s request body = %q, must not contain %s", manual.action, body, gone)
+				}
+			}
+		}
+
 		for _, want := range [][2]string{
 			{"POST", "/api/v1/moderation/reviews/42"},
+			{"POST", "/api/v1/moderation/actions"},
 			{"POST", "/api/v1/captures/snapshot/live/test"},
 			{"POST", "/api/v1/captures/clips/live/test"},
 			{"GET", "/api/v1/transcripts/live/test"},
+			{"GET", "/api/v1/streams"},
+			{"GET", "/api/v1/qoe/summary"},
+			{"GET", "/api/v1/events/timeline"},
 		} {
 			if !stub.hasRequest(want[0], want[1]) {
 				t.Errorf("AI workspace did not send %s %s", want[0], want[1])

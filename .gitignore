@@ -64,3 +64,7 @@ package-lock.json
 
 # Local worktrees
 /.worktrees/
+
+# Python bytecode caches
+__pycache__/
+*.pyc

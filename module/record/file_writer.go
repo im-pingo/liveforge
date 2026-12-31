@@ -343,13 +343,13 @@ var fileWriterPathSequence atomic.Uint64
 
 // NewFileWriter creates a new file writer for the given stream key.
 func NewFileWriter(streamKey string, cfg config.RecordConfig) (*FileWriter, error) {
-	storage, template, err := newStorageForConfig(cfg)
+	storage, template, err := newStorageForConfig(cfg, config.S3Config{})
 	if err != nil {
 		return nil, err
 	}
 	writer, err := newFileWriterWithStorage(streamKey, cfg, storage, template, nil)
 	if err != nil {
-		_ = storage.Close()
+		_ = closeRecordStorage(storage)
 		return nil, err
 	}
 	writer.ownsStorage = true
@@ -541,6 +541,7 @@ func (w *FileWriter) openFile() error {
 	}
 	if w.aigcSource != nil {
 		info.AIGC = w.aigcSource()
+		info.GB45438 = info.AIGC.GB45438Document()
 	}
 	object, err := w.storage.Create(context.Background(), id, info)
 	if err != nil {
@@ -715,6 +716,8 @@ func (w *FileWriter) finishCurrent(cause error) error {
 		w.recordingID.Store(info.ID)
 		if local, ok := w.storage.(*LocalStorage); ok {
 			w.filePath = filepath.Join(local.Root(), filepath.FromSlash(info.ID))
+		} else if _, ok := w.storage.(*S3Storage); ok {
+			w.filePath = info.ID
 		} else if strings.HasSuffix(w.filePath, ".partial") {
 			w.filePath = strings.TrimSuffix(w.filePath, ".partial")
 			if info.State == RecordingFailed {

@@ -211,9 +211,10 @@ func TestClassifyClusterPeerPaths(t *testing.T) {
 
 func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
-		"server.log_level", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
+		"server.log_level", "server.log_format", "server.drain_timeout", "limits.max_streams", "limits.rate_limit.rate",
 		"stream.gop_cache_num", "auth.subscribe.callback.url", "notify.http.endpoints",
-		"dvr.window", "api.auth.tokens", "api.console.role",
+		"dvr.window", "record.share.enabled", "record.share.secret", "record.share.default_ttl", "record.share.max_ttl",
+		"api.auth.tokens", "api.console.role",
 		"api.oauth.enabled", "api.oauth.resource", "api.oauth.authorization_servers", "api.oauth.scopes_supported",
 		"quota.tenants",
 		"http_stream.hls.segment_duration", "http_stream.dash.playlist_size", "http_stream.llhls.container",
@@ -221,6 +222,14 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 		"webrtc.gcc.max_bitrate",
 		"alarm_enrich.stream_pattern", "alarm_enrich.timeout", "alarm_enrich.max_recent_events",
 		"alarm_enrich.broadcast.text", "alarm_enrich.broadcast.cooldown",
+		"highlight.stream_pattern", "highlight.events", "highlight.analysis_types", "highlight.labels",
+		"highlight.min_confidence", "highlight.pre_roll", "highlight.post_roll", "highlight.duration",
+		"highlight.max_clip", "highlight.rewind", "highlight.cooldown", "highlight.timeout",
+		"highlight.retention",
+		"chat.stream_pattern", "chat.access", "chat.token_secret", "chat.allowed_origins", "chat.max_message_bytes",
+		"chat.history_size", "chat.max_streams", "chat.max_clients_per_stream", "chat.rate_limit", "chat.burst",
+		"chat.blocked_words", "chat.announce_highlights", "chat.moderation.endpoint", "chat.moderation.timeout",
+		"chat.moderation.fail_open",
 	} {
 		if got := classifyPath(path); got != ChangeHot {
 			t.Errorf("classifyPath(%q)=%q want hot_reload", path, got)
@@ -229,9 +238,12 @@ func TestClassifyOnlyImplementedRuntimePoliciesAsHot(t *testing.T) {
 	for _, path := range []string{
 		"notify.websocket.path", "notify.alive_interval", "api.listen", "api.tls", "api.audit.max_entries",
 		"quota.enabled", "quota.window", "quota.scope",
-		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path",
+		"tracing.enabled", "tracing.endpoint", "tracing.service_name", "tracing.sample_ratio",
+		"http_stream.cors", "webrtc.ice_servers", "metrics.path", "runtime.poll_interval", "record.path", "dvr.path", "record.storage", "dvr.storage",
 		"alarm_enrich.enabled", "alarm_enrich.workers", "alarm_enrich.queue_size", "alarm_enrich.broadcast.enabled",
 		"gb28181.voice_broadcast.enabled", "gb28181.voice_broadcast.tts_url", "gb28181.cascade.enabled",
+		"highlight.enabled", "highlight.workers", "highlight.queue_size", "highlight.max_highlights",
+		"chat.enabled",
 	} {
 		if got := classifyPath(path); got != ChangeRestart {
 			t.Errorf("classifyPath(%q)=%q want restart_required", path, got)

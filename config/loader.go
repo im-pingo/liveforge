@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/im-pingo/liveforge/pkg/tracing"
 	"gopkg.in/yaml.v3"
 )
 
@@ -161,8 +162,9 @@ func dereferenceYAMLAlias(node *yaml.Node) *yaml.Node {
 func defaults() *Config {
 	return &Config{
 		Server: ServerConfig{
-			Name:     "liveforge",
-			LogLevel: "info",
+			Name:      "liveforge",
+			LogLevel:  "info",
+			LogFormat: "text",
 		},
 		RTMP: RTMPConfig{
 			Listen:    ":1935",
@@ -263,12 +265,33 @@ func defaults() *Config {
 		},
 		API: APIConfig{
 			Listen: ":8090",
-			Audit:  AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes},
+			Auth: APIAuthConfig{
+				APIKeys: APIKeysConfig{MaxKeys: 100},
+				MFA:     MFAConfig{Issuer: "LiveForge", RecoveryCodes: 8},
+				OIDC: OIDCConfig{
+					Scopes:        []string{"openid", "profile", "email"},
+					UsernameClaim: "preferred_username",
+					RoleClaim:     "roles",
+					DefaultRole:   "viewer",
+					SessionTTL:    12 * time.Hour,
+				},
+			},
+			Audit: AuditConfig{MaxEntries: 1000, MaxBytes: DefaultAuditMaxBytes, SIEM: AuditSIEMConfig{
+				Network:   DefaultAuditSIEMNetwork,
+				Format:    DefaultAuditSIEMFormat,
+				Timeout:   DefaultAuditSIEMTimeout,
+				QueueSize: DefaultAuditSIEMQueueSize,
+			}},
 		},
 		Metrics: MetricsConfig{
 			Listen:            ":9090",
 			Path:              "/metrics",
 			StreamDetailLimit: 100,
+		},
+		Tracing: TracingConfig{
+			Endpoint:    tracing.DefaultEndpoint,
+			ServiceName: tracing.DefaultServiceName,
+			SampleRatio: 1,
 		},
 		Runtime: RuntimeConfig{
 			Source:       "file",
@@ -303,6 +326,36 @@ func defaults() *Config {
 			MaxArtifacts:        256,
 			Retention:           24 * time.Hour,
 			MaxArtifactBytes:    256 << 20,
+		},
+		Highlight: HighlightConfig{
+			StreamPattern: "*",
+			Events:        []string{"analysis", "moderation", "alarm"},
+			PreRoll:       5 * time.Second,
+			PostRoll:      5 * time.Second,
+			Duration:      10 * time.Second,
+			MaxClip:       60 * time.Second,
+			Rewind:        true,
+			Cooldown:      30 * time.Second,
+			Workers:       2,
+			QueueSize:     16,
+			Timeout:       2 * time.Minute,
+			MaxHighlights: 256,
+			Retention:     24 * time.Hour,
+		},
+		Chat: ChatConfig{
+			StreamPattern:       "*",
+			Access:              "open",
+			MaxMessageBytes:     500,
+			MaxNameBytes:        32,
+			HistorySize:         100,
+			MaxStreams:          1024,
+			MaxClientsPerStream: 1000,
+			RateLimit:           1,
+			Burst:               5,
+			Moderation: ChatModerationConfig{
+				Timeout:  2 * time.Second,
+				FailOpen: true,
+			},
 		},
 		Analyze: AnalyzeConfig{
 			Mode:                 "jobs",
@@ -392,8 +445,14 @@ func defaults() *Config {
 			},
 		},
 		Quota: QuotaConfig{
-			Window: time.Hour,
-			Scope:  QuotaScopeLocal,
+			Window:  time.Hour,
+			Scope:   QuotaScopeLocal,
+			Persist: QuotaPersistConfig{Interval: 30 * time.Second},
+		},
+		Billing: BillingConfig{
+			Currency: BillingDefaultCurrency,
+			Timezone: BillingDefaultTimezone,
+			Persist:  BillingPersistConfig{Interval: BillingDefaultPersistInterval},
 		},
 		Privacy: PrivacyConfig{
 			Redaction: PrivacyRedactionConfig{
@@ -407,6 +466,7 @@ func defaults() *Config {
 			ImplicitSEI:   true,
 			SEIInterval:   2 * time.Second,
 			PublishParams: true,
+			Format:        AIGCFormatLiveForge,
 		},
 		DVR: DVRConfig{
 			Listen:          ":8070",
@@ -414,6 +474,23 @@ func defaults() *Config {
 			Window:          2 * time.Hour,
 			SegmentDuration: 6 * time.Second,
 			CleanupInterval: 30 * time.Second,
+		},
+		Restream: RestreamConfig{
+			StreamPattern:            "*",
+			RetryInterval:            2 * time.Second,
+			RetryMaxInterval:         30 * time.Second,
+			MaxDestinationsPerStream: 8,
+			SRT: ClusterSRTConfig{
+				Latency:  120 * time.Millisecond,
+				PBKeyLen: 16,
+			},
+		},
+		Playout: PlayoutConfig{
+			MediaDir:       PlayoutDefaultMediaDir,
+			FFmpegPath:     PlayoutDefaultFFmpegPath,
+			PublishBaseURL: PlayoutDefaultPublishBaseURL,
+			RestartDelay:   PlayoutDefaultRestartDelay,
+			EPGWindow:      PlayoutDefaultEPGWindow,
 		},
 		GB28181: GB28181Config{
 			MaxLabSessions: 16,
@@ -468,6 +545,10 @@ func normalize(cfg *Config) {
 	}
 	if cfg.API.Auth.BearerToken == "" && cfg.Auth.API.BearerToken != "" {
 		cfg.API.Auth.BearerToken = cfg.Auth.API.BearerToken
+	}
+	cfg.Server.LogFormat = strings.ToLower(strings.TrimSpace(cfg.Server.LogFormat))
+	if cfg.Server.LogFormat == "" {
+		cfg.Server.LogFormat = "text"
 	}
 }
 

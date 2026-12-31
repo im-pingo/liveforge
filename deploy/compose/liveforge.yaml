@@ -1,0 +1,74 @@
+# LiveForge production configuration for deploy/compose/docker-compose.yaml.
+# Credentials come from .env through ${VAR} placeholders; the config loader
+# expands environment variables at startup and on reload. Replace every
+# REPLACE_WITH_* value in .env before starting.
+server:
+  name: liveforge
+  log_level: info
+
+api:
+  enabled: true
+  listen: ":8090"
+  auth:
+    bearer_token: "${LIVEFORGE_API_TOKEN}"
+  console:
+    username: admin
+    password: "${LIVEFORGE_CONSOLE_PASSWORD}"
+    role: admin
+  audit:
+    max_entries: 1000
+    path: /data/audit.jsonl
+
+auth:
+  enabled: true
+  publish:
+    mode: token
+    token:
+      secret: "${LIVEFORGE_PUBLISH_SECRET}"
+  subscribe:
+    mode: token
+    token:
+      secret: "${LIVEFORGE_SUBSCRIBE_SECRET}"
+
+rtmp:
+  enabled: true
+  listen: ":1935"
+
+rtsp:
+  enabled: true
+  listen: ":8554"
+
+http_stream:
+  enabled: true
+  listen: ":8080"
+  cors: true
+  llhls:
+    enabled: true
+
+webrtc:
+  enabled: true
+  listen: ":8443"
+  ice_lite: true
+  udp_port_range: [20000, 30000]
+
+srt:
+  enabled: true
+  listen: ":6000"
+
+record:
+  enabled: false
+  path: /data/record/{date}/{stream_key}_{time}.{ext}
+
+capture:
+  enabled: false
+  output_dir: /data/captures
+
+dvr:
+  enabled: false
+  listen: ":8070"
+  path: /data/dvr/{stream_key}
+
+metrics:
+  enabled: true
+  listen: ":9090"
+  path: /metrics

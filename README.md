@@ -8,11 +8,7 @@
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![CI](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml/badge.svg)](https://github.com/im-pingo/liveforge/actions/workflows/ci.yml)
 
----
-
-**[Wiki Documentation](../../wiki)**
-
-*Full guides on deployment, configuration, cluster topologies, GB28181, audio transcoding, and more.*
+**[Documentation](docs/README.md)** · **[Quickstart](docs/quickstart.md)** · **[FAQ](docs/faq.md)** · **[简体中文](README.zh-CN.md)** · **[日本語](README.ja.md)**
 
 </div>
 
@@ -20,22 +16,63 @@
 
 LiveForge is a modular live streaming media server that ingests, transmuxes, and delivers audio/video in real time. It supports RTMP, RTSP, SRT, WebRTC (WHIP/WHEP), HLS, LL-HLS, DASH, HTTP-FLV, FMP4, GB28181, and WebSocket streaming from one server binary. The default build has no native FFmpeg requirement; optional audio transcoding requires the `audiocodec` build tag, CGO, and FFmpeg/libav libraries.
 
+![LiveForge Console: Streams live inventory with the 60-second trend detail row](docs/images/console-streams.png)
+
+## Five-Minute Quickstart
+
+1. **Start the server** — run a released image (verify the tag exists and prefer a versioned release over `latest`), or build from source:
+
+   ```bash
+   docker run -d --name liveforge \
+     -p 1935:1935 -p 8554:8554 -p 8080:8080 -p 8443:8443 \
+     -p 6000:6000 -p 5060:5060/udp -p 8090:8090 \
+     ghcr.io/im-pingo/liveforge:vX.Y.Z
+   ```
+
+   ```bash
+   git clone https://github.com/im-pingo/liveforge.git
+   cd liveforge
+   go build -o liveforge ./cmd/liveforge
+   ./liveforge -c configs/liveforge.yaml
+   ```
+
+2. **Publish a test stream**:
+
+   ```bash
+   ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 \
+     -c:v libx264 -preset veryfast -tune zerolatency -g 50 -pix_fmt yuv420p \
+     -c:a aac -f flv rtmp://localhost:1935/live/demo
+   ```
+
+3. **Watch it** — open `http://localhost:8090/watch/live/demo`, or use `http://localhost:8080/live/demo.m3u8` (HLS), `http://localhost:8080/live/demo.flv` (HTTP-FLV), or `http://localhost:8080/live/demo.mpd` (DASH).
+
+4. **Open the Console** — `http://localhost:8090/console` (the sample configuration uses `admin` / `admin`; `liveforge init` prints a generated password). Add `?lang=zh-CN` or use the topbar language selector for Simplified Chinese.
+
+> The sample configuration `configs/liveforge.yaml` is for local development. It disables authentication and TLS and uses the development console credentials `admin/admin`; never use it for public exposure. For anything beyond local evaluation, generate a token-authenticated configuration with `liveforge init` (see [Quick Start](#quick-start)) or use the deployment assets under [`deploy/`](deploy).
+
+Full steps: [docs/quickstart.md](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [日本語クイックスタート](docs/ja/quickstart.md) · [README.zh-CN.md](README.zh-CN.md) · [README.ja.md](README.ja.md) · [FAQ and troubleshooting](docs/faq.md) · [Documentation index](docs/README.md).
+
 ## Highlights
 
 | | Feature | Description |
 |-|---------|-------------|
 | 🔀 | **Any-to-any protocol bridge** | Push RTMP, pull via WebRTC; push WebRTC, pull via HLS — any combination works |
 | 🎵 | **On-demand audio transcoding** | Automatic codec bridging (AAC ↔ Opus ↔ G.711 ↔ MP3) between protocols, powered by FFmpeg/libav |
-| 🧠 | **Externalized AI plane** | Optional analysis, moderation, transcripts, capture, alarm enrichment, and SIP voice AI — all out-of-process, bounded, MCP-managed, and privacy-gated |
+| 🧠 | **Externalized AI plane** | Optional analysis, moderation, transcripts, capture, automatic highlights, alarm enrichment, SIP voice AI, and viewer chat with external moderation and chat bots — all out-of-process, bounded, MCP-managed, and privacy-gated |
 | 📡 | **GB28181 video surveillance** | Full SIP signaling stack, device registration, live invite, playback, PTZ control, alarm handling — plus a built-in device simulator for testing |
 | 🌐 | **Multi-protocol cluster** | Origin-edge cascading via RTMP / SRT / RTSP / RTP / GB28181 with HTTP scheduler callback for dynamic topology |
 | ⚡ | **LL-HLS** | Low-Latency HLS with fMP4 partial segments, blocking playlist reload (`_HLS_msn`/`_HLS_part`), and delta playlist updates |
-| 🖥️ | **Web console** | Permission-aware tabs for Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is inside Security; grouped as Workspace, Operations, and System; Streams has stable rows with inline four-metric trends; `/console/publish` is a WHIP/SIP/GB28181 broadcaster workspace; `/console/ai` is the AI operations workspace for moderation review with snapshots/clips, transcripts, analysis sessions, voice calls, quotas, and privacy consent |
+| 🖥️ | **Web console** | Permission-aware tabs for Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security; Recent Audit is inside Security; grouped as Workspace, AI, Operations, and System; English and Simplified Chinese UI with a dark/light theme; Streams has stable rows with inline four-metric trends; `/console/publish` is a WHIP/SIP/GB28181 broadcaster workspace; the AI Operations tab covers moderation review with snapshots/clips, automatic highlights, transcript live view and search, analysis sessions, voice calls, quotas, privacy consent, and viewer chat; Security manages self-service API keys and MFA enrollment |
+| 🎬 | **Watch and embed pages** | Shareable `/watch/{stream}` and `/embed/{stream}` pages with the official `liveforge-player.js` (WebRTC → HLS → FLV fallback, simulcast layer selection, AIGC badge, QoE beacons), viewer tokens, and Go, Python, and JavaScript SDK clients |
 | 🛡️ | **Production-ready** | Slow consumer protection (EWMA frame dropping), GCC congestion control, per-IP rate limiting, Prometheus metrics |
 
 ## AI Architecture And Capabilities
 
 LiveForge treats AI as an externalized capability plane. The server is the media bus, the policy point, and the control plane; models, ASR, vision, LLM, and TTS run outside the process. Every AI feature is optional, bounded, and disabled by default. The result is a single Go binary that can analyze media, moderate content, transcribe speech, capture evidence, enrich alarms, and bridge voice agents without embedding a model runtime or putting inference on the media path.
+
+![LiveForge Console AI Operations workspace: moderation review queue, recent captures, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent](docs/images/console-ai-operations.png)
+
+Chinese guides: [AI 运维指南](docs/zh-CN/ai-operations.md) · [控制台指南](docs/zh-CN/console.md) · [部署指南](docs/zh-CN/deployment.md) · [配置指南](docs/zh-CN/configuration.md).
 
 ### Design Principles
 
@@ -91,13 +128,18 @@ A publish enters `core.StreamHub` once. AI modules attach consumers to that stre
 | --- | --- | --- | --- | --- |
 | `analyze` | GOP-aligned analysis windows as HTTP jobs or one streaming WebSocket per session, with bounded events back | HTTP or WebSocket analysis backend | `analyze.*`, `analyze.mode` | [analysis](docs/recipes/analysis-backend.md), [streaming](docs/recipes/analyze-streaming.md) |
 | `capture` | JPEG snapshots and fMP4 clips from live streams | `ffmpeg` for snapshots only | `capture.*`, `capture.storage` | [capture](docs/recipes/media-capture.md), [artifact storage](docs/recipes/artifact-storage.md) |
-| `transcript` | Rolling per-stream text with time/text filters, WebVTT output, and optional file/S3 persistence with export and erase | none | `transcript.*` | [transcript](docs/recipes/transcript.md) |
+| `highlight` | Automatic highlight clips from analysis, moderation, and alarm events using DVR rewind or live clips | `capture`; `dvr` for rewind clips | `highlight.*` | [AI highlights](docs/recipes/ai-highlights.md) |
+| `transcript` | Rolling per-stream text with time/text filters, WebVTT/SubRip output, cross-stream search, AI summary/chapter insights, and optional file/S3 persistence with export and erase | none | `transcript.*` | [transcript](docs/recipes/transcript.md) |
 | `moderation` | Ordered rules and per-room policies over analysis events, review queue, publisher kick, viewer-side mute, cut, or slate with `stream.delay_ms` pre-air delay, and optional hit persistence | `analyze` | `moderation.*`, `stream.delay_ms` | [moderation](docs/recipes/moderation.md), [pre-air moderation](docs/recipes/pre-air-moderation.md) |
+| `chat` | Per-stream viewer chat WebSocket with likes, bot and system posts, a pinned product card, chat tokens, external moderation, and `on_chat_message` webhooks | HTTP moderation classifier and chat bot (optional) | `chat.*` | [viewer chat](docs/recipes/viewer-chat.md) |
 | `alarm_enrich` | GB28181 alarm → live channel → snapshot/clip → recent events → enriched event | `gb28181`, `capture` | `alarm_enrich.*` | [alarm enrichment](docs/recipes/alarm-enrichment.md) |
 | `voiceai` | Duplex voice bridge for SIP calls: selectable 8/16/24 kHz PCM or Twilio Media Streams protocol, outbound dial with allowlist/rate limit, mark receipts, VAD barge-in, DTMF, REFER transfer, mono/duplex recording, ASR write-back | SIP gateway and a WebSocket backend; `audiocodec` for G.722/Opus | `voiceai.*` | [voice AI](docs/recipes/voice-ai-bridge.md) |
 | `quota` | Ordered tenant limits and rolling cost metrics | none | `quota.*` | [tenant quotas](docs/recipes/tenant-quotas.md) |
+| `billing` | Per-tenant usage metering over calendar-month periods with priced statements, CSV export, and optional persistence | none (`quota` for tenant names) | `billing.*` | [billing](docs/recipes/billing.md) |
+| `restream` | Multi-destination RTMP/RTMPS/SRT forwarding with platform presets, URL templates, backup failover, and dub-stream targeting | none | `restream.*` | [restream](docs/recipes/restream.md) |
+| `playout` | 24/7 scheduled VOD-as-live channels from files, completed local recordings, and retained DVR segments via external ffmpeg, with EPG JSON/XMLTV and start/stop/switch control | `ffmpeg`; optional `record`, `dvr` | `playout.*` | [playout](docs/recipes/playout.md) |
 | `privacy` | PII redaction, per-stream AI consent, and optional consent persistence with export and erase | none | `privacy.*` | [privacy controls](docs/recipes/privacy-controls.md) |
-| `aigc` | Stream-level AIGC labels: publish-parameter or API declaration, keyframe SEI injection, inbound SEI parsing, HLS/fMP4 metadata, burn-in cue | none | `aigc.*` | [AIGC labeling](docs/recipes/aigc-labeling.md) |
+| `aigc` | Stream-level AIGC labels: publish-parameter or API declaration, EU AI Act Article 50 disclosure template, GB 45438 Appendix E metadata export, keyframe SEI injection, inbound SEI and C2PA manifest detection, HLS/fMP4 metadata, burn-in cue | none | `aigc.*` | [AIGC labeling](docs/recipes/aigc-labeling.md) |
 
 ### Analysis Paths
 
@@ -123,7 +165,7 @@ Results are emitted as `core.EventAnalysisResult` through the event bus. `notify
 
 Text results are stored by the transcript module and delivered to viewers through explicitly written channels, or copied automatically when the opt-in bridges are enabled. A backend or application that wants live captions posts cues to the subtitle API; setting `http_stream.subtitles.bridge.enabled` copies finalized transcript segments into per-language subtitle tracks, and `http_stream.metadata.bridge.enabled` turns analysis events into timed metadata.
 
-- **Rolling transcript** (`transcript`): finalized `transcript` events from `analyze` and direct `POST /api/v1/transcripts/{stream_key}` ingest are retained per stream with time, text, language, and speaker metadata. `GET` returns JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt`; `DELETE` clears one stream. Transcripts survive publisher replacement and are intentionally in-memory.
+- **Rolling transcript** (`transcript`): finalized `transcript` events from `analyze` and direct `POST /api/v1/transcripts/{stream_key}` ingest are retained per stream with time, text, language, and speaker metadata. `GET` returns JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt` or SubRip with `format=srt`; `GET /api/v1/transcripts/search?q=` searches every retained transcript across streams; `DELETE` clears one stream. An external pipeline can `PUT` an AI summary and chapter outline to `/api/v1/transcripts/insights/{stream_key}`; JSON queries return it as `insight`. Transcripts survive publisher replacement and are intentionally in-memory unless `transcript.persist` is enabled.
 - **HLS subtitle tracks**: cues posted to `POST /api/v1/subtitles/{stream_key}` (`subtitles:write`) carry an optional BCP-47 `language` tag (default `und`) and are served as per-language WebVTT renditions advertised through `EXT-X-MEDIA TYPE=SUBTITLES` in `master.m3u8` when `http_stream.subtitles.enabled` is true. Each language has its own playlist (`subtitles/<lang>.m3u8`, legacy `subtitles.m3u8` for `und`) and segments (`subtitles/<lang>/<seq>.vtt`); `max_languages` bounds how many tracks a stream may keep. Cue times use the stream's media DTS milliseconds.
 - **Dub audio renditions**: with `http_stream.dubs.enabled`, publishing companion streams named `<key><suffix><language>` (for example `live/cam1@dub-ja`) are advertised as `EXT-X-MEDIA TYPE=AUDIO` renditions (plus an `Original` rendition) and served from `/{app}/{key}/dub/<lang>.m3u8` with timestamps aligned to the primary stream's program-time anchor.
 - **Burned-in subtitles**: `http_stream.subtitles.burn_in` renders the default language's cues into a second HLS variant on demand with an external `ffmpeg` (libass + libx264), mirroring the source window's sequence numbers and discontinuities. H.264/AAC TS sources pass through untouched when no cues are present.
@@ -162,12 +204,16 @@ Every AI capability is manageable without touching the media plane.
 | --- | --- | --- |
 | Analysis | `POST, GET /api/v1/analyze/sessions`, `DELETE /{session_id}`, `GET /api/v1/analyze/status` | `analyze:write`, `server:read` |
 | Capture | `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, `GET /api/v1/captures` | `streams:read` |
+| Highlights | `GET /api/v1/highlights`, `GET /api/v1/highlights/{highlight_id}`, `GET /api/v1/highlights/status` | `streams:read`, `server:read` |
 | Moderation | `GET /api/v1/moderation/events`, `GET /api/v1/moderation/reviews`, `POST /api/v1/moderation/reviews/{hit_id}` | `server:read`, `moderation:review` |
-| Transcript | `POST, GET, DELETE /api/v1/transcripts/{stream_key}`, `GET /api/v1/transcripts/status` | `transcripts:write`, `streams:read`, `server:read` |
+| Transcript | `POST, GET, DELETE /api/v1/transcripts/{stream_key}`, `PUT, GET, DELETE /api/v1/transcripts/insights/{stream_key}`, `GET /api/v1/transcripts/search`, `GET /api/v1/transcripts/status` | `transcripts:write`, `streams:read`, `server:read` |
+| Viewer chat | `GET /chat/{stream_key}` (self-authenticated WebSocket), `GET /api/v1/chat/status`, `GET, POST /api/v1/chat/streams/{stream_key}`, `DELETE /api/v1/chat/messages/{message_id}`, `PUT, DELETE /api/v1/chat/products/{stream_key}`, `POST /api/v1/chat/tokens` | `chat:write`, `chat:moderate`, `streams:read`, `server:read` |
 | Voice AI | `POST, GET /api/v1/voiceai/calls`, `DELETE /{call_id}`, `GET /api/v1/voiceai/status`; Twilio-compatible `POST /2010-04-01/Accounts/{account_sid}/Calls/{call_sid}` (Basic auth, self-authenticated) | `voiceai:call`, `server:read` |
 | Quota | `GET /api/v1/quota/status` | `server:read` |
+| Restream | `GET /api/v1/restream/status` | `server:read` |
+| Playout | `GET /api/v1/playout/status`, `GET /api/v1/playout/epg`, `GET /api/v1/playout/epg.xml`, `POST /api/v1/playout/channels/{name}/start`, `POST /api/v1/playout/channels/{name}/stop`, `POST /api/v1/playout/channels/{name}/switch` | `server:read`, `streams:read`, `playout:control` |
 | Privacy | `GET /api/v1/privacy/status`, `GET, PUT, DELETE /api/v1/privacy/consent/{stream_key}` | `server:read`, `streams:read`, `privacy:manage` |
-| AIGC | `GET /api/v1/aigc/status`, `GET /api/v1/aigc/streams`, `GET, PUT, DELETE /api/v1/aigc/streams/{stream_key}` | `server:read`, `streams:read`, `aigc:write` |
+| AIGC | `GET /api/v1/aigc/status`, `GET /api/v1/aigc/templates`, `GET /api/v1/aigc/streams`, `GET, PUT, DELETE /api/v1/aigc/streams/{stream_key}` | `server:read`, `streams:read`, `aigc:write` |
 
 The MCP control plane at `POST /mcp` (protocol 2026-07-28, stateless Streamable HTTP) reuses the same bearer tokens and console sessions. Its tool set is built per request from the authenticated principal:
 
@@ -180,7 +226,7 @@ Resources expose streams, stream detail, transcripts, and captures as `liveforge
 
 `quota` is admission-time backpressure, not a queue. Ordered tenant globs match the complete stream key; the first match wins and unmatched streams are unmanaged.
 
-- **Concurrent limits**: `max_publishers` and `max_subscribers` reject at the protocol layer through synchronous hooks that run after authentication, so rejected credentials never consume capacity. `max_analyze_sessions` covers automatic and manual sessions; manual starts return `429`, automatic sessions are skipped and counted. `max_voice_calls` returns `429` and hangs up the dialed call before a bridge is attached. `max_capture_bytes` compares completed artifact bytes over the rolling window before creating a new artifact.
+- **Concurrent limits**: `max_publishers` and `max_subscribers` reject at the protocol layer through synchronous hooks that run after authentication, so rejected credentials never consume capacity. `max_analyze_sessions` covers automatic and manual sessions; manual starts return `429`, automatic sessions are skipped and counted. `max_voice_calls` returns `429` and hangs up the dialed call before a bridge is attached. `max_capture_bytes` compares completed artifact bytes over the rolling window before creating a new artifact. `max_restream_destinations` caps how many restream destinations one stream may push to; streams over the limit are not restreamed and are counted as `rejected_restream`.
 - **Cost metrics**: analysis media bytes, capture artifact bytes, and connected voice seconds are kept in 60 fixed buckets per tenant, so memory stays bounded. Analysis bytes are recorded at session end; voice seconds at bridge teardown.
 - **Attachment accounting**: publisher and subscriber usage follows media actually attached to streams, so async stop events and HLS/DASH segment authorization cannot leak slots; verified cluster relays are not tenant usage.
 - **No shared store**: there is no database or Redis dependency. By default every node enforces its own view; with `quota.scope: cluster`, nodes exchange per-tenant usage over `cluster.peers` (relay-token authenticated) so limits apply cluster-wide within one sync interval. `GET /api/v1/cluster/ai-events` merges recent AI events from every node. See [tenant quotas](docs/recipes/tenant-quotas.md) and [cluster relay operations](docs/recipes/cluster-relay-operations.md#peer-exchange).
@@ -197,10 +243,11 @@ Resources expose streams, stream detail, transcripts, and captures as `liveforge
 
 `aigc` labels AI-generated streams without decoding media:
 
-- **Declaration**: publish parameters (`aigc=1` plus optional `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id`) or `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, audited). Declarations are bound to the publishing generation and clear when that publisher stops.
-- **Implicit SEI**: keyframes receive an H.264/H.265 `user_data_unregistered` SEI message (UUID `liveforgeAIGC\x00\x00\x01`, JSON envelope) at most once per `aigc.sei_interval`, reaching every remuxed output. Inbound keyframe SEI with the same UUID is parsed and exposed as `inbound` state and `on_aigc` events.
-- **Manifests and metadata**: HLS playlists carry `#EXT-X-PROGRAM-DATE-TIME` and `CLASS="com.liveforge.aigc"` `EXT-X-DATERANGE` tags; the master playlist carries `EXT-X-SESSION-DATA`; fMP4 outputs carry `emsg` events with scheme `urn:liveforge:aigc:2026`. The `burn_in` HLS variant prepends an AIGC label cue.
-- **Artifacts**: capture artifacts and recording metadata include the stream's `aigc` state at creation. See [AIGC labeling](docs/recipes/aigc-labeling.md).
+- **Declaration**: publish parameters (`aigc=1` plus optional `aigc_label`, `aigc_generator`, `aigc_provider`, `aigc_content_id`, `aigc_template`, `aigc_disclosure`, and GB 45438 field overrides) or `PUT /api/v1/aigc/streams/{stream_key}` (`aigc:write`, audited). Declarations are bound to the publishing generation and clear when that publisher stops.
+- **Templates and formats**: `GET /api/v1/aigc/templates` lists disclosure presets such as `eu-ai-act-art50` (EU AI Act Article 50 wording; a starting point, not a compliance guarantee). `aigc.format` selects the native `liveforge` envelope or `gb45438`, a seven-field `AIGC` object shaped after GB 45438-2025 Appendix E written to SEI, fMP4 `emsg` (`urn:liveforge:aigc:gb45438:2025`), HLS attributes, recording sidecars, and capture artifacts.
+- **Implicit SEI**: keyframes receive an H.264/H.265 `user_data_unregistered` SEI message (UUID `liveforgeAIGC\x00\x00\x01`) at most once per `aigc.sei_interval`, reaching every remuxed output. Inbound keyframe SEI is parsed before injection: LiveForge envelopes, GB 45438 `AIGC` documents under any user-data UUID, and the presence of a C2PA manifest store (reported as `inbound_c2pa`, not validated) are exposed on stream state and `on_aigc` events.
+- **Manifests and metadata**: HLS playlists carry `#EXT-X-PROGRAM-DATE-TIME` and `CLASS="com.liveforge.aigc"` `EXT-X-DATERANGE` tags; the master playlist carries `EXT-X-SESSION-DATA`; fMP4 outputs carry `emsg` events. The `burn_in` HLS variant prepends an AIGC label cue with an optional disclosure line.
+- **Artifacts**: capture artifacts and recording metadata include the stream's `aigc` state at creation and, in `gb45438` format, the seven-field `AIGC` document. See [AIGC labeling](docs/recipes/aigc-labeling.md).
 
 ### Cluster Behavior
 
@@ -215,6 +262,8 @@ analyze:
   stream_pattern: "live/*"
 capture:
   enabled: true
+highlight:
+  enabled: true
 moderation:
   enabled: true
 transcript:
@@ -228,9 +277,10 @@ privacy:
 aigc:
   enabled: true
   implicit_sei: true
+  format: liveforge
 ```
 
-FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts and voice recordings.
+FFmpeg is required only for snapshots, burned-in subtitles, and G.722/Opus voice bridges; clips, jobs-mode analysis, transcripts, moderation, and the control plane are pure Go. S3 storage is optional for capture artifacts, recording and DVR files, and voice recordings.
 
 ### Extensibility
 
@@ -243,7 +293,7 @@ A new AI capability is a module, not a fork of the pipeline:
 
 ### Status And Boundaries
 
-The AI roadmap is complete: analysis v2, capture, subtitles and metadata delivery, transcripts, moderation v2, alarm enrichment, voice AI v2, cluster dedup, tenant quotas, MCP module tools, and PII/consent controls.
+The AI roadmap is complete: analysis v2, capture, subtitles and metadata delivery, transcripts, moderation v2, alarm enrichment, voice AI v2, viewer chat, cluster dedup, tenant quotas, MCP module tools, and PII/consent controls.
 
 Known boundaries:
 
@@ -291,7 +341,7 @@ The optional `analyze` module taps encoded frames from streams matching `analyze
 
 ### On-Demand Capture
 
-The optional `capture` module turns a live stream into a JPEG snapshot or a bounded fragmented-MP4 clip. Snapshots decode the next video keyframe in an external `ffmpeg` process; clips remux encoded frames in-process, so portable builds need no FFmpeg. Artifacts are bounded by count, size, and age and are served by the management API under `streams:read`: `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, and `GET /api/v1/captures/{capture_id}/content`. See [on-demand snapshots and clips](docs/recipes/media-capture.md); status is available at `GET /api/v1/captures/status`. `capture.storage: s3` uploads completed artifacts to the S3-compatible bucket configured under `storage.s3` (credentials come from named environment variables) and streams them back through ranged reads; see [artifact storage](docs/recipes/artifact-storage.md).
+The optional `capture` module turns a live stream into a JPEG snapshot or a bounded fragmented-MP4 clip. Snapshots decode the next video keyframe in an external `ffmpeg` process; clips remux encoded frames in-process, so portable builds need no FFmpeg. Artifacts are bounded by count, size, and age and are served by the management API under `streams:read`: `POST /api/v1/captures/snapshot/{stream_key}`, `POST /api/v1/captures/clips/{stream_key}`, and `GET /api/v1/captures/{capture_id}/content`. See [on-demand snapshots and clips](docs/recipes/media-capture.md); status is available at `GET /api/v1/captures/status`. `capture.storage: s3` uploads completed artifacts to the S3-compatible bucket configured under `storage.s3` (credentials come from named environment variables) and streams them back through ranged reads; see [artifact storage](docs/recipes/artifact-storage.md). Clip requests that supply `from`/`to` create a rewind clip from retained DVR segments. The optional `highlight` module listens for analysis, moderation, and alarm events, requests a rewind clip for each matched window (falling back to a live clip when the DVR does not retain it), and exposes the results at `GET /api/v1/highlights` and `on_highlight` webhooks; see [AI highlights](docs/recipes/ai-highlights.md).
 
 ### Alarms And Moderation
 
@@ -305,7 +355,7 @@ The optional `moderation` module applies ordered rules to the bounded events ret
 
 ### Rolling Transcript
 
-The optional `transcript` module keeps a bounded rolling transcript per stream. It stores finalized segments from `analyze` events of type `transcript` (`text`, `start_ms`, `end_ms`, optional confidence, and `data.language`/`data.speaker`/`data.segment_id`) and from `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`). `GET /api/v1/transcripts/{stream_key}` returns chronological JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt` (`streams:read`); `DELETE` clears one stream and `GET /api/v1/transcripts/status` reports counters (`server:read`). With `transcript.persist`, each stream's transcript is stored under file or S3 with retention and restored on restart; `GET /api/v1/transcripts/export` exports every stream and `DELETE /api/v1/transcripts?confirm=erase_all` erases them (`transcripts:write`). The `liveforge_get_transcript` MCP tool exposes the same view to agents. See [rolling transcripts](docs/recipes/transcript.md) and [AI data persistence](docs/recipes/ai-data-persistence.md).
+The optional `transcript` module keeps a bounded rolling transcript per stream. It stores finalized segments from `analyze` events of type `transcript` (`text`, `start_ms`, `end_ms`, optional confidence, and `data.language`/`data.speaker`/`data.segment_id`) and from `POST /api/v1/transcripts/{stream_key}` (`transcripts:write`). `GET /api/v1/transcripts/{stream_key}` returns chronological JSON with `since_ms`, `until_ms`, `q`, and `limit`, or a WebVTT document with `format=vtt` or SubRip with `format=srt` (`streams:read`); `GET /api/v1/transcripts/search?q=` searches every retained transcript across streams, newest first (`streams:read`); `DELETE` clears one stream and `GET /api/v1/transcripts/status` reports counters (`server:read`). With `transcript.persist`, each stream's transcript is stored under file or S3 with retention and restored on restart; `GET /api/v1/transcripts/export` exports every stream and `DELETE /api/v1/transcripts?confirm=erase_all` erases them (`transcripts:write`). The `liveforge_get_transcript` MCP tool exposes the same view to agents. See [rolling transcripts](docs/recipes/transcript.md) and [AI data persistence](docs/recipes/ai-data-persistence.md).
 
 ### Voice AI For SIP Calls
 
@@ -313,7 +363,7 @@ The optional `voiceai` module bridges SIP calls to an external duplex voice back
 
 ### Tenant Quotas And Cost Metrics
 
-The optional `quota` module applies ordered per-tenant limits to stream keys: concurrent publishers and subscribers are rejected at the protocol layer, manual analysis sessions and outbound voice calls return HTTP 429, and capture artifacts are bounded by recorded bytes over a rolling window. Automatic analysis sessions are skipped and counted instead of failing a request. Cost metrics report analysis media bytes, capture artifact bytes, and connected voice call seconds per tenant at `GET /api/v1/quota/status` (`server:read`); window buckets are fixed-size and reset on restart, so no persistent counter is required. Quota checks never block the media path: they are constant-time admissions, while the existing analyze, capture, and voice queues keep absorbing short bursts. See [tenant quotas](docs/recipes/tenant-quotas.md).
+The optional `quota` module applies ordered per-tenant limits to stream keys: concurrent publishers and subscribers are rejected at the protocol layer, manual analysis sessions and outbound voice calls return HTTP 429, and capture artifacts are bounded by recorded bytes over a rolling window. Automatic analysis sessions are skipped and counted instead of failing a request. Cost metrics report analysis media bytes, capture artifact bytes, and connected voice call seconds per tenant at `GET /api/v1/quota/status` (`server:read`); window buckets are fixed-size and reset on restart unless `quota.persist` saves the counters and rolling window to a private JSON file. `GET /api/v1/tenants` (`tenants:read`) summarizes each tenant's limits, usage, counters, bound tokens and API keys, and audit entries. Quota checks never block the media path: they are constant-time admissions, while the existing analyze, capture, and voice queues keep absorbing short bursts. See [tenant quotas](docs/recipes/tenant-quotas.md).
 
 ### Privacy Controls
 
@@ -413,10 +463,10 @@ The optional `webrtc.metadata_channel` forwards the same events over a client-cr
 
 ### Management & Operations
 
-- **Web console** — Seven permission-aware tabs with multi-protocol preview and a dedicated `/console/publish` broadcaster workspace. All management views share the dark teal, mint/cyan/amber/coral visual system used by the console direction demo. Streams keeps fixed column tracks, restores a Preview action, and expands the selected row with four compact 60-second trends (bitrate, video FPS, audio FPS, and GOP duration) sampled once per second. The publish workspace captures the selected camera and microphone for WHIP/WebRTC, SIP, and GB28181, with a shared local preview and outbound statistics. The dedicated `/console/ai` AI operations workspace provides moderation review with snapshot/clip evidence, transcript live view, analysis sessions, voice AI calls, tenant quotas, and privacy consent; viewers are read-only and operator actions stay permission-aware. Recent Audit is a surface inside Security, not a separate tab.
+- **Web console** — Eight permission-aware tabs with multi-protocol preview and a dedicated `/console/publish` broadcaster workspace. All management views share the dark teal, mint/cyan/amber/coral visual system used by the console direction demo. Streams keeps fixed column tracks, restores a Preview action, and expands the selected row with seven compact 60-second trends (bitrate, video FPS, audio FPS, GOP duration, subscribers, viewer latency, and AI events) sampled once per second, plus the stream's unified event timeline. The publish workspace captures the selected camera and microphone for WHIP/WebRTC, SIP, and GB28181, with a shared local preview and outbound statistics. The dedicated `/console/ai` AI operations workspace provides moderation review with snapshot/clip evidence, automatic highlights with status counters, transcript live view and cross-stream search, viewer chat rooms with bot posting and product cards, analysis sessions, voice AI calls, tenant quotas, and privacy consent; viewers are read-only and operator actions stay permission-aware. Recent Audit is a surface inside Security, not a separate tab.
 - **REST API** — Stream lifecycle, config refresh/status, cluster status, SIP call control, recording/DVR management, security/audit, GB28181, and public health probes
-- **MCP control plane** — The management listener also serves the Model Context Protocol at `POST /mcp` over stateless Streamable HTTP (protocol 2026-07-28). Viewer tokens list streams, read server information, and, when capture is enabled, request one consented, bounded snapshot image; operator/admin tokens additionally disconnect a publisher after input-required confirmation. Enabled optional modules add read tools for analysis sessions, moderation reviews, capture artifacts, voice calls, and tenant quotas, plus audited actions to start or stop analysis, review moderation hits, and dial or hang up voice calls. Resources and `subscriptions/listen` expose streams, transcripts, and captures; two prompts guide diagnosis and moderation review; RFC 9728 protected-resource metadata and token resource audiences support OAuth 2.1 deployments. Tool authorization reuses the REST RBAC roles, and every mutating call is audited. See [MCP control plane](docs/recipes/mcp-control-plane.md).
-- **Auth and RBAC** — Named viewer/operator/admin API tokens, console sessions, JWT/callback publish/subscribe auth, bounded redacted audit trail
+- **MCP control plane** — The management listener also serves the Model Context Protocol at `POST /mcp` over stateless Streamable HTTP (protocol 2026-07-28). Viewer tokens list streams, read server information, and, when capture is enabled, request one consented, bounded snapshot image; operator/admin tokens additionally disconnect a publisher after input-required confirmation. Enabled optional modules add read tools for analysis sessions, moderation reviews, capture artifacts, voice calls, and tenant quotas, plus audited actions to start or stop analysis, review moderation hits, and dial or hang up voice calls. Resources and `subscriptions/listen` expose streams, transcripts, and captures; two prompts guide diagnosis and moderation review; RFC 9728 protected-resource metadata and token resource audiences support OAuth 2.1 deployments. Tool authorization reuses the REST RBAC roles, and every mutating call is audited. On protocol 2026-07-28 the endpoint serves `server/discover`, validates per-request `_meta` and the `Mcp-Protocol-Version`/`Mcp-Method`/`Mcp-Name` headers, and removes `ping`; MCP Tasks, MCP Apps, sampling, and roots are not supported. The standard-library example `examples/mcp/subscribe_streams.py` prints stream lifecycle updates from `subscriptions/listen`; `examples/mcp/mcp_client.py` is a minimal 2026-07-28 client and `examples/mcp/multi_agent.py` a coordinator/worker template. See [MCP control plane](docs/recipes/mcp-control-plane.md) and [MCP gateway and multi-agent template](docs/recipes/mcp-gateway.md).
+- **Auth and RBAC** — Named viewer/operator/admin API tokens, console sessions, JWT/callback publish/subscribe auth, bounded redacted audit trail; self-service API keys (hashed at rest, scoped, optionally tenant-bound and expiring), TOTP MFA with recovery codes, OIDC authorization-code + PKCE console SSO with role mapping, tenant-bound principals, and `GET /api/v1/tenants`. See [auth and TLS](docs/recipes/auth-and-tls.md), [RBAC/audit](docs/recipes/rbac-audit.md), and [audit SIEM export](docs/recipes/audit-siem.md)
 - **Recording and DVR** — FLV, fragmented MP4, MP4, MPEG-TS, and HLS recording; new recordings default to fMP4/`.mp4`; every rotated recording file retains the declared tracks and latest codec initialization, starts each track on a zero-based file-local timeline, and remains independently parseable; TS emits PAT/PMT before its first media PES, while classic MP4 rejects non-H.264 video and non-AAC audio before writing output (use fMP4 for those sources), calculates audio/video durations on their independent clocks, saturates version-0 timing fields instead of wrapping, uses signed `ctts` version 1 for negative B-frame composition offsets, and writes expandable AAC ESDS lengths; fMP4 declares AAC directly, converts non-AAC source audio such as G.711, Opus, and MP3 to AAC through the optional `audiocodec`/FFmpeg build, and filters audio to keep playable video-only output when that path is unavailable; a stopped transformed recording drains source frames already committed before finalizing, while publisher-generation completion flushes retained resampler samples, pads the final partial PCM frame, and emits delayed encoder packets exactly once before Record/DVR output closes; DVR TS similarly normalizes audio unsupported by its target; segmentation, storage health, download/range/inline-play/delete management, exact full-ID action routing, retryable cleanup-before-primary deletion, zero-byte session protection, and time-shift status. Recording play/download acquire the global connection budget before opening media and refresh a 10-second write deadline for every media write; `.partial` uploads report `active` and are never served as completed recordings.
 - **Recording/DVR state and routing** — Only completed recordings are served by download or inline play; active and failed recordings return JSON `409` without media bytes. Record formats are `flv`, `fmp4`, `mp4`, `ts`, and `hls` (`hls` stores TS), with empty/zero or decimal `B`/`KB`/`MB`/`GB` size limits. Audio-only DVR publishes a segment at the audio DTS duration boundary while its publisher remains online. Generation-bound Record sessions wait only for zero-codec late discovery (the GB28181 SIP/PS path); publishers that declare codecs up front can begin before sequence headers arrive. DVR nested stream-key routes preserve slash hierarchy, reject encoded separators and dot segments, and escape `?`, `#`, and `%` independently per key segment; `/api/v1/server/info` supplies the bound non-zero DVR port and its actual HTTP/TLS scheme.
 - **Local protocol labs** — SIP and GB28181 pages run one-shot and persistent fake-device checks locally without another platform or device. SIP uses separate H.264 and PCMA/PCMU RTP/RTCP tracks and never mutates a receive-mode source stream. Receive mode waits for the selected publisher generation's required sequence headers before signaling and treats the selected PCMA/PCMU value as the outbound target codec; a differing source uses a generation-bound shared audio transcode reader when the tagged runtime can produce that target, while H.264 remains on its original live cursor. Known unsupported conversions are rejected immediately. GB28181 publish registers a listening fake device and exercises LiveForge's normal server-initiated live-play and real RTP/RTCP receive path; receive requires H.264 plus direct G.711A or audio that the tagged runtime can convert to G.711A, then admits its source subscriber before module-owned PS/RTP/RTCP egress becomes active; transformed audio uses an independent generation-bound reader while H.264 remains direct. Subscriber-limit rejection fails startup synchronously, while a later media-send failure moves the Lab to `failed` and releases signaling and media resources. The dependency-free moving 160x90 test pattern runs at 25 fps with one IDR per second and audible 20 ms audio frames. Persistent GB28181 sessions renew Keepalive at roughly one-third of `gb28181.keepalive.timeout`. When both modules share one SIP listener, H.264 plus PCMA/PCMU RTP offers route to SIP Gateway while PS/90000 offers route to GB28181
@@ -429,13 +479,15 @@ The optional `webrtc.metadata_channel` forwards the same events over a client-cr
 - **GB28181 overwrite recovery** — Outbound PS/RTP serializes source and transformed-audio control results ahead of pending output, discards overwritten and pending pre-gap media, advances only the affected reader, and keeps unaffected media flowing. Source gaps start fresh PS state without resetting RTP sequence and resume H.264 only at the latest post-gap header plus IDR; transformed-audio gaps preserve clean video and PS state without restarting its original 20 ms holdback deadline
 - **Lab diagnostics** — Managers retain all active sessions plus the newest 16 terminal records. Failed sessions expose a bounded `last_error` with SIP credentials and bearer tokens removed; session views expose receiver-side RTCP and separate audio/video counters. Playback paths escape each stream-key segment and use actual bound listeners for absolute RTMP/RTSP URLs; Console Lab Preview consumes those returned paths directly
 - **Startup rollback** — Listener or module initialization failures report the original error, close only modules whose initialization was attempted, and do not panic while rolling back later uninitialized modules
-- **Notifications** — HTTP webhook (HMAC-SHA256 signed) and authenticated WebSocket events; browser Origin must match host/port, native clients may omit Origin, and shutdown closes admission
+- **Notifications** — HTTP webhook (HMAC-SHA256 signed, `X-Signature`) and authenticated WebSocket events; browser Origin must match host/port, native clients may omit Origin, and shutdown closes admission. Endpoints choose a payload template (`json`, `slack`, `feishu`, `dingtalk`, or `wecom`) with platform signing for Feishu and DingTalk, and the Console Config Notifications section edits endpoints, tests them, and shows alarm rule examples. `POST /api/v1/notify/test` sends a one-shot test event. See [webhook notifications](docs/recipes/notifications.md).
 - **Protocol input guards** — Bounded RTSP control headers/bodies and read deadlines, validated H.264 aggregation/fragment continuity, bounded RTSP/WHIP video assembly with recovery after damaged packets, and GB28181 Program Stream Map CRC/structure, MPEG-2 PES-header, and ADTS frame/configuration checks (including reserved layer and sampling-frequency indices 13-15). A damaged leading ADTS sync can recover later in the same PES without a Program Stream Map; arbitrary nonsync leading bytes require two adjacent complete ADTS frames for AAC detection, so a lone ADTS-shaped run in PCMA data does not lock the codec to AAC. Unknown MPEG-PS start codes are skipped rather than misread as truncated PES; zero-length video PES preserves a following audio packet in the same pack. See [limits and compatibility](docs/recipes/protocol-input-safety.md).
-- **Prometheus metrics** — Server-level gauges are always available when enabled; per-stream bitrate/FPS/GOP/subscriber labels are opt-in. Without an allowlist, the configured limit is a Collector-lifetime cardinality budget: active keys are admitted in creation order, retained as scalar keys after their streams disappear, and never replaced by churn. An exact allowlist defines the only eligible keys and the limit still bounds each scrape. `stream_detail_limit: 0` disables per-stream series; negative configured limits are invalid and rejected. Use the management API for current stream detail or an exact allowlist for selected Prometheus labels. AI latency histograms (`liveforge_analyze_roundtrip_seconds`, `liveforge_voiceai_turn_seconds`, `liveforge_voiceai_bargein_seconds`, `liveforge_voiceai_asr_seconds`, `liveforge_capture_snapshot_seconds`) are exported whenever the metrics module is enabled; `metrics.otel_genai: true` (restart-required, default false) adds OpenTelemetry GenAI histograms (`gen_ai_client_operation_duration_seconds`, `gen_ai_client_token_usage`) fed by optional backend `gen_ai` blocks. See [docs/recipes/ai-metrics.md](docs/recipes/ai-metrics.md)
+- **Prometheus metrics** — Server-level gauges are always available when enabled; per-stream bitrate/FPS/GOP/subscriber labels are opt-in. Without an allowlist, the configured limit is a Collector-lifetime cardinality budget: active keys are admitted in creation order, retained as scalar keys after their streams disappear, and never replaced by churn. An exact allowlist defines the only eligible keys and the limit still bounds each scrape. `stream_detail_limit: 0` disables per-stream series; negative configured limits are invalid and rejected. Use the management API for current stream detail or an exact allowlist for selected Prometheus labels. AI latency histograms (`liveforge_analyze_roundtrip_seconds`, `liveforge_voiceai_turn_seconds`, `liveforge_voiceai_bargein_seconds`, `liveforge_voiceai_asr_seconds`, `liveforge_capture_snapshot_seconds`) are exported whenever the metrics module is enabled; `metrics.otel_genai: true` (restart-required, default false) adds OpenTelemetry GenAI histograms (`gen_ai_client_operation_duration_seconds`, `gen_ai_client_token_usage`) fed by optional backend `gen_ai` blocks. Viewer QoE is exported as tenant-labeled `liveforge_qoe_*_total` counters and 15-minute `liveforge_qoe_window_*` gauges, with opt-in per-stream `liveforge_stream_qoe_*` gauges under the same `stream_detail` controls. See [docs/recipes/ai-metrics.md](docs/recipes/ai-metrics.md) and [docs/recipes/observability.md](docs/recipes/observability.md).
+- **Observability** — Viewer QoE beacons (`POST /api/v1/qoe`) and CTA-5004 CMCD on authorized HTTP streaming requests feed a bounded in-memory store read through `GET /api/v1/qoe/summary` (`window`/`from`/`to` up to 6h, `stream_key`, `tenant`). Ready-to-import Grafana dashboard and Prometheus alert rules live in `deploy/grafana/`. Optional OTLP/HTTP JSON tracing (`tracing.*`, restart-required, default off) exports management API server spans, `event.dispatch`/`event.hook` event bus spans, and `ai.analyze.session`/`ai.voice.call` spans with W3C `traceparent` propagation. `server.log_format: json` emits one JSON log object per line and is hot-reloadable. See [docs/recipes/observability.md](docs/recipes/observability.md)
 - **Rate limiting** — Per-IP token bucket for connection flood protection; trusted proxy chains are resolved right-to-left so attacker-controlled XFF prefixes cannot select new buckets
 - **HTTP connection timeouts** — API, WebRTC signaling, and metrics listeners bound header parsing to 5 seconds and idle keep-alive connections to 2 minutes; existing write deadlines remain unchanged
 - **Slow consumer protection** — EWMA-based lag detection with progressive frame dropping
 - **GCC congestion control** — Send-side bandwidth estimation for WebRTC WHEP with adaptive bitrate pacing
+- **Replay library and share links** — Completed recordings are listed through `GET /api/v1/replays` with active share counts and the share policy; `POST /api/v1/replays/shares` creates an HMAC-signed, time-limited link when `record.share.enabled` is set with a non-empty `record.share.secret`, `GET /api/v1/replays/shares` lists links, and `DELETE /api/v1/replays/shares/{id}` revokes them (operator/admin, audited). Public `GET /replay/{token}` serves a noindex player page and `GET /replay/{token}/media` streams inline with HTTP Range support without a management credential; unknown tokens return 404 and expired or revoked links return 410. `record.storage` and `dvr.storage` can select the shared `storage.s3` backend for recordings and DVR segments. See [replay library](docs/recipes/replay-library.md).
 - **Generation-bound startup** — SIP, GB28181, recording, DVR, and cluster egress capture one publisher snapshot, replay only the required current headers/GOP once, then continue from its live cursor. DVR carries that validated snapshot through retained-index/storage recovery and rechecks the generation immediately before session installation; replacement during setup discards the candidate. DVR shutdown starts its absolute drain deadline before waiting for setup ownership, so blocked setup cannot extend the configured shutdown bound. SIP inbound INVITEs run synchronous publish authorization before RTP allocation and emit matching start/stop lifecycle events after activation, so recording and DVR follow the call. Publisher replacement cancels old readers, pure-audio streams never replay retained history, and sequence-header-only recordings are failed rather than published as successful media
 - **Publisher ownership isolation** — Each non-empty publisher ID can create only one generation during a `Stream` object's lifetime. Reusing A after an intervening B is rejected before stream state changes, so delayed A frames, activity, and cleanup cannot affect the active owner; a newly created `Stream` starts a separate identity lifetime. Once stream destruction starts, late cleanup cannot return it to an attachable state or reopen its closed ring
 - **Hot GOP-bound reload** — Tightening frame, duration, or byte bounds keeps the shortest keyframe-led playable prefix allowed by all active bounds and may seal it immediately. Duration uses the full unordered min/max DTS span without rewriting media order. With GOP caching enabled, at least one frame or byte bound must remain positive; zero disables only that bound. Relaxation lets only the active retained GOP admit future interleaved frames until the remaining bounds; older GOPs stay trimmed, omitted frames are not restored, and the next keyframe starts a new complete GOP
@@ -535,6 +587,21 @@ go build -o liveforge ./cmd/liveforge
 > CGO_ENABLED=1 go build -tags audiocodec -o liveforge ./cmd/liveforge
 > ```
 
+### Generate a Safe Starter Config
+
+`liveforge init` writes a configuration that enables token-mode publish/subscribe authentication, generates a random console password, API bearer token, and separate HS256 secrets (file mode `0600`), and turns on only the modules a profile needs. `liveforge doctor` preflights the config, security posture, listener ports, FFmpeg, S3, and output directories before you start the server. `liveforge token` mints a publish or subscribe JWT bound to a stream key.
+
+```bash
+./liveforge init --profile minimal -o liveforge.yaml
+# Profiles: minimal, ai, live-commerce, surveillance
+./liveforge doctor -c liveforge.yaml
+./liveforge -c liveforge.yaml
+TOKEN=$(./liveforge token -c liveforge.yaml --action publish --stream live/demo)
+ffmpeg -re -i input.mp4 -c copy -f flv "rtmp://localhost:1935/live/demo?token=$TOKEN"
+```
+
+The `ai` profile adds WebRTC, subtitle/metadata bridges, analysis, moderation, transcript, capture, and AIGC labeling; `live-commerce` adds SRT, dubs, recording, and DVR; `surveillance` enables SIP + GB28181 with capture and alarm enrichment. See [CLI setup](docs/recipes/cli-setup.md). The sample `configs/liveforge.yaml` remains a local-development configuration with authentication and TLS disabled and `admin/admin`; never expose it publicly.
+
 ### Publish a Stream
 
 **RTMP (OBS / FFmpeg):**
@@ -583,6 +650,9 @@ go run ./tools/gb28181-sim -server 127.0.0.1:5060
 | HTTP-TS | `http://localhost:8080/live/stream1.ts` |
 | FMP4 | `http://localhost:8080/live/stream1.mp4` |
 | WebRTC | Open console → Preview → WebRTC tab |
+| Watch / Embed | `http://localhost:8090/watch/live/stream1` or `http://localhost:8090/embed/live/stream1` (official player, WebRTC → HLS → FLV fallback) |
+
+The watch and embed pages live on the management listener and load the official player and SDK assets from `/sdk/`. With subscribe token auth enabled, mint a short-lived viewer token (`POST /api/v1/watch/tokens` or the console Share dialog) and append `?token=`. See [watch, embed, player, and SDKs](docs/recipes/watch-embed-player.md).
 
 Pure-audio AAC publishers produce completed HLS, DASH, and LL-HLS segments while
 the source is still live. For stream key `live/audio`, inspect the HLS or LL-HLS
@@ -599,20 +669,21 @@ decode timeline even when the publisher's first DTS is zero.
 
 Open `http://localhost:8090/console` for the real-time management dashboard. Preview URLs use the active HTTP/WebRTC listener reported by the server. If another process (for example nginx or a local helper) owns `127.0.0.1:8080`, RTMP and WHEP can work while HTTP-FLV/HLS/DASH/FMP4 preview requests receive that process's 404; release the port or set `http_stream.listen` to an unused address.
 
-The tabs, in order, are Streams, GB28181, Config, Cluster, SIP Calls, Storage, and Security. Recent Audit is a surface inside Security, not a separate tab. The visual groups are Workspace (Streams, GB28181, SIP Calls, Storage), Operations (Cluster), and System (Config, Security). When the API listener uses TLS, console login issues the HttpOnly, SameSite=Strict `lf_session` cookie with `Secure`; the local plain-HTTP listener leaves `Secure` unset.
+The tabs, in order, are Streams, GB28181, AI Operations, Config, Cluster, SIP Calls, Storage, and Security. Recent Audit is a surface inside Security, not a separate tab. The visual groups are Workspace (Streams, GB28181, SIP Calls, Storage), AI (AI Operations), Operations (Cluster), and System (Config, Security). English is the source language and Simplified Chinese is available from the topbar language selector (`?lang=zh-CN` also selects it); the topbar theme toggle switches between dark and light. When the API listener uses TLS, console login issues the HttpOnly, SameSite=Strict `lf_session` cookie with `Secure`; the local plain-HTTP listener leaves `Secure` unset.
 
 - Live stream list with state, codecs, bitrate, FPS, and visible on-demand audio transcode tasks (`source -> target`, state, subscriber count, and bounded errors)
-- GOP Cache visualization with keyframe-driven generation, interleaved video/audio frame counts, and duration; audio-only streams show `Not applicable (audio-only)`. Selected-stream trends retain a continuous 60-second window across ordinary GOP rotations and reset only for a publisher or counter reset
+- GOP Cache visualization with keyframe-driven generation, interleaved video/audio frame counts, and duration; audio-only streams show `Not applicable (audio-only)`. Selected-stream trends (bitrate, video FPS, audio FPS, GOP duration, subscribers, viewer latency from QoE aggregates, and AI events from the unified timeline) retain a continuous window across ordinary GOP rotations and reset only for a publisher or counter reset; the detail row also lists the stream's newest timeline events with redacted payload summaries
 - Multi-protocol preview player (HTTP-FLV, WS-FLV, HTTP-TS, FMP4, HLS, DASH, WebRTC realtime, and WebRTC Live)
+- HLS subtitle tracks in the preview player: Preview reads `GET /api/v1/subtitles/{stream_key}`, plays the `master.m3u8` playlist when languages exist, and offers a subtitle selector (`Subtitles off` by default) backed by hls.js subtitle tracks or native `video.textTracks`
 - WHIP, SIP, and GB28181 camera/microphone publishing with local preview and outbound stats
-- Permission-aware stream kick/delete and runtime config refresh
+- Permission-aware stream kick/delete, stream Share dialog (watch and embed URLs, iframe embed code, and one-hour viewer-token generation), completed-recording Share dialog (time-limited replay links with lifetime selection, copy, and revoke), and runtime config refresh
 - Cluster relay/peer status and SIP call dial/detail/hangup
 - Recording metadata/download/inline-play/delete, DVR session/storage status and online HLS preview, security posture, and bounded audit events
 - Recording `stream_pattern` matches the complete stream key. Ordinary GB28181 inbound keys are `{gb28181.stream_prefix}/{channel_id}`, so use `gb28181/*` (or `*`) to include them. Recording paths support `${HOME}` in trusted config and `~/...`; they are resolved before storage creation and the resolved root is exposed in recording status. Named-user tilde paths are rejected, and a zero-codec generation-bound session waits for GB28181 media headers before consuming codec-discovered frames; declared-codec publishers can start before sequence headers arrive.
 - WHEP preview starts asynchronously received media muted when browser autoplay policy requires it and exposes an Unmute/Mute control without dropping the audio track
 - Complete redacted Config document/schema display, read-only Validate, source-aware Apply & Refresh, and writable/read-only status for file, HTTP/HTTPS, Consul, and Redis
 - SIP and GB28181 local protocol Test Lab results, including unavailable-module states; both provider sessions can publish or receive persistent H.264 plus G.711 loopback media, show per-track RTP/RTCP/PS counters, stop cleanly, and preview through the available output protocols
-- Dedicated `/console/ai` AI operations workspace, opened from the topbar AI Operations button: moderation review queue with acknowledge/resolve/reopen, snapshot and clip evidence, and erase; recent captures with authenticated content links; transcript live view with optional follow; analysis session start and stop; voice AI call dial and hangup; tenant quota usage and rejections; and privacy consent load/save/withdraw/erase. It is a standalone shell route rather than an extra tab, keeps every action permission-aware, and stops polling when hidden or expired. See [console AI operations](docs/recipes/console-ai-operations.md).
+- Dedicated `/console/ai` AI operations workspace, opened from the topbar AI Operations button: a read-only operations overview (live streams, live and unique viewers, QoE, AI events, quota rejections, AI billable usage, and top-10 stream QoE), moderation review queue with acknowledge/resolve/reopen, snapshot and clip evidence, and erase; recent captures with authenticated content links; automatic highlights with status counters, stream/state filters, trigger metadata, and clip links; transcript live view with optional follow and cross-stream transcript search; analysis session start and stop; voice AI call dial and hangup; tenant quota usage and rejections; and privacy consent load/save/withdraw/erase. It is a standalone shell route rather than an extra tab, keeps every action permission-aware, and stops polling when hidden or expired. See [console AI operations](docs/recipes/console-ai-operations.md).
 
 DVR playlist and segment GETs run synchronous subscribe authorization hooks only; they do not emit asynchronous subscribe lifecycle events.
 Finite DVR playlist and segment responses use a 10-second server write bound. Every admitted success, error, canceled, or timed-out request releases exactly one global connection slot; range requests and `ServeContent` metadata are unchanged.
@@ -651,8 +722,8 @@ Key sections:
 | `audio_codec` | Enable/disable on-demand audio transcoding |
 | `api` | REST API and web console (default `:8090`) |
 | `auth` | JWT and HTTP callback authentication |
-| `record` | FLV/FMP4/MP4/TS/HLS recording, segmentation, completion callback |
-| `dvr` | Time-shift segments, retention window, storage and session status |
+| `record` | FLV/FMP4/MP4/TS/HLS recording, local or S3 storage, segmentation, completion callback, replay library and share links |
+| `dvr` | Time-shift segments, local or S3 storage, retention window, storage and session status |
 | `notify` | HTTP webhook and WebSocket notifications |
 | `cluster` | Multi-protocol forwarding and origin pull with scheduler |
 | `metrics` | Prometheus metrics endpoint (default `:9090`) |
@@ -807,11 +878,28 @@ The first command skips FFmpeg-tagged transcoding integration tests. The second 
 
 ## Documentation
 
-> **📖 Full documentation is on the [GitHub Wiki](../../wiki).**
+Start with the [documentation index](docs/README.md), organized into Quickstart, Guides, Recipes, Reference, and Concepts. Primary guides are also available in Simplified Chinese ([中文文档](docs/zh-CN/README.md), [README.zh-CN.md](README.zh-CN.md)) and in Japanese ([日本語ドキュメント](docs/ja/README.md), [README.ja.md](README.ja.md)).
 
-For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
+| Need | Read |
+|------|------|
+| First stream in five minutes | [Quickstart](docs/quickstart.md) · [中文快速上手](docs/zh-CN/quickstart.md) · [日本語クイックスタート](docs/ja/quickstart.md) |
+| Deploy to production | [Helm chart](deploy/helm/liveforge/README.md) · [Kubernetes manifests](deploy/k8s/README.md) · [systemd](deploy/systemd/README.md) · [production Compose](deploy/compose/README.md) · [deployment guide](docs/zh-CN/deployment.md) |
+| Migrate from SRS or MediaMTX | [Migration guide](docs/migrate-from-srs-mediamtx.md) · [中文迁移指南](docs/zh-CN/migrate-from-srs-mediamtx.md) |
+| Configure and operate | [Configuration](docs/zh-CN/configuration.md) · [Console](docs/zh-CN/console.md) · [AI operations](docs/zh-CN/ai-operations.md) · [FAQ and troubleshooting](docs/faq.md) · [中文 FAQ](docs/zh-CN/faq.md) |
+| Release contents and verification | [Release verification](docs/recipes/release-verification.md) · [FAQ: release contents and cosign verification](docs/faq.md#what-does-a-release-contain) |
+| Editions, roadmap, and release policy | [Open-source core and commercial offerings](docs/editions.md) · [Roadmap](ROADMAP.md) · [Release notes and versioning](docs/releases.md) |
+| Showcase, demo, and module development | [Reference patterns](docs/showcase.md) · [Local demo site](examples/demo-site/README.md) · [Module development](docs/recipes/module-development.md) |
+| Mobile and native clients | [Mobile SDK and native client integration](docs/recipes/mobile-sdk.md) |
 
-Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [RBAC/audit](docs/recipes/rbac-audit.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), and [release verification](docs/recipes/release-verification.md).
+A release attaches the Linux (amd64/arm64) and macOS (amd64/arm64) binaries, `SHA256SUMS`, cosign signature bundles (`.bundle`) for each binary and the checksum file, and SPDX SBOMs (`*.spdx.json`) for the main container image and the source tree. Container images are signed keyless by digest. See [release verification](docs/recipes/release-verification.md) for the commands.
+
+For coding agents, start with [`AGENTS.md`](AGENTS.md), [`agent-manifest.json`](agent-manifest.json), and [`llms.txt`](llms.txt). [`skills/liveforge/SKILL.md`](skills/liveforge/SKILL.md) is an Agent Skill operating manual for Claude Code and other Agent Skills-compatible clients. The API contract, configuration schema, and runnable recipes are kept in `docs/` and checked by CI.
+
+Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [authentication/TLS](docs/recipes/auth-and-tls.md), [recording/DVR](docs/recipes/recording-dvr-management.md), [replay library and share links](docs/recipes/replay-library.md), [SIP Gateway](docs/recipes/sipgateway-management.md), [SIP/GB28181 protocol test lab](docs/recipes/protocol-test-lab.md), [cluster relay](docs/recipes/cluster-relay-operations.md), [restream](docs/recipes/restream.md), [playout](docs/recipes/playout.md), [billing](docs/recipes/billing.md), [RBAC/audit](docs/recipes/rbac-audit.md), [audit SIEM export](docs/recipes/audit-siem.md), [MCP control plane](docs/recipes/mcp-control-plane.md), [MCP gateway and multi-agent template](docs/recipes/mcp-gateway.md), [media analysis](docs/recipes/analysis-backend.md), [console AI operations](docs/recipes/console-ai-operations.md), [observability](docs/recipes/observability.md), [watch/embed player and SDKs](docs/recipes/watch-embed-player.md), [mobile SDK and native clients](docs/recipes/mobile-sdk.md), [content protection](docs/recipes/content-protection.md), [Kubernetes operator](docs/recipes/kubernetes-operator.md), [module development](docs/recipes/module-development.md), [reference AI backends](docs/recipes/ai-backend-examples.md), [voice agent quickstart](docs/recipes/voice-agent-quickstart.md), [GB28181 voice broadcast and cascade](docs/recipes/gb28181-voice-broadcast-cascade.md), [webhook notifications](docs/recipes/notifications.md), and [release verification](docs/recipes/release-verification.md).
+
+Community: [contributing](CONTRIBUTING.md), [security policy](SECURITY.md), [code of conduct](CODE_OF_CONDUCT.md), [changelog](CHANGELOG.md), and [issue templates](.github/ISSUE_TEMPLATE).
+
+Additional material on the GitHub Wiki:
 
 | Topic | Documentation |
 |-------|---------------|
@@ -825,6 +913,8 @@ Operational recipes: [runtime config](docs/recipes/runtime-config-sources.md), [
 | REST API | [REST API](../../wiki/REST-API) |
 
 ## Roadmap
+
+The checklist below is the delivered history. The maintained forward-looking roadmap, including what is under evaluation and what is not planned, is [ROADMAP.md](ROADMAP.md); the open-source and commercial boundary is in [docs/editions.md](docs/editions.md), and the release and deprecation policy is in [docs/releases.md](docs/releases.md).
 
 - [x] TLS / HTTPS
 - [x] SRT protocol

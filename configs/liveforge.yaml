@@ -1,6 +1,9 @@
 server:
     name: "streamserver-01"
     log_level: info
+    # text (logfmt-style key=value, default) or json (one JSON object per line).
+    # Both log_level and log_format are hot-reloadable.
+    log_format: text
     drain_timeout: 30s
 # Runtime refresh reads this file in the background. Remote sources can be
 # selected after bootstrap; credentials should come from environment variables.
@@ -343,6 +346,9 @@ cluster:
         max_event_bytes: 8192
 record:
     enabled: true
+    # local writes recordings under path; s3 uploads completed files to
+    # storage.s3 and uses path only for local staging. Restart setting.
+    storage: local
     stream_pattern: "*"
     format: fmp4
     path: "~/record/{date}/{stream_key}_{time}.{ext}"
@@ -352,6 +358,15 @@ record:
         max_size: 512MB
     on_file_complete:
         url: ""
+    # Public replay share links (GET /replay/{token}) for completed
+    # recordings. Links are signed with secret; rotating the secret revokes
+    # every existing link. The secret is read from the environment in trusted
+    # deployments; never commit a real value.
+    share:
+        enabled: false
+        secret: ""
+        default_ttl: 24h
+        max_ttl: 168h
 capture:
     # On-demand snapshot and short-clip API. Snapshots decode one keyframe
     # with an external ffmpeg process; clips remux encoded frames into
@@ -374,6 +389,30 @@ capture:
     max_artifacts: 256
     retention: 24h
     max_artifact_bytes: 268435456
+highlight:
+    # Automatic highlight clips derived from analysis, moderation, and alarm
+    # events. Each trigger requests a rewind clip from retained DVR segments
+    # when dvr is enabled and falls back to a live clip otherwise. Requires
+    # capture.enabled. List: GET /api/v1/highlights. See docs/recipes/ai-highlights.md.
+    enabled: false
+    stream_pattern: "*"
+    events: [analysis, moderation, alarm]
+    # Optional allow lists for analysis event types and moderation/alarm
+    # labels; empty accepts every value.
+    analysis_types: []
+    labels: []
+    min_confidence: 0
+    pre_roll: 5s
+    post_roll: 5s
+    duration: 10s
+    max_clip: 60s
+    rewind: true
+    cooldown: 30s
+    workers: 2
+    queue_size: 16
+    timeout: 2m
+    max_highlights: 256
+    retention: 24h
 analyze:
     # Out-of-process media analysis. LiveForge taps encoded frames and posts
     # bounded jobs to the configured HTTP backend; it never decodes media or
@@ -501,6 +540,37 @@ transcript:
         storage: file
         path: data/transcript
         retention: 0s
+chat:
+    # Viewer chat rooms over WebSocket (GET /chat/{stream_key}) with likes,
+    # bot and system messages, a pinned product card, and optional external
+    # moderation. State is in memory. GET /api/v1/chat/status reports counters.
+    # enabled is restart-required; every other field reloads hot.
+    enabled: false
+    stream_pattern: "*"
+    # open admits any viewer; signed requires a chat token minted through
+    # POST /api/v1/chat/tokens with token_secret (at least 16 bytes).
+    access: open
+    token_secret: ""
+    # Browser Origin host patterns allowed to open the WebSocket; empty
+    # accepts any origin.
+    allowed_origins: []
+    max_message_bytes: 500
+    max_name_bytes: 32
+    history_size: 100
+    max_streams: 1024
+    max_clients_per_stream: 1000
+    rate_limit: 1
+    burst: 5
+    blocked_words: []
+    # Post a system message when a highlight clip becomes ready.
+    announce_highlights: false
+    # Optional classifier posted each viewer message before broadcast. It must
+    # answer {"action":"allow|block|redact","text":"...","reason":"..."}; when
+    # fail_open is true, classifier errors publish the original text.
+    moderation:
+        endpoint: ""
+        timeout: 2s
+        fail_open: true
 alarm_enrich:
     # Correlates GB28181 alarms with a live device stream, captures a JPEG
     # snapshot (and optionally a clip) through the capture module, attaches
@@ -623,6 +693,48 @@ quota:
     #   max_analyze_sessions: 2
     #   max_voice_calls: 4
     #   max_capture_bytes: 1073741824
+    #   max_restream_destinations: 4
+    # Keeps admitted/rejected counters and the rolling usage window across
+    # restarts. Restart setting.
+    persist:
+        enabled: false
+        path: ""
+        interval: 30s
+# Per-tenant usage billing over calendar-month periods in timezone. Meters
+# publisher hours, subscriber hours, voice AI hours, analyzed GiB, and capture
+# artifact GiB per tenant, prices them against the bound plan (or default_plan),
+# and keeps the 12 newest closed periods. Amounts are integer micros (1e-6
+# currency units). enabled, currency, timezone, and persist require restart;
+# plans, default_plan, and tenants reload live. Status and statements:
+# GET /api/v1/billing/status, GET /api/v1/billing/usage(?), GET
+# /api/v1/billing/usage.csv. See docs/recipes/billing.md.
+billing:
+    enabled: false
+    currency: USD
+    timezone: UTC
+    default_plan: ""
+    plans: []
+    # - name: pro
+    #   base_fee_micros: 49000000
+    #   included_publisher_hours: 100
+    #   included_subscriber_hours: 1000
+    #   included_voice_hours: 10
+    #   included_analyze_gib: 5
+    #   included_capture_gib: 2
+    #   publisher_hour_micros: 20000
+    #   subscriber_hour_micros: 1000
+    #   voice_hour_micros: 50000
+    #   analyze_gib_micros: 100000
+    #   capture_gib_micros: 10000
+    tenants: []
+    # - name: tenant-a
+    #   plan: pro
+    # Keeps current-period usage and closed period history across restarts.
+    # Restart setting.
+    persist:
+        enabled: false
+        path: ""
+        interval: 30s
 privacy:
     enabled: false
     redaction:
@@ -646,22 +758,91 @@ privacy:
 # parameters or PUT /api/v1/aigc/streams/{stream_key}; declared labels are
 # injected as keyframe H.264/H.265 user_data_unregistered SEI, carried in HLS
 # (EXT-X-PROGRAM-DATE-TIME, EXT-X-DATERANGE, EXT-X-SESSION-DATA) and fMP4 emsg,
-# and copied into capture and recording metadata. enabled requires a restart;
-# the remaining fields are hot.
+# and copied into capture and recording metadata. Declarations can apply an
+# EU AI Act Article 50 disclosure template (GET /api/v1/aigc/templates), add
+# explicit disclosure text, and export the seven-field AIGC object shaped
+# after GB 45438-2025 Appendix E (format: gb45438; not a compliance
+# certification). Inbound labels and C2PA manifest presence in keyframe SEI
+# are detected and exposed on stream state. enabled requires a restart; the
+# remaining fields are hot.
 aigc:
     enabled: false
     stream_pattern: "*"
     implicit_sei: true
     sei_interval: 2s
     publish_params: true
+    # liveforge (native JSON envelope) or gb45438 (GB 45438 export layout).
+    format: liveforge
 dvr:
     enabled: false
+    # local keeps segments under path; s3 uploads segments to storage.s3 and
+    # stages them under path before upload. Restart setting.
+    storage: local
     listen: ":8070"
     stream_pattern: "live/*"
     path: "./dvr/{stream_key}"
     window: 2h
     segment_duration: 6s
     cleanup_interval: 30s
+# Multi-destination restream to external RTMP, RTMPS, and SRT endpoints without
+# transcoding. Presets only build the platform ingest URL; using them still
+# requires a platform account and a stream key that is allowed to publish.
+# Stream keys are secrets: expand them from environment variables. Restart
+# setting. Status: GET /api/v1/restream/status. See docs/recipes/restream.md.
+restream:
+    enabled: false
+    stream_pattern: "*"
+    retry_interval: 2s
+    retry_max_interval: 30s
+    max_destinations_per_stream: 8
+    srt:
+        latency: 120ms
+        passphrase: ""
+        pbkeylen: 16
+    destinations: []
+    # - name: youtube
+    #   preset: youtube
+    #   stream_key: "${YOUTUBE_STREAM_KEY}"
+    #   stream_pattern: "live/studio"
+    # - name: edge-srt
+    #   url: "srt://edge.example.com:6000?streamid={stream}"
+    #   backup_urls:
+    #     - "srt://edge-backup.example.com:6000?streamid={stream}"
+    #   failover_after: 3
+    # - name: youtube-ja
+    #   preset: youtube
+    #   stream_key: "${YOUTUBE_STREAM_KEY_JA}"
+    #   dub: ja
+# 24/7 scheduled playout (VOD-as-live). Each enabled channel runs an external
+# ffmpeg process that reads a concat list of playlist items at native frame
+# rate and publishes it to the local RTMP listener, so DVR, recording,
+# restream, and AI pipelines see an ordinary live publisher. Item durations
+# drive the EPG timeline. Requires restart to change. Status, EPG, and control:
+# GET /api/v1/playout/status, GET /api/v1/playout/epg(.xml),
+# POST /api/v1/playout/channels/{name}/start|stop|switch.
+# See docs/recipes/playout.md.
+playout:
+    enabled: false
+    media_dir: "./playout"
+    ffmpeg_path: ffmpeg
+    publish_base_url: "rtmp://127.0.0.1:1935"
+    restart_delay: 2s
+    epg_window: 24h
+    channels: []
+    # - name: news
+    #   stream_key: "playout/news"
+    #   loop: true
+    #   anchor: "2026-01-01T00:00:00Z"
+    #   items:
+    #     - title: Headlines
+    #       file: "news/headlines.mp4"
+    #       duration: 1h
+    #     - recording: "live/demo.flv"
+    #       description: Recorded show
+    #       duration: 30m
+    #     - title: Studio DVR
+    #       dvr: "live/studio"
+    #       duration: 30m
 metrics:
     enabled: false
     listen: ":9090"
@@ -676,6 +857,14 @@ metrics:
     # backend calls (gen_ai_client_operation_duration_seconds and
     # gen_ai_client_token_usage). Requires a restart.
     otel_genai: false
+# OTLP/HTTP JSON traces for the management API, the event bus, and AI sessions.
+# Disabled by default; the endpoint must be an absolute http or https URL and
+# changes require a restart. See docs/recipes/observability.md.
+tracing:
+    enabled: false
+    endpoint: "http://localhost:4318/v1/traces"
+    service_name: "liveforge"
+    sample_ratio: 1
 api:
     enabled: true
     listen: ":8090"
@@ -691,12 +880,60 @@ api:
         #   token: "${MCP_AGENT_TOKEN}"
         #   role: operator
         #   resources: ["https://mcp.example.com/mcp"]
+        # Optional tenant binding: the token then lists and inspects only this
+        # quota tenant's streams, tenants, and QoE data.
+        #   tenant: tenant-a
+        #
+        # Enterprise auth state: one JSON file (mode 0600) for self-service API
+        # keys, MFA enrollment, and the generated console session secret.
+        # Required when api_keys, mfa, or oidc is enabled. Restart setting.
+        state_path: ""
+        # Self-service management API keys. Only hashes are stored in
+        # state_path. Hot reloadable.
+        api_keys:
+            enabled: false
+            max_keys: 100
+        # TOTP multi-factor authentication for console logins. Enrollment
+        # requires a session generated from the console password, then the
+        # login requires both the password and a 6-digit code. Hot reloadable.
+        mfa:
+            enabled: false
+            issuer: "LiveForge"
+            recovery_codes: 8
+        # OpenID Connect SSO for the console (authorization code + PKCE). The
+        # ID token is verified against the issuer JWKS; role_mapping maps claim
+        # values to viewer/operator/admin and the highest-ranked match wins.
+        # Hot reloadable.
+        oidc:
+            enabled: false
+            issuer: ""
+            client_id: ""
+            client_secret: "${OIDC_CLIENT_SECRET}"
+            redirect_url: ""
+            scopes: [openid, profile, email]
+            username_claim: preferred_username
+            role_claim: roles
+            # role_mapping:
+            #     admin: ["liveforge-admins"]
+            #     operator: ["liveforge-operators"]
+            default_role: viewer
+            session_ttl: 12h
     console:
         username: "admin"
         password: admin
         role: admin
     audit:
         max_entries: 1000
+        # Optional syslog forwarding of sanitized audit events to a SIEM
+        # collector (UDP or TCP, JSON lines or ArcSight CEF, best effort over
+        # a bounded queue). Restart required. See docs/recipes/audit-siem.md.
+        siem:
+            enabled: false
+            network: udp
+            address: ""
+            format: json
+            timeout: 2s
+            queue_size: 1024
     # OAuth 2.1 protected-resource metadata (RFC 9728) for MCP clients. LiveForge
     # stays a resource server: api.auth tokens remain the credentials, and token
     # entries may bind an audience with resources. Hot reloadable.

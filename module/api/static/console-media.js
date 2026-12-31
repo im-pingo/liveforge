@@ -14,6 +14,126 @@ function deleteStream(key) {
 }
 
 /* --- Build port from listen address --- */
+function shareStreamOrigin() {
+  if (location.origin && location.origin !== "null") return location.origin;
+  return location.protocol + "//" + location.host;
+}
+
+function shareStreamWatchURL(streamKey, token) {
+  var url = shareStreamOrigin() + "/watch/" + encodedStreamPath(streamKey);
+  return token ? url + "?token=" + encodeURIComponent(token) : url;
+}
+
+function shareStreamEmbedURL(streamKey, token) {
+  var url = shareStreamOrigin() + "/embed/" + encodedStreamPath(streamKey);
+  return token ? url + "?token=" + encodeURIComponent(token) : url;
+}
+
+function shareStreamEmbedCode(streamKey, token) {
+  return '<iframe src="' + shareStreamEmbedURL(streamKey, token) + '" width="640" height="360" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>';
+}
+
+var shareStreamKey = "";
+var shareCopyTimers = {};
+
+function shareCopyField(fieldID, button) {
+  var field = document.getElementById(fieldID);
+  if (!field || !button || !navigator.clipboard || !navigator.clipboard.writeText) return;
+  var text = field.value || "";
+  if (!text) return;
+  navigator.clipboard.writeText(text).then(function() {
+    var original = button.getAttribute("data-label") || button.textContent;
+    button.setAttribute("data-label", original);
+    button.textContent = "Copied";
+    clearTimeout(shareCopyTimers[fieldID]);
+    shareCopyTimers[fieldID] = setTimeout(function() { button.textContent = original; }, 1500);
+  }, function() {});
+}
+
+function shareStreamApplyToken(token, expiresAt) {
+  var watch = document.getElementById("share-watch-url");
+  var embed = document.getElementById("share-embed-code");
+  var output = document.getElementById("share-token-output");
+  var row = document.getElementById("share-token-row");
+  var note = document.getElementById("share-token-note");
+  if (watch) watch.value = shareStreamWatchURL(shareStreamKey, token);
+  if (embed) embed.value = shareStreamEmbedCode(shareStreamKey, token);
+  if (output) output.value = token || "";
+  if (row) row.hidden = !token;
+  if (note) {
+    note.textContent = token
+      ? "Viewer token expires at " + (expiresAt || "the end of its lifetime") + "."
+      : "Viewer tokens are disabled. Enable auth.subscribe.mode token with a token secret to issue links.";
+    note.hidden = false;
+  }
+}
+
+function shareStream(key) {
+  shareStreamKey = String(key || "");
+  var keyText = document.getElementById("share-stream-key");
+  var watch = document.getElementById("share-watch-url");
+  var embed = document.getElementById("share-embed-code");
+  var output = document.getElementById("share-token-output");
+  var row = document.getElementById("share-token-row");
+  var note = document.getElementById("share-token-note");
+  if (keyText) keyText.textContent = shareStreamKey;
+  if (watch) watch.value = shareStreamWatchURL(shareStreamKey, "");
+  if (embed) embed.value = shareStreamEmbedCode(shareStreamKey, "");
+  if (output) output.value = "";
+  if (row) row.hidden = true;
+  if (note) { note.textContent = ""; note.hidden = true; }
+  var modal = document.getElementById("share-modal");
+  if (modal) modal.classList.add("active");
+  var close = document.getElementById("share-close");
+  if (close) close.focus();
+}
+
+function closeShareModal() {
+  var modal = document.getElementById("share-modal");
+  if (modal) modal.classList.remove("active");
+}
+
+function shareGenerateToken() {
+  var button = document.getElementById("share-token-generate");
+  var key = shareStreamKey;
+  if (!button || !key) return;
+  button.disabled = true;
+  apiFetch("/api/v1/watch/tokens", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stream_key: key, ttl_seconds: 3600 })
+  }).then(function(data) {
+    if (shareStreamKey !== key || !data) return;
+    shareStreamApplyToken(data.token || "", data.expires_at || "");
+  }).catch(function(err) {
+    if (shareStreamKey !== key) return;
+    shareStreamApplyToken("", "");
+    var note = document.getElementById("share-token-note");
+    if (note && err && err.message) {
+      note.textContent = err.message;
+      note.hidden = false;
+    }
+  }).finally(function() { button.disabled = false; });
+}
+
+function initializeShareModal() {
+  var modal = document.getElementById("share-modal");
+  var close = document.getElementById("share-close");
+  if (close) close.addEventListener("click", closeShareModal);
+  if (modal) modal.addEventListener("click", function(event) {
+    if (event.target === modal) closeShareModal();
+  });
+  document.addEventListener("keydown", function(event) {
+    if (event.key === "Escape" && modal && modal.classList.contains("active")) closeShareModal();
+  });
+  [["share-watch-copy", "share-watch-url"], ["share-embed-copy", "share-embed-code"], ["share-token-copy", "share-token-output"]].forEach(function(pair) {
+    var button = document.getElementById(pair[0]);
+    if (button) button.addEventListener("click", function() { shareCopyField(pair[1], button); });
+  });
+  var generate = document.getElementById("share-token-generate");
+  if (generate) generate.addEventListener("click", shareGenerateToken);
+}
+
 function portFromListen(listen) {
   if (!listen) return "";
   var i = listen.lastIndexOf(":");
@@ -251,6 +371,8 @@ function destroyCurrentPlayer() {
     try { currentHls.destroy(); } catch(e) {}
     currentHls = null;
   }
+  currentPlayerHLS = null;
+  setPlayerSubtitleVisible(false);
   if (currentDash) {
     try { currentDash.reset(); } catch(e) {}
     currentDash = null;
@@ -795,10 +917,137 @@ function playFMP4(streamKey, playbackPath) {
   });
 }
 
+/* --- Player subtitles (HLS WebVTT renditions) --- */
+function hlsMasterPlaylistURL(url) {
+  var queryIndex = url.search(/[?#]/);
+  var path = queryIndex >= 0 ? url.slice(0, queryIndex) : url;
+  var suffix = queryIndex >= 0 ? url.slice(queryIndex) : "";
+  if (!/\.m3u8$/i.test(path)) return url;
+  return path.slice(0, -5) + "/master.m3u8" + suffix;
+}
+
+function setPlayerSubtitleVisible(visible) {
+  var select = document.getElementById("player-subtitle-track");
+  if (!select) return;
+  select.style.display = visible && select.options.length > 1 ? "inline-block" : "none";
+}
+
+function resetPlayerSubtitles() {
+  playerSubtitleRequest++;
+  playerSubtitles = null;
+  playerSubtitleSelection = "";
+  var select = document.getElementById("player-subtitle-track");
+  if (select) {
+    select.innerHTML = "";
+    select.style.display = "none";
+  }
+}
+
+function subtitleLanguageLabel(language) {
+  var code = String(language || "");
+  if (!code || code.toLowerCase() === "und") return consoleText("Default track");
+  try {
+    if (typeof Intl !== "undefined" && Intl.DisplayNames) {
+      var display = new Intl.DisplayNames([consoleLocale()], { type: "language" }).of(code);
+      if (display && display.toLowerCase() !== code.toLowerCase()) return display;
+    }
+  } catch (_) {}
+  return code;
+}
+
+function populatePlayerSubtitleTrack(languages) {
+  var select = document.getElementById("player-subtitle-track");
+  if (!select) return;
+  select.innerHTML = "";
+  var off = document.createElement("option");
+  off.value = "";
+  off.textContent = consoleText("Subtitles off");
+  select.appendChild(off);
+  for (var i = 0; i < languages.length; i++) {
+    var option = document.createElement("option");
+    option.value = languages[i];
+    option.textContent = subtitleLanguageLabel(languages[i]);
+    select.appendChild(option);
+  }
+  select.value = "";
+}
+
+function loadPlayerSubtitles(streamKey) {
+  playerSubtitles = null;
+  var select = document.getElementById("player-subtitle-track");
+  if (select) {
+    select.innerHTML = "";
+    select.style.display = "none";
+  }
+  var request = ++playerSubtitleRequest;
+  // Subtitles are optional: disabled subtitles (503) or a stream that is not
+  // registered yet (404) must never interrupt playback.
+  apiFetch("/api/v1/subtitles/" + encodedStreamPath(streamKey)).then(function(payload) {
+    if (request !== playerSubtitleRequest) return;
+    if (!payload || !Array.isArray(payload.languages) || payload.languages.length === 0) return;
+    playerSubtitles = { streamKey: streamKey, languages: payload.languages.slice() };
+    populatePlayerSubtitleTrack(playerSubtitles.languages);
+    // Playback usually starts before this response arrives; restart HLS on the
+    // master playlist so the subtitle renditions are exposed to the player.
+    if (currentPlayerHLS && currentPlayerHLS.streamKey === streamKey && !currentPlayerHLS.master) {
+      playHLS(streamKey, currentPlayerHLS.playbackPath);
+    }
+  }).catch(function() {
+    // Subtitles remain unavailable for this stream.
+  });
+}
+
+function applyHLSSubtitleTrack(hls) {
+  if (!hls) return;
+  var tracks = hls.subtitleTracks || [];
+  var wanted = String(playerSubtitleSelection || "").toLowerCase();
+  var index = -1;
+  if (wanted) {
+    for (var i = 0; i < tracks.length; i++) {
+      if (String((tracks[i] && tracks[i].lang) || "").toLowerCase() === wanted) {
+        index = i;
+        break;
+      }
+    }
+  }
+  hls.subtitleTrack = index;
+  hls.subtitleDisplay = index >= 0;
+}
+
+function applyNativeSubtitleTracks(video) {
+  if (!video || !video.textTracks) return;
+  var wanted = String(playerSubtitleSelection || "").toLowerCase();
+  var tracks = video.textTracks;
+  for (var i = 0; i < tracks.length; i++) {
+    var track = tracks[i];
+    if (!track) continue;
+    var kind = String(track.kind || "").toLowerCase();
+    if (kind !== "subtitles" && kind !== "captions") continue;
+    track.mode = wanted && String(track.language || "").toLowerCase() === wanted ? "showing" : "disabled";
+  }
+}
+
+function applyPlayerSubtitleSelection() {
+  if (currentHls) {
+    applyHLSSubtitleTrack(currentHls);
+    return;
+  }
+  if (currentPlayerHLS) applyNativeSubtitleTracks(document.getElementById("player-video"));
+}
+
+function selectPlayerSubtitle(language) {
+  playerSubtitleSelection = String(language || "");
+  applyPlayerSubtitleSelection();
+}
+
 function playHLS(streamKey, playbackPath) {
   destroyCurrentPlayer();
   var generation = playerGeneration;
-  var url = mediaURL(playbackPath || "/" + encodedStreamPath(streamKey) + ".m3u8");
+  var basePath = playbackPath || "/" + encodedStreamPath(streamKey) + ".m3u8";
+  var streamSubtitles = Boolean(playerSubtitles && playerSubtitles.streamKey === streamKey && playerSubtitles.languages.length > 0);
+  var url = mediaURL(streamSubtitles ? hlsMasterPlaylistURL(basePath) : basePath);
+  currentPlayerHLS = { streamKey: streamKey, playbackPath: basePath, master: streamSubtitles };
+  setPlayerSubtitleVisible(streamSubtitles);
   setPlayerURL(url);
   setPlayerStatus("Connecting...");
 
@@ -853,8 +1102,14 @@ function playHLS(streamKey, playbackPath) {
       });
     };
     hls.on(Hls.Events.MANIFEST_PARSED, function() {
+      applyHLSSubtitleTrack(hls);
       startHLSPlayback();
     });
+    if (Hls.Events.SUBTITLE_TRACKS_UPDATED) {
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, function() {
+        if (isCurrentPlayer(generation) && currentHls === hls) applyHLSSubtitleTrack(hls);
+      });
+    }
 
     hls.on(Hls.Events.ERROR, function(event, data) {
       if (isCurrentPlayer(generation) && data.fatal) {
@@ -868,6 +1123,7 @@ function playHLS(streamKey, playbackPath) {
     var onLoadedMetadata = function() {
       if (currentVideoEventCleanup === removeLoadedMetadata) currentVideoEventCleanup = null;
       if (!isCurrentPlayer(generation) || video.src !== url) return;
+      applyNativeSubtitleTracks(video);
       video.play().then(function() {
         if (!isCurrentPlayer(generation) || video.src !== url) return;
         setPlayerStatus("Connected, waiting for first decoded frame...");
@@ -1141,6 +1397,7 @@ function addHTTPProtocols(protocols, playback) {
 
 function openPlayer(streamKey, mediaHint) {
   destroyCurrentPlayer();
+  resetPlayerSubtitles();
   statsVisible = false;
   var btnStats = document.getElementById('btn-stats');
   if (btnStats) btnStats.classList.remove('active');
@@ -1202,11 +1459,13 @@ function openPlayer(streamKey, mediaHint) {
   }
 
   // Auto-play first protocol
+  loadPlayerSubtitles(streamKey);
   tabs.children[0].click();
 }
 
 function closePlayer() {
   destroyCurrentPlayer();
+  resetPlayerSubtitles();
   document.getElementById("player-overlay").classList.remove("active");
 }
 
@@ -1417,6 +1676,7 @@ function updateStreamRow(row, s) {
   });
   if (!subscriberKeys.length) n.subscribers.textContent = "-";
   n.actions.replaceChildren();
+  appendActionButton(n.actions, "Share", "", "stream-share", key);
   if (s.state === "publishing") appendActionButton(n.actions, "Preview", "btn-play", "stream-preview", key);
   if (s.publisher && canManage("operator")) appendActionButton(n.actions, "Kick", "btn-warn", "stream-kick", key);
   if (canManage("admin")) appendActionButton(n.actions, "Delete", "btn-danger", "stream-delete", key);
@@ -1447,6 +1707,8 @@ function renderStreams(streams) {
     if (selectedStreamKey === String(s.key || "")) tbody.appendChild(streamTrendDetailRow());
   });
   empty.style.display = sorted.length ? "none" : "block";
+  var search = (document.getElementById("stream-search") || {}).value || "";
+  if (typeof updateOnboarding === "function") updateOnboarding(sorted.length === 0 && !search);
 }
 
 function streamTrendDetailRow() {
@@ -1457,13 +1719,28 @@ function streamTrendDetailRow() {
   row.className = "stream-detail-row";
   var cell = row.insertCell();
   cell.colSpan = 10;
+  var gridlines = '<line class="trend-gridline" x1="0" y1="12" x2="720" y2="12"></line><line class="trend-gridline" x1="0" y1="41" x2="720" y2="41"></line><line class="trend-gridline" x1="0" y1="70" x2="720" y2="70"></line>';
+  var cards = [
+    ["bitrate", "Bitrate", "bitrate"],
+    ["videoFps", "Video FPS", "video-fps"],
+    ["audioFps", "Audio FPS", "audio-fps"],
+    ["gopDuration", "GOP duration", "gop-duration"],
+    ["subscribers", "Subscribers", "subscribers"],
+    ["latency", "Viewer latency", "viewer-latency"],
+    ["aiEvents", "AI events", "ai-events"]
+  ];
+  var chips = '<div class="trend-summary"><span>Window <strong>60s</strong></span><span>Cadence <strong>1s</strong></span></div>';
+  var grid = "";
+  cards.forEach(function(card, index) {
+    var metric = card[0], title = card[1], slug = card[2];
+    chips += '<div class="trend-button' + (index === 0 ? " active" : "") + '"><span class="trend-label"><i class="swatch"></i>' + title + '</span><span class="trend-current" data-current="' + metric + '">-</span></div>';
+    grid += '<div class="trend-card" data-metric="' + slug + '"><div class="trend-card-header"><span class="trend-label">' + title + '</span><span class="trend-current" data-current="' + metric + '">-</span></div><svg class="trend-chart" viewBox="0 0 720 82" preserveAspectRatio="none" aria-label="' + title + ' trend">' + gridlines + '<path class="trend-area" data-area="' + metric + '"></path><path class="trend-path" data-path="' + metric + '"></path></svg><div class="trend-range"><span data-min="' + metric + '">min -</span><span data-max="' + metric + '">max -</span></div></div>';
+  });
   cell.innerHTML = '<section class="stream-detail-panel detail-panel open" aria-live="polite">' +
     '<div class="detail-head"><div class="detail-title"><strong>Live detail</strong><span class="detail-live">stream</span><span class="stream-detail-meta" id="stream-detail-key"></span><span class="stream-detail-meta" id="stream-detail-samples"></span></div><button class="detail-close stream-detail-close" type="button" data-action="stream-detail-close" aria-label="Close live detail">&times;</button></div>' +
-    '<div class="detail-body"><div class="detail-metrics"><div class="trend-summary"><span>Window <strong>60s</strong></span><span>Cadence <strong>1s</strong></span></div><div class="trend-button active"><span class="trend-label"><i class="swatch"></i>Bitrate</span><span class="trend-current" data-current="bitrate">-</span></div><div class="trend-button"><span class="trend-label"><i class="swatch"></i>Video FPS</span><span class="trend-current" data-current="videoFps">-</span></div><div class="trend-button"><span class="trend-label"><i class="swatch"></i>Audio FPS</span><span class="trend-current" data-current="audioFps">-</span></div><div class="trend-button"><span class="trend-label"><i class="swatch"></i>GOP duration</span><span class="trend-current" data-current="gopDuration">-</span></div></div>' +
-    '<div class="trend-grid"><div class="trend-card" data-metric="bitrate"><div class="trend-card-header"><span class="trend-label">Bitrate</span><span class="trend-current" data-current="bitrate">-</span></div><svg class="trend-chart" viewBox="0 0 720 82" preserveAspectRatio="none" aria-label="Bitrate trend"><line class="trend-gridline" x1="0" y1="12" x2="720" y2="12"></line><line class="trend-gridline" x1="0" y1="41" x2="720" y2="41"></line><line class="trend-gridline" x1="0" y1="70" x2="720" y2="70"></line><path class="trend-area" data-area="bitrate"></path><path class="trend-path" data-path="bitrate"></path></svg><div class="trend-range"><span data-min="bitrate">min -</span><span data-max="bitrate">max -</span></div></div>' +
-    '<div class="trend-card" data-metric="video-fps"><div class="trend-card-header"><span class="trend-label">Video FPS</span><span class="trend-current" data-current="videoFps">-</span></div><svg class="trend-chart" viewBox="0 0 720 82" preserveAspectRatio="none" aria-label="Video FPS trend"><line class="trend-gridline" x1="0" y1="12" x2="720" y2="12"></line><line class="trend-gridline" x1="0" y1="41" x2="720" y2="41"></line><line class="trend-gridline" x1="0" y1="70" x2="720" y2="70"></line><path class="trend-area" data-area="videoFps"></path><path class="trend-path" data-path="videoFps"></path></svg><div class="trend-range"><span data-min="videoFps">min -</span><span data-max="videoFps">max -</span></div></div>' +
-    '<div class="trend-card" data-metric="audio-fps"><div class="trend-card-header"><span class="trend-label">Audio FPS</span><span class="trend-current" data-current="audioFps">-</span></div><svg class="trend-chart" viewBox="0 0 720 82" preserveAspectRatio="none" aria-label="Audio FPS trend"><line class="trend-gridline" x1="0" y1="12" x2="720" y2="12"></line><line class="trend-gridline" x1="0" y1="41" x2="720" y2="41"></line><line class="trend-gridline" x1="0" y1="70" x2="720" y2="70"></line><path class="trend-area" data-area="audioFps"></path><path class="trend-path" data-path="audioFps"></path></svg><div class="trend-range"><span data-min="audioFps">min -</span><span data-max="audioFps">max -</span></div></div>' +
-    '<div class="trend-card" data-metric="gop-duration"><div class="trend-card-header"><span class="trend-label">GOP duration</span><span class="trend-current" data-current="gopDuration">-</span></div><svg class="trend-chart" viewBox="0 0 720 82" preserveAspectRatio="none" aria-label="GOP duration trend"><line class="trend-gridline" x1="0" y1="12" x2="720" y2="12"></line><line class="trend-gridline" x1="0" y1="41" x2="720" y2="41"></line><line class="trend-gridline" x1="0" y1="70" x2="720" y2="70"></line><path class="trend-area" data-area="gopDuration"></path><path class="trend-path" data-path="gopDuration"></path></svg><div class="trend-range"><span data-min="gopDuration">min -</span><span data-max="gopDuration">max -</span></div></div></div></div>' +
+    '<div class="detail-body"><div class="detail-metrics">' + chips + '</div>' +
+    '<div><div class="trend-grid">' + grid + '</div>' +
+    '<div class="detail-timeline"><div class="detail-timeline-head"><strong>Event timeline</strong><span class="stream-detail-meta" id="stream-timeline-count"></span></div><ul class="timeline-list" id="stream-timeline-list"><li class="timeline-empty">No timeline events</li></ul></div></div></div>' +
     '<div class="trend-empty" id="stream-trend-empty">Waiting for stream samples...</div></section>';
   cell.querySelector('[data-action="stream-detail-close"]').addEventListener("click", closeStreamDetail);
   return row;
@@ -1484,7 +1761,7 @@ function selectStream(streamKey) {
   stopStreamTrendPolling();
   selectedStreamKey = streamKey;
   streamTrendGeneration++;
-  streamTrendState = {samples:{bitrate:[], videoFps:[], audioFps:[], gopDuration:[]}, previous:null, generation:null, publisher:null};
+  streamTrendState = {samples:{bitrate:[], videoFps:[], audioFps:[], gopDuration:[], subscribers:[], latency:[], aiEvents:[]}, previous:null, generation:null, publisher:null, pollCount:0, extrasPending:false, timeline:[]};
   var row = streamRows[streamKey];
   if (!row) { selectedStreamKey = ""; return; }
   Object.keys(streamRows).forEach(function(key) { streamRows[key].classList.toggle("selected", key === streamKey); streamRows[key].setAttribute("aria-expanded", key === streamKey ? "true" : "false"); });
@@ -1524,7 +1801,7 @@ function pollSelectedStream() {
     var countersReset = previous && ((stats.video_frames != null && Number(stats.video_frames) < Number(previous.video_frames || 0)) ||
       (stats.audio_frames != null && Number(stats.audio_frames) < Number(previous.audio_frames || 0)));
     if ((streamTrendState.publisher != null && streamTrendState.publisher !== publisher) || countersReset) {
-      streamTrendState.samples = {bitrate:[], videoFps:[], audioFps:[], gopDuration:[]};
+      streamTrendState.samples = {bitrate:[], videoFps:[], audioFps:[], gopDuration:[], subscribers:[], latency:[], aiEvents:[]};
       streamTrendState.previous = null;
       previous = null;
     }
@@ -1533,14 +1810,121 @@ function pollSelectedStream() {
     streamTrendState.generation = data.gop_generation;
     streamTrendState.publisher = publisher;
     streamTrendState.previous = {video_frames:stats.video_frames, audio_frames:stats.audio_frames};
-    [ ["bitrate", Number(stats.bitrate_kbps || 0)], ["videoFps", videoFPS], ["audioFps", audioFPS], ["gopDuration", Number(data.gop_duration_ms || 0) / 1000] ].forEach(function(item) {
-      var values = streamTrendState.samples[item[0]]; values.push(item[1]); if (values.length > 60) values.splice(0, values.length - 60);
+    var subscriberTotal = 0;
+    Object.keys(data.subscribers || {}).forEach(function(format) { subscriberTotal += Number(data.subscribers[format] || 0); });
+    [ ["bitrate", Number(stats.bitrate_kbps || 0)], ["videoFps", videoFPS], ["audioFps", audioFPS], ["gopDuration", Number(data.gop_duration_ms || 0) / 1000], ["subscribers", subscriberTotal] ].forEach(function(item) {
+      pushStreamTrendSample(item[0], item[1]);
     });
+    streamTrendState.pollCount++;
+    // QoE aggregates and the unified event timeline change slowly, so they are
+    // refreshed on the first sample and then every five seconds.
+    if ((streamTrendState.pollCount - 1) % 5 === 0) pollSelectedStreamExtras();
     renderStreamTrend();
   }).catch(function(err) { if (!err || err.name !== "AbortError") showManagementError("streams", err); })
     .finally(function() {
       if (streamTrendRequest === ctrl) streamTrendRequest = null;
     });
+}
+
+var STREAM_AI_TIMELINE_EVENTS = {on_analysis:true, on_moderation:true, on_aigc:true, on_transcript:true, on_alarm_enriched:true};
+
+function pushStreamTrendSample(metric, value) {
+  if (!streamTrendState || !streamTrendState.samples || !streamTrendState.samples[metric]) return;
+  var values = streamTrendState.samples[metric];
+  values.push(value);
+  if (values.length > 60) values.splice(0, values.length - 60);
+}
+
+function countStreamAIEvents(events) {
+  var count = 0;
+  (events || []).forEach(function(entry) {
+    if (entry && STREAM_AI_TIMELINE_EVENTS[String(entry.event || "")]) count++;
+  });
+  return count;
+}
+
+function pollSelectedStreamExtras() {
+  if (!selectedStreamKey || activeTab !== "streams" || document.hidden || !streamTrendState) return;
+  if (streamTrendState.extrasPending) return;
+  var key = selectedStreamKey;
+  var generation = streamTrendGeneration;
+  var encodedKey = encodeURIComponent(key);
+  streamTrendState.extrasPending = true;
+  // QoE and timeline are auxiliary: when one is unavailable the live detail
+  // keeps rendering its stream samples and the other panel.
+  var qoeRequest = apiFetch("/api/v1/qoe/summary?stream_key=" + encodedKey).then(function(data) {
+    if (generation !== streamTrendGeneration || key !== selectedStreamKey || !streamTrendState) return;
+    var streams = data && Array.isArray(data.streams) ? data.streams : [];
+    var summary = null;
+    streams.forEach(function(item) { if (item && String(item.stream_key || "") === key) summary = item; });
+    if (summary && summary.latency_ms_avg != null && isFinite(Number(summary.latency_ms_avg))) {
+      pushStreamTrendSample("latency", Number(summary.latency_ms_avg));
+      renderStreamTrend();
+    }
+  }).catch(function() {});
+  var timelineRequest = apiFetch("/api/v1/events/timeline?stream_key=" + encodedKey + "&limit=100").then(function(data) {
+    if (generation !== streamTrendGeneration || key !== selectedStreamKey || !streamTrendState) return;
+    var events = data && Array.isArray(data.events) ? data.events : [];
+    streamTrendState.timeline = events;
+    pushStreamTrendSample("aiEvents", countStreamAIEvents(events));
+    renderStreamTimeline();
+    renderStreamTrend();
+  }).catch(function() {});
+  Promise.all([qoeRequest, timelineRequest]).then(function() {
+    if (generation === streamTrendGeneration && streamTrendState) streamTrendState.extrasPending = false;
+  });
+}
+
+function timelineSummaryText(entry) {
+  if (!entry) return "";
+  if (entry.truncated) return consoleText("Truncated payload");
+  var extra = entry.extra;
+  if (!extra || typeof extra !== "object" || Array.isArray(extra)) return "";
+  var parts = [];
+  Object.keys(extra).forEach(function(name) {
+    if (parts.length >= 4) return;
+    var value = extra[name];
+    if (value == null || typeof value === "object") return;
+    var text = String(value);
+    if (text.length > 60) text = text.slice(0, 57) + "...";
+    parts.push(name + "=" + text);
+  });
+  return parts.join(" \u00b7 ");
+}
+
+function renderStreamTimeline() {
+  var detail = document.getElementById("stream-detail-row");
+  if (!detail || !streamTrendState) return;
+  var list = document.getElementById("stream-timeline-list");
+  var countNode = document.getElementById("stream-timeline-count");
+  if (!list) return;
+  var events = streamTrendState.timeline || [];
+  if (countNode) countNode.textContent = consoleFormat("{count} events", {count: events.length});
+  list.replaceChildren();
+  if (!events.length) {
+    var empty = document.createElement("li");
+    empty.className = "timeline-empty";
+    empty.textContent = consoleText("No timeline events");
+    list.appendChild(empty);
+    return;
+  }
+  events.slice(0, 20).forEach(function(entry) {
+    var item = document.createElement("li");
+    item.className = "timeline-item";
+    var time = document.createElement("span");
+    time.className = "timeline-time";
+    time.textContent = consoleFormatDateTime(entry.time, {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+    var name = document.createElement("span");
+    name.className = "timeline-event";
+    name.textContent = String(entry.event || "");
+    var summary = document.createElement("span");
+    summary.className = "timeline-summary";
+    summary.textContent = timelineSummaryText(entry);
+    item.appendChild(time);
+    item.appendChild(name);
+    item.appendChild(summary);
+    list.appendChild(item);
+  });
 }
 
 function renderStreamTrend() {
@@ -1550,22 +1934,31 @@ function renderStreamTrend() {
   var count = streamTrendState.samples.bitrate.length;
   document.getElementById("stream-detail-samples").textContent = "  " + count + " / 60 samples";
   document.getElementById("stream-trend-empty").style.display = count ? "none" : "block";
-  var labels = {bitrate:"kbps", videoFps:"fps", audioFps:"fps", gopDuration:"s"};
-  Object.keys(labels).forEach(function(metric) {
+  var metrics = {
+    bitrate: {unit:"kbps", digits:0},
+    videoFps: {unit:"fps", digits:1},
+    audioFps: {unit:"fps", digits:1},
+    gopDuration: {unit:"s", digits:1},
+    subscribers: {unit:"", digits:0},
+    latency: {unit:"ms", digits:0},
+    aiEvents: {unit:"", digits:0}
+  };
+  Object.keys(metrics).forEach(function(metric) {
+    var config = metrics[metric];
     var values = streamTrendState.samples[metric] || [];
     var path = detail.querySelector('[data-path="' + metric + '"]');
     var area = detail.querySelector('[data-area="' + metric + '"]');
     var currentNodes = detail.querySelectorAll('[data-current="' + metric + '"]');
     var minNode = detail.querySelector('[data-min="' + metric + '"]');
     var maxNode = detail.querySelector('[data-max="' + metric + '"]');
-    if (!values.length) { path.setAttribute("d", ""); area.setAttribute("d", ""); currentNodes.forEach(function(node) { node.textContent = "-"; }); minNode.textContent = "min -"; maxNode.textContent = "max -"; return; }
+    if (!path || !values.length) { if (path) path.setAttribute("d", ""); if (area) area.setAttribute("d", ""); currentNodes.forEach(function(node) { node.textContent = "-"; }); if (minNode) minNode.textContent = "min -"; if (maxNode) maxNode.textContent = "max -"; return; }
     var min = Math.min.apply(null, values), max = Math.max.apply(null, values), span = Math.max(1, max - min);
     var points = values.map(function(value, index) { var x = values.length === 1 ? 0 : index * 720 / (values.length - 1); var y = 70 - ((value - min) / span) * 58; return [x, y]; });
     var d = points.map(function(point, index) { return (index ? "L" : "M") + point[0].toFixed(1) + " " + point[1].toFixed(1); }).join(" ");
     path.setAttribute("d", d); area.setAttribute("d", d + " L720 70 L0 70 Z");
-    currentNodes.forEach(function(node) { node.textContent = Number(values[values.length - 1]).toFixed(metric === "bitrate" ? 0 : 1) + " " + labels[metric]; });
-    minNode.textContent = "min " + Number(min).toFixed(metric === "bitrate" ? 0 : 1);
-    maxNode.textContent = "max " + Number(max).toFixed(metric === "bitrate" ? 0 : 1);
+    currentNodes.forEach(function(node) { node.textContent = Number(values[values.length - 1]).toFixed(config.digits) + (config.unit ? " " + config.unit : ""); });
+    minNode.textContent = "min " + Number(min).toFixed(config.digits);
+    maxNode.textContent = "max " + Number(max).toFixed(config.digits);
   });
 }
 

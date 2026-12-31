@@ -160,3 +160,46 @@ func TestStoreClear(t *testing.T) {
 		t.Fatalf("stats = %d/%d", streams, segments)
 	}
 }
+
+func TestStoreSearchKeepsNewestMatchesWithinLimit(t *testing.T) {
+	st := newStore()
+	cfg := testConfig()
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	st.now = func() time.Time { return base }
+	// One batch shares a receive time: later media positions rank first.
+	st.add("live/a", []core.TranscriptSegment{
+		{ID: "a0", StartMS: 0, EndMS: 1000, Text: "match zero"},
+		{ID: "a1", StartMS: 1000, EndMS: 2000, Text: "match one"},
+		{ID: "a2", StartMS: 2000, EndMS: 3000, Text: "no hit"},
+		{ID: "a3", StartMS: 3000, EndMS: 4000, Text: "MATCH three"},
+	}, cfg)
+	st.now = func() time.Time { return base.Add(time.Second) }
+	st.add("live/b", []core.TranscriptSegment{
+		{ID: "b0", StartMS: 0, EndMS: 1000, Text: "match newest"},
+	}, cfg)
+	st.now = func() time.Time { return base.Add(2 * time.Second) }
+
+	all, total, truncated := st.search("match", 10, cfg.Retention)
+	if total != 4 || truncated || len(all) != 4 {
+		t.Fatalf("search = %+v total=%d truncated=%v", all, total, truncated)
+	}
+	wantOrder := []string{"b0", "a3", "a1", "a0"}
+	for i, id := range wantOrder {
+		if all[i].ID != id {
+			t.Fatalf("order = %+v, want %v", all, wantOrder)
+		}
+	}
+
+	limited, total, truncated := st.search("match", 2, cfg.Retention)
+	if total != 4 || !truncated || len(limited) != 2 || limited[0].ID != "b0" || limited[1].ID != "a3" {
+		t.Fatalf("limited = %+v total=%d truncated=%v", limited, total, truncated)
+	}
+
+	none, total, truncated := st.search("absent", 2, cfg.Retention)
+	if none == nil || len(none) != 0 || total != 0 || truncated {
+		t.Fatalf("no match = %#v total=%d truncated=%v", none, total, truncated)
+	}
+	if blank, total, _ := st.search("  ", 2, cfg.Retention); blank != nil || total != 0 {
+		t.Fatalf("blank query = %#v total=%d", blank, total)
+	}
+}

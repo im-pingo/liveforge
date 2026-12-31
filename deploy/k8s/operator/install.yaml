@@ -1,0 +1,222 @@
+# Operator install for the reference LiveForgeInstance operator in
+# examples/kubernetes/operator. It contains the CRD, the operator namespace and
+# service account, least-privilege RBAC, and the single-replica operator
+# Deployment. Build the operator image from examples/kubernetes/operator/
+# Dockerfile and replace REPLACE_WITH_OPERATOR_IMAGE before applying:
+#   kubectl apply -f deploy/k8s/operator/install.yaml
+# Helm users can keep using deploy/helm/liveforge for the server itself; the
+# operator is an optional, separate install.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: liveforgeinstances.liveforge.im-pingo.io
+spec:
+  group: liveforge.im-pingo.io
+  scope: Namespaced
+  names:
+    kind: LiveForgeInstance
+    listKind: LiveForgeInstanceList
+    plural: liveforgeinstances
+    singular: liveforgeinstance
+    shortNames:
+      - lfi
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Ready
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Available")].status
+        - name: Replicas
+          type: integer
+          jsonPath: .status.readyReplicas
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - image
+                - configMapName
+                - secretName
+              properties:
+                image:
+                  type: string
+                  minLength: 1
+                  description: LiveForge container image, for example ghcr.io/im-pingo/liveforge:v0.1.0.
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 16
+                  default: 1
+                  description: Number of LiveForge pods. Stream state is in memory, so keep 1 unless an external router fronts the Service.
+                configMapName:
+                  type: string
+                  minLength: 1
+                  description: ConfigMap in the same namespace whose liveforge.yaml key is mounted at /etc/liveforge/liveforge.yaml.
+                secretName:
+                  type: string
+                  minLength: 1
+                  description: Secret in the same namespace with api-token, console-password, publish-secret, and subscribe-secret keys.
+                serviceType:
+                  type: string
+                  enum:
+                    - ClusterIP
+                    - NodePort
+                    - LoadBalancer
+                  default: ClusterIP
+                  description: Type of the owned Service.
+                storage:
+                  type: object
+                  required:
+                    - size
+                  properties:
+                    size:
+                      type: string
+                      pattern: "^[1-9][0-9]*(Mi|Gi|Ti)$"
+                      description: Size of the owned data PersistentVolumeClaim mounted at /data.
+                    storageClassName:
+                      type: string
+                      description: Optional StorageClass for the data PersistentVolumeClaim.
+            status:
+              type: object
+              properties:
+                observedGeneration:
+                  type: integer
+                readyReplicas:
+                  type: integer
+                conditions:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - type
+                      - status
+                      - reason
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                          - "True"
+                          - "False"
+                          - Unknown
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: liveforge
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: liveforge-operator
+  namespace: liveforge
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: liveforge-operator
+rules:
+  - apiGroups: ["liveforge.im-pingo.io"]
+    resources: ["liveforgeinstances"]
+    verbs: ["get", "list"]
+  - apiGroups: ["liveforge.im-pingo.io"]
+    resources: ["liveforgeinstances/status"]
+    verbs: ["update"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["services", "persistentvolumeclaims"]
+    verbs: ["get", "create", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: liveforge-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: liveforge-operator
+subjects:
+  - kind: ServiceAccount
+    name: liveforge-operator
+    namespace: liveforge
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: liveforge-operator
+  namespace: liveforge
+  labels:
+    app.kubernetes.io/name: liveforge-operator
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: liveforge-operator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: liveforge-operator
+    spec:
+      serviceAccountName: liveforge-operator
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: operator
+          image: REPLACE_WITH_OPERATOR_IMAGE
+          imagePullPolicy: IfNotPresent
+          args: ["--interval", "15"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

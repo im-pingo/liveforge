@@ -1,0 +1,10 @@
+{{- $merged := mergeOverwrite (deepCopy .Values.defaultConfig) (deepCopy .Values.config) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "liveforge.configMapName" . }}
+  labels:
+    {{- include "liveforge.labels" . | nindent 4 }}
+data:
+  liveforge.yaml: |
+    {{- toYaml $merged | nindent 4 }}

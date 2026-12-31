@@ -9,6 +9,8 @@ This file is the repository contract for coding agents, including Codex, Claude 
 3. Read `llms-full.txt` and the linked recipe when the task changes runtime behavior, build requirements, an API, or configuration.
 4. Inspect the relevant source and tests. Do not infer support from names, stale plans, or an unverified README claim.
 
+`skills/liveforge/SKILL.md` is the Agent Skill operating manual for clients that load Agent Skills; it summarizes build, run, API, MCP, configuration, and example workflows and points back to these canonical sources. Keep it in sync when those workflows change. Clients without skills support can read it directly; Codex reads this file.
+
 ## Documentation synchronization is mandatory
 
 Every source change must include an explicit documentation impact check. A behavior, protocol, API, configuration, build, dependency, security, or release change must update the corresponding AI-facing documentation in the same change:
@@ -16,7 +18,7 @@ Every source change must include an explicit documentation impact check. A behav
 - Update `agent-manifest.json` when capabilities, prerequisites, ports, install methods, security posture, support status, or verification commands change.
 - Update `llms-full.txt` when a user or agent needs new project facts or a new workflow.
 - Update `llms.txt` when a top-level project description or discovery link changes.
-- Update `README.md` for user-visible behavior and quick starts. Legacy localized documentation paths are English pointers to the maintained documents.
+- Update `README.md` for user-visible behavior and quick starts. Maintained Simplified Chinese documentation lives in `README.zh-CN.md` and `docs/zh-CN/`; update it with the English README and `docs/` when quick starts, the console, configuration, deployment, migration, or AI operations change.
 - Update `docs/api/openapi.yaml` for REST or WebRTC HTTP contract changes.
 - Update `docs/config/config.schema.json` and a recipe for configuration changes.
 - Add or update a recipe under `docs/recipes/` for a new supported workflow.
@@ -26,8 +28,9 @@ Do not claim a feature is supported until there is a source implementation and a
 
 ## Language
 
-- Maintain all checked-in source, comments, UI text, test fixtures, and documentation in English.
-- Do not add Chinese text or conceal it through Unicode escapes or HTML entities. Use non-CJK inputs when a test needs non-ASCII coverage.
+- Maintain all checked-in source, comments, UI text, test fixtures, and documentation in English, except dedicated localization files: console dictionaries under `module/api/static/console-i18n.<locale>.js` and localized documentation such as `README.<locale>.md` or `docs/<locale>/`.
+- Do not add non-English text to general source, comments, test fixtures, or documentation, and do not conceal it through Unicode escapes or HTML entities. Use non-CJK inputs when a test needs non-ASCII coverage, except tests that verify a localization file.
+- Localization dictionaries map the English source strings to the target language; English remains the source language and fallback for every other file.
 - Keep commit messages in English.
 
 ## Build and test rules

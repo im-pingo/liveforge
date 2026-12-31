@@ -17,6 +17,7 @@ func sanitizeAuditEntry(entry AuditEntry) AuditEntry {
 	entry.RequestID = sanitizeAuditText(entry.RequestID, 512)
 	entry.Principal = sanitizeAuditText(entry.Principal, 512)
 	entry.Role = sanitizeAuditText(entry.Role, 512)
+	entry.Tenant = sanitizeAuditText(entry.Tenant, 64)
 	entry.Action = sanitizeAuditText(entry.Action, 512)
 	entry.Resource = sanitizeAuditText(entry.Resource, 2048)
 	entry.Result = sanitizeAuditText(entry.Result, 512)

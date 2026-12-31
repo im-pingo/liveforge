@@ -1,6 +1,9 @@
 package core
 
-import "strings"
+import (
+	"strings"
+	"sync"
+)
 
 // RelayPublisher is implemented by publishers that carry media relayed from
 // another LiveForge node, such as cluster origin pulls and incoming relay
@@ -44,29 +47,91 @@ func IsRelaySubscriberProtocol(protocol string) bool {
 	return strings.HasPrefix(protocol, relaySubscriberPrefix)
 }
 
-type streamUsageHolder struct {
+type usageObserverEntry struct {
 	observer StreamUsageObserver
 }
 
-// SetUsageObserver installs the usage observer for every stream the hub owns,
-// including streams created before the call. Passing nil removes it. Private
-// streams that are not registered in the hub, such as simulcast layers, never
-// report usage.
+// streamUsageHolder is an immutable snapshot of the observers installed on a
+// hub. Updates replace the holder atomically so streams can read it while the
+// stream lock is held without coordinating with observer registration.
+type streamUsageHolder struct {
+	observers []*usageObserverEntry
+}
+
+// SetUsageObserver replaces the usage observers for every stream the hub owns
+// with observer, including streams created before the call. Passing nil removes
+// all observers. Private streams that are not registered in the hub, such as
+// simulcast layers, never report usage.
 func (h *StreamHub) SetUsageObserver(observer StreamUsageObserver) {
 	if observer == nil {
 		h.usage.Store(nil)
 		return
 	}
-	h.usage.Store(&streamUsageHolder{observer: observer})
+	h.usage.Store(&streamUsageHolder{observers: []*usageObserverEntry{{observer: observer}}})
 }
 
-func (s *Stream) usageObserver() StreamUsageObserver {
+// AddUsageObserver registers observer alongside any observers already installed
+// on the hub and returns an idempotent function that removes it. Observers are
+// called synchronously in registration order.
+func (h *StreamHub) AddUsageObserver(observer StreamUsageObserver) (remove func()) {
+	if observer == nil {
+		return func() {}
+	}
+	entry := &usageObserverEntry{observer: observer}
+	for {
+		current := h.usage.Load()
+		var existing []*usageObserverEntry
+		if current != nil {
+			existing = current.observers
+		}
+		next := &streamUsageHolder{observers: append(append([]*usageObserverEntry(nil), existing...), entry)}
+		if h.usage.CompareAndSwap(current, next) {
+			break
+		}
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			for {
+				current := h.usage.Load()
+				if current == nil {
+					return
+				}
+				filtered := make([]*usageObserverEntry, 0, len(current.observers))
+				removed := false
+				for _, e := range current.observers {
+					if e == entry {
+						removed = true
+						continue
+					}
+					filtered = append(filtered, e)
+				}
+				if !removed {
+					return
+				}
+				var next *streamUsageHolder
+				if len(filtered) > 0 {
+					next = &streamUsageHolder{observers: filtered}
+				}
+				if h.usage.CompareAndSwap(current, next) {
+					return
+				}
+			}
+		})
+	}
+}
+
+// notifyUsage calls fn for every installed observer. The caller holds the
+// stream lock; see StreamUsageObserver for the callback contract.
+func (s *Stream) notifyUsage(fn func(StreamUsageObserver)) {
 	if s.usage == nil {
-		return nil
+		return
 	}
 	holder := s.usage.Load()
 	if holder == nil {
-		return nil
+		return
 	}
-	return holder.observer
+	for _, entry := range holder.observers {
+		fn(entry.observer)
+	}
 }

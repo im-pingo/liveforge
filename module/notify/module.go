@@ -27,10 +27,13 @@ var eventMapping = map[core.EventType]string{
 	core.EventCallDTMF:       "on_dtmf",
 	core.EventModeration:     "on_moderation",
 	core.EventAIGC:           "on_aigc",
+	core.EventHighlight:      "on_highlight",
+	core.EventChatMessage:    "on_chat_message",
 }
 
 // Module implements HTTP and WebSocket notifications for stream lifecycle events.
 type Module struct {
+	server       *core.Server
 	cfg          config.NotifyConfig
 	sender       *HTTPSender
 	senderMu     sync.RWMutex
@@ -48,6 +51,8 @@ func (m *Module) Name() string { return "notify" }
 
 // Init reads config and starts the HTTP and WebSocket senders.
 func (m *Module) Init(s *core.Server) error {
+	m.server = s
+	registerAPI(s, m)
 	m.cfg = s.Config().Notify
 	m.drainTimeout = s.Config().Server.DrainTimeout
 	if m.cfg.HTTP.Enabled && len(m.cfg.HTTP.Endpoints) > 0 {

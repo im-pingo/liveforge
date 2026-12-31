@@ -100,6 +100,7 @@ A `slate` verifies the stream and publisher generation, requires `slate_stream` 
 - `GET /api/v1/moderation/events` (`server:read`): retained hits newest first; optional `stream_key`, `status`, and `limit` (default 100).
 - `GET /api/v1/moderation/reviews` (`server:read`): the review queue, defaulting to `status=open`; accepts `status=open|acknowledged|resolved|all`, `stream_key`, and `limit`.
 - `POST /api/v1/moderation/reviews/{hit_id}` (`moderation:review`, audited): body `{"status":"acknowledged"|"resolved"|"open","note":"..."}`. Reopening clears the reviewer, note, and review timestamp; resolving without a new note keeps the previous note.
+- `POST /api/v1/moderation/actions` (`moderation:review`, audited): apply `mute`, `cut`, or `slate` to a retained hit's stream on demand; see [Manual actions](#manual-actions).
 - `DELETE /api/v1/moderation/reviews/{hit_id}` (`moderation:review`): erase one hit from memory and durable storage; returns `{hit_id, erased}`.
 - `DELETE /api/v1/moderation/reviews?confirm=erase_all` (`moderation:review`): erase every retained hit; returns `{erased}`.
 - `GET /api/v1/moderation/export` (`moderation:review`): export every retained hit oldest first as JSON (`{count, hits}`) or `ndjson` with `format=ndjson`.
@@ -128,6 +129,53 @@ The updated hit records `status`, `reviewer` (the authenticated token name),
 the audit log. Hits remain in the bounded history (`history_size`) and are
 restored on restart when `moderation.persist` is enabled; otherwise the review
 state does not survive a restart.
+
+## Manual actions
+
+The review queue can also act on a stream without waiting for the next rule
+match. `POST /api/v1/moderation/actions` resolves the retained hit, applies the
+action to its stream at the current live DTS, and records the outcome in an
+`on_moderation` event with `manual: true` and the authenticated token name as
+`operator`:
+
+```bash
+# Mute viewer audio for two seconds from the current live position.
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"hit_id":"7","action":"mute","duration_ms":2000}' \
+  "http://127.0.0.1:8090/api/v1/moderation/actions"
+
+# Cut viewer output until the next keyframe, using the default five-second window.
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"hit_id":"7","action":"cut"}' \
+  "http://127.0.0.1:8090/api/v1/moderation/actions"
+
+# Switch to a specific slate source for ten seconds.
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"hit_id":"7","action":"slate","slate_stream":"live/backup","duration_ms":10000}' \
+  "http://127.0.0.1:8090/api/v1/moderation/actions"
+```
+
+- `hit_id` and `action` are required. `action` is case-insensitive and accepts
+  `mute`, `cut`, or `slate`.
+- `duration_ms` is optional and bounded to 100–300000. Mute and cut default to
+  five seconds of viewer directive; slate defaults to the resolved policy's
+  `slate_duration` (top level or per-room) and overrides it when supplied.
+- `slate_stream` is only valid with `slate`. It overrides the policy
+  `slate_stream` for this action; the source must already be publishing and
+  viewer-ready.
+- The response is the applied outcome: `hit_id`, `stream_key`, `action`,
+  `applied`, `kicked`, `window_start_ms`, `window_end_ms`, `duration_ms`,
+  `slate_stream`, `manual`, and `operator`.
+- Errors are JSON `{"error": "..."}` with `Cache-Control: no-store`: 400 for an
+  invalid action, duration, slate configuration, or request body; 404 for an
+  unknown hit; 409 when the stream is not publishing, the slate source is not
+  ready, or the action cannot be applied.
+
+Manual actions use the same viewer-only directive path as rule actions, so
+recording, DVR, and analysis keep the live stream. The console exposes the same
+calls as one-click `Mute`, `Cut`, and `Slate` buttons on each moderation row,
+with an inline thumbnail of the newest ready snapshot for the stream; see
+[console AI operations](console-ai-operations.md).
 
 ## Persistence
 
@@ -200,7 +248,7 @@ be retained for audit.
 
 Hits expose the same fields: `action` (`event`, `kick`, `mute`, `cut`, or
 `slate`), `kicked`, `applied`, `window_start_ms`, `window_end_ms`, and
-`slate_stream`.
+`slate_stream`. Manual actions add `manual: true` and `operator` to the event.
 
 ## Safety
 

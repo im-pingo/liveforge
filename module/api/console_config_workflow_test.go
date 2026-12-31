@@ -40,31 +40,39 @@ func TestConsoleConfigAndSecurityFitDesktopAndMobile(t *testing.T) {
 	})
 }
 
-func TestConsoleEnglishLocalePreservesDraftAndClearsLegacyPreference(t *testing.T) {
+func TestConsoleStoredLanguagePreservesDraftAcrossReload(t *testing.T) {
 	withConsoleBrowser(t, func(ctx context.Context) {
-		var result struct{ Language, Label, Draft, Saved string }
+		var result struct {
+			Language, Label, Draft, Selected, Saved string
+		}
 		err := chromedp.Run(ctx, consoleAwait(`(async function(){`+consoleDraftFixture+`
           var editor = document.getElementById("config-editor");
           editor.value = "# local draft\n"; editor.dispatchEvent(new Event("input"));
           localStorage.setItem("liveforge.console.language", "zh-CN");
           initializeConsoleLanguage();
-          if (document.getElementById("console-language")) throw new Error("Obsolete language selector remains visible");
-          var label = document.getElementById("tab-config").textContent;
-          var saved = localStorage.getItem("liveforge.console.language") || "";
-          if (localStorage.length !== 0) throw new Error("Console retained obsolete locale data");
-          return {Language:document.documentElement.lang, Label:label, Draft:editor.value, Saved:saved};
+          var select = document.getElementById("console-language");
+          return {
+            Language: document.documentElement.lang,
+            Label: document.getElementById("tab-config").textContent,
+            Draft: editor.value,
+            Selected: select ? select.value : "",
+            Saved: localStorage.getItem("liveforge.console.language") || ""
+          };
         })()`, &result))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.Language != "en" || result.Label != "Configuration" || result.Draft != "# local draft\n" || result.Saved != "" {
-			t.Fatalf("English initialization changed the draft or retained a legacy preference: %#v", result)
+		if result.Language != "zh-CN" || result.Label != "配置" || result.Draft != "# local draft\n" || result.Selected != "zh-CN" || result.Saved != "zh-CN" {
+			t.Fatalf("stored language initialization changed the draft or lost the preference: %#v", result)
 		}
-		if err := chromedp.Run(ctx, chromedp.Reload(), chromedp.WaitReady("#tab-config"), chromedp.Evaluate(`document.documentElement.lang`, &result.Language)); err != nil {
+		var reloaded struct {
+			Language, Label string
+		}
+		if err := chromedp.Run(ctx, chromedp.Reload(), chromedp.WaitReady("#tab-config"), consoleAwait(`({Language: document.documentElement.lang, Label: document.getElementById("tab-config").textContent})`, &reloaded)); err != nil {
 			t.Fatal(err)
 		}
-		if result.Language != "en" {
-			t.Fatalf("English was not preserved after reload: %q", result.Language)
+		if reloaded.Language != "zh-CN" || reloaded.Label != "配置" {
+			t.Fatalf("stored language was not preserved after reload: %#v", reloaded)
 		}
 	})
 }

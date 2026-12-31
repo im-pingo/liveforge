@@ -17,6 +17,12 @@ import (
 // user data.
 const PayloadTypeUserDataUnregistered = 5
 
+// UserDataSEI is one user_data_unregistered message found in an access unit.
+type UserDataSEI struct {
+	UUID [16]byte
+	Data []byte
+}
+
 const (
 	h264NALTypeSEI         = 6
 	h265NALTypePrefixSEI   = 39
@@ -106,6 +112,34 @@ func FindUserDataSEI(payload []byte, h265 bool, uuid [16]byte) ([]byte, bool) {
 	return nil, false
 }
 
+// FindUserDataSEIs scans a length-prefixed access unit and returns every
+// user_data_unregistered message in order. Malformed or truncated data stops
+// the scan and returns the messages collected so far.
+func FindUserDataSEIs(payload []byte, h265 bool) []UserDataSEI {
+	var out []UserDataSEI
+	for offset := 0; offset+4 <= len(payload); {
+		nalLen := int(binary.BigEndian.Uint32(payload[offset : offset+4]))
+		offset += 4
+		if nalLen <= 0 || nalLen > maxSEINALPayloadLength || offset+nalLen > len(payload) {
+			return out
+		}
+		nal := payload[offset : offset+nalLen]
+		offset += nalLen
+		if !isSEINAL(nal, h265) {
+			continue
+		}
+		headerLen := 1
+		if h265 {
+			headerLen = 2
+		}
+		if len(nal) <= headerLen {
+			continue
+		}
+		out = append(out, collectUserDataInRBSP(nal[headerLen:])...)
+	}
+	return out
+}
+
 func isSEINAL(nal []byte, h265 bool) bool {
 	if len(nal) == 0 {
 		return false
@@ -123,38 +157,47 @@ func isSEINAL(nal []byte, h265 bool) bool {
 // findUserDataInRBSP parses escaped SEI RBSP bytes, returning the first
 // user_data_unregistered payload whose first 16 bytes match uuid.
 func findUserDataInRBSP(escaped []byte, uuid [16]byte) ([]byte, bool) {
+	for _, msg := range collectUserDataInRBSP(escaped) {
+		if msg.UUID == uuid {
+			return msg.Data, true
+		}
+	}
+	return nil, false
+}
+
+// collectUserDataInRBSP parses escaped SEI RBSP bytes and returns every
+// user_data_unregistered payload in order. Payloads shorter than the 16-byte
+// UUID are skipped; malformed data stops the scan.
+func collectUserDataInRBSP(escaped []byte) []UserDataSEI {
 	rbsp := unescapeRBSP(escaped)
+	var out []UserDataSEI
 	offset := 0
 	for offset < len(rbsp) {
 		payloadType, next, ok := readSEIValue(rbsp, offset)
 		if !ok {
-			return nil, false
+			return out
 		}
 		offset = next
 		payloadSize, next, ok := readSEIValue(rbsp, offset)
 		if !ok {
-			return nil, false
+			return out
 		}
 		offset = next
-		if payloadType == PayloadTypeUserDataUnregistered && payloadSize >= 16 {
-			if payloadSize > len(rbsp)-offset {
-				return nil, false
-			}
-			message := rbsp[offset : offset+payloadSize]
-			offset += payloadSize
-			if string(message[:16]) == string(uuid[:]) {
-				data := make([]byte, payloadSize-16)
-				copy(data, message[16:])
-				return data, true
-			}
+		if payloadSize > len(rbsp)-offset {
+			return out
+		}
+		message := rbsp[offset : offset+payloadSize]
+		offset += payloadSize
+		if payloadType != PayloadTypeUserDataUnregistered || payloadSize < 16 {
 			continue
 		}
-		if payloadSize > len(rbsp)-offset {
-			return nil, false
-		}
-		offset += payloadSize
+		var uuid [16]byte
+		copy(uuid[:], message[:16])
+		data := make([]byte, payloadSize-16)
+		copy(data, message[16:])
+		out = append(out, UserDataSEI{UUID: uuid, Data: data})
 	}
-	return nil, false
+	return out
 }
 
 func readSEIValue(data []byte, offset int) (int, int, bool) {

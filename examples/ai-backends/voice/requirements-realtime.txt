@@ -1,0 +1,7 @@
+# Optional Pipecat speech-to-speech example (pipecat_realtime_bot.py).
+# The stdlib voice_backend.py beep bot needs no third-party packages.
+# Pipecat 1.19.0 is the version whose OpenAIRealtimeLLMService,
+# GeminiLiveLLMService, and TwilioFrameSerializer signatures this example
+# targets. The "openai" and "google" extras install both realtime providers.
+pipecat-ai[google,openai,websocket]==1.19.0
+uvicorn>=0.32,<1

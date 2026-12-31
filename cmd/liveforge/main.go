@@ -9,26 +9,33 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	configruntime "github.com/im-pingo/liveforge/config/runtime"
 	"github.com/im-pingo/liveforge/core"
+	"github.com/im-pingo/liveforge/internal/cli"
 	aigcmod "github.com/im-pingo/liveforge/module/aigc"
 	alarmenrichmod "github.com/im-pingo/liveforge/module/alarmenrich"
 	analyzemod "github.com/im-pingo/liveforge/module/analyze"
 	"github.com/im-pingo/liveforge/module/api"
 	"github.com/im-pingo/liveforge/module/auth"
+	billingmod "github.com/im-pingo/liveforge/module/billing"
 	capturemod "github.com/im-pingo/liveforge/module/capture"
+	chatmod "github.com/im-pingo/liveforge/module/chat"
 	"github.com/im-pingo/liveforge/module/cluster"
 	dvrmod "github.com/im-pingo/liveforge/module/dvr"
 	gb28181mod "github.com/im-pingo/liveforge/module/gb28181"
+	highlightmod "github.com/im-pingo/liveforge/module/highlight"
 	"github.com/im-pingo/liveforge/module/httpstream"
 	metricsmod "github.com/im-pingo/liveforge/module/metrics"
 	moderationmod "github.com/im-pingo/liveforge/module/moderation"
 	"github.com/im-pingo/liveforge/module/notify"
+	playoutmod "github.com/im-pingo/liveforge/module/playout"
 	privacymod "github.com/im-pingo/liveforge/module/privacy"
 	"github.com/im-pingo/liveforge/module/quota"
 	"github.com/im-pingo/liveforge/module/record"
+	restreammod "github.com/im-pingo/liveforge/module/restream"
 	"github.com/im-pingo/liveforge/module/rtmp"
 	"github.com/im-pingo/liveforge/module/rtsp"
 	sipmod "github.com/im-pingo/liveforge/module/sip"
@@ -38,6 +45,7 @@ import (
 	voiceaimod "github.com/im-pingo/liveforge/module/voiceai"
 	webrtcmod "github.com/im-pingo/liveforge/module/webrtc"
 	"github.com/im-pingo/liveforge/pkg/logger"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 // version is injected at link time with -X main.version=<value>.
@@ -63,7 +71,7 @@ func newRuntimeManager(cfg *config.Config, configPath string, server *core.Serve
 			if err := server.UpdateConfigSnapshot(snapshot); err != nil {
 				return fmt.Errorf("apply runtime config: %w", err)
 			}
-			logger.Init(server.Config().Server.LogLevel)
+			logger.InitWithFormat(server.Config().Server.LogLevel, server.Config().Server.LogFormat)
 			slog.Info("config snapshot published", "version", snapshot.Version.Value, "changes", len(changeSet.Changes), "restart_required", len(changeSet.Restart))
 			return nil
 		},
@@ -87,6 +95,10 @@ func initializeServerAndRuntime(ctx context.Context, server *core.Server, manage
 }
 
 func main() {
+	if code, handled := cli.Main(os.Args[1:], version, os.Stdout, os.Stderr); handled {
+		os.Exit(code)
+	}
+
 	configPath := flag.String("c", "configs/liveforge.yaml", "config file path")
 	showVersion := flag.Bool("v", false, "show version")
 	flag.Parse()
@@ -102,7 +114,15 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
-	logger.Init(cfg.Server.LogLevel)
+	logger.InitWithFormat(cfg.Server.LogLevel, cfg.Server.LogFormat)
+	if err = tracing.Configure(tracing.Config{
+		Enabled:     cfg.Tracing.Enabled,
+		Endpoint:    cfg.Tracing.Endpoint,
+		ServiceName: cfg.Tracing.ServiceName,
+		SampleRatio: cfg.Tracing.SampleRatio,
+	}); err != nil {
+		log.Fatalf("failed to configure tracing: %v", err)
+	}
 
 	s := core.NewServer(cfg)
 	manager, err := newRuntimeManager(cfg, *configPath, s)
@@ -180,6 +200,12 @@ func main() {
 		s.RegisterModule(quota.NewModule())
 	}
 
+	// Billing must be registered after quota so quota's tenant table is
+	// reloaded before billing reconciles live usage against it.
+	if cfg.Billing.Enabled {
+		s.RegisterModule(billingmod.NewModule())
+	}
+
 	if cfg.Privacy.Enabled {
 		s.RegisterModule(privacymod.NewModule())
 	}
@@ -211,6 +237,31 @@ func main() {
 
 	if cfg.Capture.Enabled {
 		s.RegisterModule(capturemod.NewModule())
+	}
+
+	if cfg.Highlight.Enabled {
+		if !cfg.Capture.Enabled {
+			log.Fatal("highlight requires capture to be enabled")
+		}
+		s.RegisterModule(highlightmod.NewModule())
+	}
+
+	// Chat registers its viewer WebSocket and management routes on the API
+	// server, so it must be registered before the API module.
+	if cfg.Chat.Enabled {
+		s.RegisterModule(chatmod.NewModule())
+	}
+
+	// Restream must be registered before API so its status handler is
+	// available when the API module snapshots routes.
+	if cfg.Restream.Enabled {
+		s.RegisterModule(restreammod.NewModule())
+	}
+
+	// Playout must be registered before API so its EPG and control handlers
+	// are available when the API module snapshots routes.
+	if cfg.Playout.Enabled {
+		s.RegisterModule(playoutmod.NewModule())
 	}
 
 	if cfg.AlarmEnrich.Enabled {
@@ -262,5 +313,10 @@ func main() {
 
 	s.Shutdown()
 	_ = manager.Close()
+	shutdownTracing, cancelShutdownTracing := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShutdownTracing()
+	if err := tracing.Shutdown(shutdownTracing); err != nil {
+		slog.Warn("tracing shutdown incomplete", "error", err)
+	}
 	slog.Info("server stopped")
 }

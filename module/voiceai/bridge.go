@@ -16,6 +16,7 @@ import (
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
 	"github.com/im-pingo/liveforge/pkg/avframe"
+	"github.com/im-pingo/liveforge/pkg/tracing"
 	"github.com/im-pingo/liveforge/pkg/util"
 )
 
@@ -150,6 +151,19 @@ func (b *bridge) run() {
 	}
 	defer b.cancel()
 	defer b.module.finishBridgeQuota(b)
+	var span *tracing.Span
+	if tracing.Enabled() {
+		_, span = tracing.Start(context.Background(), tracing.SpanKindInternal, "ai.voice.call",
+			tracing.String("ai.call.id", b.callID),
+			tracing.String("ai.call.direction", b.direction),
+			tracing.String("stream.key", b.key),
+		)
+		defer func() {
+			span.SetAttribute("ai.call.reconnects", int64(b.reconnects.Load()))  // #nosec G115 -- bounded by call lifetime.
+			span.SetAttribute("ai.call.frames_sent", int64(b.framesSent.Load())) // #nosec G115 -- bounded by call lifetime.
+			span.End()
+		}()
+	}
 
 	snapshot, ok := b.stream.WaitForStartup(b.ctx)
 	if !ok {

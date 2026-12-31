@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/im-pingo/liveforge/config"
 	"github.com/im-pingo/liveforge/core"
@@ -199,8 +200,18 @@ func TestModuleQueryAPI(t *testing.T) {
 		t.Fatalf("vtt body = %q", vtt)
 	}
 
+	w = performRequest(t, m.handleQuery, http.MethodGet, "/api/v1/transcripts/live/test?format=srt", "", "live/test")
+	if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "application/x-subrip") {
+		t.Fatalf("srt status = %d type=%q", w.Code, w.Header().Get("Content-Type"))
+	}
+	srt := w.Body.String()
+	wantSRT := "1\n00:00:00,000 --> 00:00:01,000\none & <two>\n\n2\n00:00:02,000 --> 00:00:03,000\nthree\n\n"
+	if srt != wantSRT {
+		t.Fatalf("srt body = %q, want %q", srt, wantSRT)
+	}
+
 	for _, target := range []string{
-		"/api/v1/transcripts/live/test?format=srt",
+		"/api/v1/transcripts/live/test?format=ass",
 		"/api/v1/transcripts/live/test?limit=0",
 		"/api/v1/transcripts/live/test?since_ms=-1",
 		"/api/v1/transcripts/live/test?since_ms=2000&until_ms=1000",
@@ -208,6 +219,123 @@ func TestModuleQueryAPI(t *testing.T) {
 		if w := performRequest(t, m.handleQuery, http.MethodGet, target, "", "live/test"); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d", target, w.Code)
 		}
+	}
+}
+
+func TestRenderSRT(t *testing.T) {
+	segments := []core.TranscriptSegment{
+		{StartMS: 5000, EndMS: 6000, Text: "first"},
+		{StartMS: 6000, EndMS: 6000, Text: "empty"},
+		{StartMS: 7000, EndMS: 8500, Text: "  line one\r\n\r\nline two  "},
+	}
+	got := string(renderSRT(segments))
+	want := "1\n00:00:00,000 --> 00:00:01,000\nfirst\n\n2\n00:00:02,000 --> 00:00:03,500\nline one\nline two\n\n"
+	if got != want {
+		t.Fatalf("renderSRT = %q, want %q", got, want)
+	}
+	if string(renderSRT(nil)) != "" {
+		t.Fatal("empty input should render empty output")
+	}
+	if got := formatSRTTimestamp(3_723_004); got != "01:02:03,004" {
+		t.Fatalf("formatSRTTimestamp = %q", got)
+	}
+	if got := formatSRTTimestamp(-5); got != "00:00:00,000" {
+		t.Fatalf("negative timestamp = %q", got)
+	}
+}
+
+func TestModuleSearchAPI(t *testing.T) {
+	cfg := testConfig()
+	m := newTestModule(cfg)
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	m.store.now = func() time.Time { return base.Add(-3 * time.Minute) }
+	m.store.add("live/b", []core.TranscriptSegment{
+		{ID: "b1", StartMS: 0, EndMS: 1000, Text: "say hello again"},
+	}, cfg)
+	m.store.now = func() time.Time { return base.Add(-2 * time.Minute) }
+	m.store.add("live/a", []core.TranscriptSegment{
+		{ID: "a1", StartMS: 0, EndMS: 1000, Text: "Hello World"},
+		{ID: "a2", StartMS: 1000, EndMS: 2000, Text: "goodbye"},
+	}, cfg)
+	m.store.now = func() time.Time { return base }
+	m.store.add("live/b", []core.TranscriptSegment{
+		{ID: "b2", StartMS: 1000, EndMS: 2000, Text: "HELLO latest"},
+	}, cfg)
+
+	w := performRequest(t, m.handleSearch, http.MethodGet, "/api/v1/transcripts/search?q=hello", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Query     string                   `json:"query"`
+		Total     int                      `json:"total"`
+		Count     int                      `json:"count"`
+		Truncated bool                     `json:"truncated"`
+		Results   []core.TranscriptSegment `json:"results"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Query != "hello" || payload.Total != 3 || payload.Count != 3 || payload.Truncated {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if payload.Results[0].ID != "b2" || payload.Results[1].ID != "a1" || payload.Results[2].ID != "b1" {
+		t.Fatalf("order = %+v", payload.Results)
+	}
+
+	w = performRequest(t, m.handleSearch, http.MethodGet, "/api/v1/transcripts/search?q=hello&limit=1", "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Total != 3 || payload.Count != 1 || !payload.Truncated || payload.Results[0].ID != "b2" {
+		t.Fatalf("limited payload = %+v", payload)
+	}
+
+	w = performRequest(t, m.handleSearch, http.MethodGet, "/api/v1/transcripts/search?q=nomatch", "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Total != 0 || payload.Count != 0 || payload.Results == nil || len(payload.Results) != 0 {
+		t.Fatalf("empty payload = %s", w.Body.String())
+	}
+
+	for _, target := range []string{
+		"/api/v1/transcripts/search",
+		"/api/v1/transcripts/search?q=%20%20",
+		"/api/v1/transcripts/search?q=hello&limit=0",
+		"/api/v1/transcripts/search?q=hello&limit=abc",
+		"/api/v1/transcripts/search?q=" + strings.Repeat("a", maxSearchBytes+1),
+	} {
+		if w = performRequest(t, m.handleSearch, http.MethodGet, target, "", ""); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s status = %d", target, w.Code)
+		}
+	}
+
+	m.store.now = func() time.Time { return base.Add(48 * time.Hour) }
+	w = performRequest(t, m.handleSearch, http.MethodGet, "/api/v1/transcripts/search?q=hello", "", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Total != 0 {
+		t.Fatalf("expired results = %+v", payload)
+	}
+
+	disabled := newTestModule(config.TranscriptConfig{})
+	if w := performRequest(t, disabled.handleSearch, http.MethodGet, "/api/v1/transcripts/search?q=hello", "", ""); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("disabled status = %d", w.Code)
+	}
+}
+
+func TestModuleSearchRouteRegistered(t *testing.T) {
+	cfg := testConfig()
+	s := core.NewServer(&config.Config{Transcript: cfg})
+	m := NewModule()
+	if err := m.Init(s); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	if _, ok := s.APIHandlers()["GET /api/v1/transcripts/search"]; !ok {
+		t.Fatal("transcript search handler was not registered on the API server")
 	}
 }
 

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{.Title}} · LiveForge</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { min-height: 100vh; background: #0b0f14; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; display: flex; justify-content: center; align-items: flex-start; }
+  .replay-shell { width: 100%; max-width: 1120px; padding: 24px 16px 40px; }
+  .replay-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; min-width: 0; }
+  .replay-brand { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #7d8590; white-space: nowrap; }
+  .replay-head h1 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  .replay-video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 12px; display: block; }
+  .replay-foot { margin-top: 12px; font-size: 13px; color: #7d8590; display: flex; gap: 16px; flex-wrap: wrap; }
+  .replay-foot a { color: #58a6ff; text-decoration: none; }
+  .replay-foot a:hover { text-decoration: underline; }
+</style>
+</head>
+<body class="lf-replay-page">
+<main class="replay-shell">
+  <header class="replay-head">
+    <span class="replay-brand">LiveForge Replay</span>
+    <h1>{{.Title}}</h1>
+  </header>
+  <video id="replay-video" class="replay-video" controls playsinline preload="metadata" data-player-type="{{.PlayerType}}" src="{{.MediaURL}}"></video>
+  <footer class="replay-foot">
+    <span>{{.Format}} · {{.RecordingID}}</span>
+    <span>Link expires {{.ExpiresAt}}</span>
+    <a href="{{.DownloadURL}}">Download</a>
+  </footer>
+</main>
+{{if .PlayerType}}<script src="/sdk/mpegts.min.js"></script>
+<script>
+(function () {
+  var video = document.getElementById("replay-video");
+  var type = video.dataset.playerType;
+  if (!type || typeof mpegts === "undefined" || !mpegts.isSupported()) return;
+  var player = mpegts.createPlayer({ type: type, url: video.getAttribute("src"), isLive: false });
+  player.attachMediaElement(video);
+  player.load();
+})();
+</script>{{end}}
+</body>
+</html>

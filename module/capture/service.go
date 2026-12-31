@@ -82,7 +82,7 @@ func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Durat
 		return core.CaptureArtifact{}, err
 	}
 	m.store.setAIGC(artifact.ID, stream.AIGCState())
-	request := &clipRequest{artifact: artifact, stream: stream, duration: duration}
+	request := &clipRequest{artifact: artifact, stream: stream, duration: duration, waiter: ctx}
 	select {
 	case m.clips <- request:
 	default:
@@ -91,11 +91,66 @@ func (m *Module) Clip(ctx context.Context, streamKey string, duration time.Durat
 		failed, _ := m.store.get(artifact.ID)
 		return captureArtifact(failed), errors.New("capture queue is full")
 	}
+	return m.waitClip(ctx, artifact.ID)
+}
 
+// RewindClip remuxes a bounded range of retained DVR segments for streamKey
+// and waits for the worker to finish or the context to expire. It implements
+// core.CaptureRewindService. The range is expressed in the stream's media DTS
+// milliseconds, matching analysis event windows.
+func (m *Module) RewindClip(ctx context.Context, streamKey string, fromMS, toMS int64) (core.CaptureArtifact, error) {
+	cfg := m.cfg.Load()
+	if cfg == nil || !cfg.Enabled || m.store == nil || m.clips == nil {
+		return core.CaptureArtifact{}, errDisabled
+	}
+	if !matchPattern(cfg.StreamPattern, streamKey) {
+		return core.CaptureArtifact{}, fmt.Errorf("stream %q is not enabled for capture", streamKey)
+	}
+	if fromMS < 0 || toMS <= fromMS {
+		return core.CaptureArtifact{}, errors.New("rewind range must be a non-negative increasing DTS range")
+	}
+	window := clipRange{from: clipPoint{dts: fromMS}, to: clipPoint{dts: toMS}}
+	if toMS-fromMS > cfg.MaxClipDuration.Milliseconds() {
+		return core.CaptureArtifact{}, fmt.Errorf("clip range must not exceed %.0f seconds", cfg.MaxClipDuration.Seconds())
+	}
+	if _, err := m.resolveRewindClip(streamKey, window); err != nil {
+		if errors.Is(err, errDVRUnavailable) || errors.Is(err, errClipRangeUnavailable) {
+			return core.CaptureArtifact{}, fmt.Errorf("%w: %w", core.ErrRewindUnavailable, err)
+		}
+		return core.CaptureArtifact{}, err
+	}
+	if err := m.allowCapture(streamKey); err != nil {
+		return core.CaptureArtifact{}, err
+	}
+	artifact, err := m.store.create(KindClip, streamKey)
+	if err != nil {
+		return core.CaptureArtifact{}, err
+	}
+	if stream, ok := m.server.StreamHub().Find(streamKey); ok {
+		m.store.setAIGC(artifact.ID, stream.AIGCState())
+	}
+	request := &clipRequest{artifact: artifact, streamKey: streamKey, rewind: &window, waiter: ctx}
+	select {
+	case m.clips <- request:
+	default:
+		m.rejected.Add(1)
+		m.store.fail(artifact.ID, errors.New("capture queue is full"))
+		failed, _ := m.store.get(artifact.ID)
+		return captureArtifact(failed), errors.New("capture queue is full")
+	}
+	return m.waitClip(ctx, artifact.ID)
+}
+
+// waitClip polls one queued clip artifact until it is ready, failed, or the
+// context expires.
+func (m *Module) waitClip(ctx context.Context, id string) (core.CaptureArtifact, error) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		current, _ := m.store.get(artifact.ID)
+		current, ok := m.store.get(id)
+		if !ok {
+			return core.CaptureArtifact{ID: id}, errors.New("capture artifact no longer exists")
+		}
 		switch current.State {
 		case StateReady:
 			return captureArtifact(current), nil
@@ -124,7 +179,9 @@ func captureArtifact(artifact Artifact) core.CaptureArtifact {
 		DurationMS:  artifact.DurationMS,
 		ContentPath: apiPrefix + "/" + artifact.ID + "/content",
 		AIGC:        artifact.AIGC,
+		GB45438:     artifact.GB45438,
 		Error:       artifact.Error,
+		Truncated:   artifact.Truncated,
 	}
 }
 

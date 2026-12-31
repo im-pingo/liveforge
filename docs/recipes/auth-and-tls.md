@@ -96,6 +96,45 @@ signed tokens. A401 pauses Console polling, keeps the draft in page memory, and
 allows sign-in in a new tab followed by Resume; no bearer token or draft is
 persisted in browser storage.
 
+## Enterprise Sign-In
+
+Set `api.auth.state_path` to one JSON state file before enabling any feature in
+this section. The file is created with mode 0600 and stores self-service API
+keys (hashes only), TOTP enrollment and recovery-code hashes, and the generated
+console session secret. The path is a restart setting; `api_keys`, `mfa`, and
+`oidc` hot-reload.
+
+- **Self-service API keys** (`api_keys.enabled`, `api_keys.max_keys`, default
+  100): `GET|POST /api/v1/auth/api-keys` and
+  `DELETE /api/v1/auth/api-keys/{id}` (`apikeys:read` / `apikeys:write`). The
+  bearer token is returned exactly once with `Cache-Control: no-store`; only
+  its SHA-256 hash and a display prefix are stored. Keys carry a role, optional
+  permission `scopes`, an optional `tenant` binding, and an optional
+  `expires_in` Go duration of at most `87600h`. A principal cannot create or
+  revoke a key above its own role, tenant, or scopes, and a tenant principal
+  sees only its tenant's keys. The Console Security view creates, lists, and
+  revokes keys; revocation is immediate.
+- **TOTP MFA** (`mfa.enabled`, `mfa.issuer`, `mfa.recovery_codes`):
+  `GET /api/v1/auth/mfa/status`, `POST /api/v1/auth/mfa/enroll`,
+  `POST /api/v1/auth/mfa/activate` with `{"code":"123456"}`, and
+  `POST /api/v1/auth/mfa/disable`. Enrollment starts only from a password
+  session; the secret and otpauth URL are shown once with `no-store`, activation
+  returns single-use recovery codes once, and later console logins require the
+  password plus a TOTP or recovery code. Disabling removes the enrollment and
+  restores password-only sign-in.
+- **OIDC single sign-on** (`oidc.enabled`, `oidc.issuer`, `oidc.client_id`,
+  optional `oidc.client_secret` for confidential clients, `oidc.redirect_url`,
+  `oidc.scopes`, `oidc.username_claim`, `oidc.role_claim`,
+  `oidc.role_mapping`, `oidc.default_role`, `oidc.session_ttl`): the login page
+  offers `Sign in with SSO` at `GET /console/oidc/login`, and the callback
+  `/console/oidc/callback` verifies the ID token against the issuer JWKS with
+  the authorization-code flow plus PKCE and state/nonce cookies. The principal
+  comes from `username_claim` (`email`/`sub` fallbacks); `role_mapping` maps
+  `role_claim` values to viewer/operator/admin and the highest-ranked match
+  wins, otherwise `default_role` applies. Set `redirect_url` when the console
+  is served behind a reverse proxy. The password form remains for break-glass
+  access.
+
 WebRTC publish/subscribe authorization is controlled by `auth.publish` and `auth.subscribe`, not management RBAC. Browser camera/microphone access also requires HTTPS or a browser-recognized secure context; ICE/TURN and UDP reachability are separate requirements.
 
 ## Diagnostics And Metrics

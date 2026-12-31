@@ -43,11 +43,18 @@ security:
 tags:
   - {name: server}
   - {name: streams}
+  - {name: chat, description: Viewer chat rooms over WebSocket, chat tokens, pinned products, and bot posting.}
+  - {name: qoe, description: Viewer playback quality beacons and aggregates.}
+  - {name: events, description: Unified in-memory AI and operations event timeline.}
+  - {name: notify, description: Webhook notification endpoints and delivery tests.}
   - {name: security}
   - {name: sipgateway}
   - {name: cluster}
   - {name: recording}
   - {name: dvr}
+  - {name: restream, description: Multi-destination restreaming status.}
+  - {name: playout, description: 24/7 scheduled playout channels (VOD-as-live), EPG, and channel control.}
+  - {name: billing, description: Per-tenant usage billing over calendar-month periods with priced statements and CSV export.}
   - {name: gb28181}
   - {name: webrtc}
   - {name: internal-cluster, description: Configurable node-to-node signaling; default paths only.}
@@ -356,6 +363,127 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/api-keys:
+    get:
+      tags: [security]
+      operationId: listAPIKeys
+      summary: List API keys visible to the principal
+      description: Requires api.auth.state_path; reports enabled=false otherwise. Admin principals see every key; tenant principals see only keys bound to their tenant. Token values are never returned; each key exposes a display prefix, role, scopes, tenant, expiry, and last-use time.
+      x-liveforge-permission: apikeys:read
+      responses:
+        '200': {description: API keys, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyListResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    post:
+      tags: [security]
+      operationId: createAPIKey
+      summary: Mint an API key
+      description: Returns the bearer token exactly once; only its SHA-256 hash and display prefix are stored. name is required and role defaults to viewer. scopes narrow the key to listed permissions; tenant binds the key to one quota tenant. expires_in is a Go duration (for example 720h) of at most 87600h. Bodies over 16 KiB, unknown fields, an invalid role, or a role, tenant, or scope above the calling principal return 400 or 403.
+      x-liveforge-permission: apikeys:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/APIKeyCreateRequest'}
+      responses:
+        '201': {description: Created key with the one-time token, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyCreateResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The per-principal or global key limit was reached.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/api-keys/{keyId}:
+    parameters:
+      - {name: keyId, in: path, required: true, schema: {type: string}}
+    delete:
+      tags: [security]
+      operationId: revokeAPIKey
+      summary: Revoke an API key
+      description: Revocation is immediate; bearer requests using the key fail with 401. An already revoked key returns 409 and an unknown or foreign key returns 404.
+      x-liveforge-permission: apikeys:write
+      responses:
+        '200': {description: Revocation recorded, content: {application/json: {schema: {$ref: '#/components/schemas/APIKeyRevokeResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: The key is already revoked.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/status:
+    get:
+      tags: [security]
+      operationId: getMFAStatus
+      summary: Read TOTP enrollment status
+      description: Reports whether api.auth.mfa.enabled is on, whether the console principal is enrolled, pending enrollment, the activation time, and the remaining recovery codes.
+      x-liveforge-permission: mfa:read
+      responses:
+        '200': {description: MFA status, content: {application/json: {schema: {$ref: '#/components/schemas/MFAStatusResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/enroll:
+    post:
+      tags: [security]
+      operationId: enrollMFA
+      summary: Start TOTP enrollment
+      description: Returns the pending TOTP secret and otpauth URL with Cache-Control no-store. A new call replaces the pending secret while enrollment is not yet activated. Returns 403 when api.auth.mfa.enabled is false or api.auth.state_path is unset, and 409 when the console principal is already enrolled.
+      x-liveforge-permission: mfa:write
+      responses:
+        '200': {description: Pending secret and otpauth URL, content: {application/json: {schema: {$ref: '#/components/schemas/MFAEnrollResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The console principal is already enrolled.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/activate:
+    post:
+      tags: [security]
+      operationId: activateMFA
+      summary: Activate TOTP enrollment
+      description: Verifies the current TOTP code and returns single-use recovery codes exactly once with Cache-Control no-store. An unstarted or expired enrollment and an invalid code return 400; an already enrolled principal returns 409.
+      x-liveforge-permission: mfa:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MFACodeRequest'}
+      responses:
+        '200': {description: Enrollment activated with recovery codes, content: {application/json: {schema: {$ref: '#/components/schemas/MFAActivateResponse'}}}}
+        '400': {description: Missing, malformed, expired, or invalid verification code.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Enrollment conflicts with the stored state.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/auth/mfa/disable:
+    post:
+      tags: [security]
+      operationId: disableMFA
+      summary: Remove TOTP enrollment
+      description: Verifies a current TOTP or recovery code and removes the enrollment; console sign-in then completes without a second factor.
+      x-liveforge-permission: mfa:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MFACodeRequest'}
+      responses:
+        '200': {description: Enrollment removed, content: {application/json: {schema: {$ref: '#/components/schemas/MFAEnabledResponse'}}}}
+        '400': {description: Missing or invalid verification code.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: The console principal is not enrolled.}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/tenants:
+    get:
+      tags: [security]
+      operationId: listTenants
+      summary: List quota tenants with limits, usage, and bound principals
+      description: Aggregates quota limits, live usage, and counters per tenant with the management tokens bound to each tenant, the API key count, and the audit entries recorded for it. The implicit default tenant reports name default.
+      x-liveforge-permission: tenants:read
+      responses:
+        '200': {description: Tenants, content: {application/json: {schema: {$ref: '#/components/schemas/TenantsResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/streams:
     get:
       tags: [streams]
@@ -415,6 +543,109 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/watch/tokens:
+    post:
+      tags: [streams]
+      operationId: createWatchToken
+      summary: Mint a viewer subscribe token for a stream
+      description: Requires auth.enabled true and auth.subscribe.mode token or token+callback with a non-empty auth.subscribe.token.secret; otherwise returns 409. The token is an HS256 JWT bound to action=subscribe and the stream key (sub), accepted as the token query parameter on RTMP, WHEP, and token-mode HTTP playback requests. ttl_seconds defaults to 3600 and must be between 30 and 86400; request bodies over 4 KiB return 413.
+      x-liveforge-permission: streams:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WatchTokenRequest'}
+      responses:
+        '200': {description: Minted viewer token, content: {application/json: {schema: {$ref: '#/components/schemas/WatchTokenResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: Viewer token authentication is not configured, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '413': {description: Request body exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/qoe:
+    post:
+      tags: [qoe]
+      operationId: reportQoE
+      summary: Report one viewer playback quality beacon
+      description: Public beacon endpoint used by liveforge-player.js and custom players; no management credential is required. Bodies over 4 KiB return 413. The bounded in-memory store keeps up to 512 streams and 2048 sessions; 429 is returned when a new stream cannot be admitted or the per-IP rate limit is exceeded.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QoEReport'}
+      responses:
+        '200': {description: Beacon accepted, content: {application/json: {schema: {$ref: '#/components/schemas/QoEReportAcceptedResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {description: Beacon exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/qoe/summary:
+    get:
+      tags: [qoe]
+      operationId: getQoESummary
+      summary: Read aggregated viewer playback quality
+      description: Without time parameters returns lifetime aggregates. With window, from, or to, aggregates the minute buckets retained for six hours; reports are folded into the bucket of their arrival minute. Ranged responses include from and to. active_sessions counts sessions that have not sent ended and last reported within 60 seconds before the range end.
+      x-liveforge-permission: server:read
+      parameters:
+        - {name: window, in: query, required: false, description: 'Positive Go duration such as 15m or 1h, up to 6h. Cannot be combined with from or to.', schema: {type: string, example: 15m}}
+        - {name: from, in: query, required: false, description: RFC 3339 start timestamp of a ranged query; to defaults to now. The span must not exceed 6h., schema: {type: string, format: date-time}}
+        - {name: to, in: query, required: false, description: Optional RFC 3339 end timestamp; requires from, must not be before from, and the span must not exceed 6h., schema: {type: string, format: date-time}}
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: tenant, in: query, required: false, description: Exact quota tenant filter resolved from quota.tenants; unmatched streams report the default tenant., schema: {type: string}}
+      responses:
+        '200': {description: QoE aggregates sorted by stream key, content: {application/json: {schema: {$ref: '#/components/schemas/QoESummaryResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/events/timeline:
+    get:
+      tags: [events]
+      operationId: getEventTimeline
+      summary: List the unified in-memory event timeline
+      description: Returns the most recent AI and operations events newest first from a bounded 256-entry ring filled by EventBus async hooks. Supported event names are on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript, and on_highlight. Payloads are privacy-redacted and capped at 8 KiB; oversized payloads drop extra and set truncated.
+      x-liveforge-permission: server:read
+      parameters:
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: event, in: query, required: false, description: Restrict to one supported event name., schema: {type: string}}
+        - {name: limit, in: query, required: false, description: Maximum entries returned, 1-500, default 100., schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+      responses:
+        '200': {description: Timeline entries newest first, content: {application/json: {schema: {$ref: '#/components/schemas/EventTimelineResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/notify/test:
+    post:
+      tags: [notify]
+      operationId: testNotifyWebhook
+      summary: Send a test event to a webhook endpoint
+      description: |
+        Requires config:reload (operator or admin). Sends one test event
+        (event=test, stream_key=live/test, protocol=rtmp) using the same payload
+        templates, signing, X-Signature header, and platform error detection as
+        live notifications. Address either a configured endpoint by index
+        (resolved from the active configuration) or an unsaved url with its
+        format, secret, and timeout. The request body is capped at 64 KiB and
+        unknown fields are rejected. Delivery failures such as HTTP 4xx/5xx,
+        timeouts, or platform error envelopes are reported in the 200 result
+        with delivered=false; invalid requests return 400. Responses include
+        Cache-Control: no-store and never echo the endpoint secret.
+      x-liveforge-permission: config:reload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NotifyTestRequest'}
+      responses:
+        '200': {description: Delivery result; delivered=false describes a failed attempt., content: {application/json: {schema: {$ref: '#/components/schemas/NotifyTestResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Configured endpoint index does not exist., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {description: Notify module is not initialized; errors are JSON., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
   /api/v1/sipgateway/calls:
     get:
       tags: [sipgateway]
@@ -757,6 +988,51 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {description: Durable hit storage failed; the hit is unchanged., content: {text/plain: {schema: {type: string}}}}
+  /api/v1/moderation/actions:
+    post:
+      tags: [moderation]
+      operationId: applyModerationAction
+      summary: Mute, cut, or slate a stream from a moderation hit
+      description: Requires moderation:review. Looks up the retained hit and applies the action to its stream at the current live DTS; mute and cut add a bounded viewer directive, and slate switches the stream to a configured slate source. The operator is the authenticated token name and the action is audited and emitted as on_moderation with manual=true. Errors use JSON bodies such as {"error":"..."} with Cache-Control no-store.
+      x-liveforge-permission: moderation:review
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hit_id, action]
+              additionalProperties: false
+              properties:
+                hit_id: {type: string, description: Retained moderation hit ID.}
+                action: {type: string, enum: [mute, cut, slate]}
+                duration_ms: {type: integer, minimum: 100, maximum: 300000, description: Directive or slate duration; defaults to 5000 for mute and cut and to the policy slate_duration for slate.}
+                slate_stream: {type: string, description: Slate source stream key; only valid with the slate action and overrides the policy slate_stream.}
+      responses:
+        '200':
+          description: Applied action outcome.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hit_id: {type: string}
+                  stream_key: {type: string}
+                  action: {type: string, enum: [mute, cut, slate]}
+                  applied: {type: boolean}
+                  kicked: {type: boolean}
+                  window_start_ms: {type: integer}
+                  window_end_ms: {type: integer}
+                  duration_ms: {type: integer}
+                  slate_stream: {type: string}
+                  manual: {type: boolean}
+                  operator: {type: string}
+        '400': {description: Invalid body, action, duration, or slate configuration; errors are JSON.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: Hit not retained; errors are JSON.}
+        '409': {description: Stream is not publishing, the slate source is not viewer-ready, or the action could not be applied; errors are JSON.}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/moderation/export:
     get:
       tags: [moderation]
@@ -860,6 +1136,221 @@ paths:
                     type: array
                     description: Peer exchange state, present when cluster.peers is enabled.
                     items: {$ref: '#/components/schemas/ClusterPeerSyncStatus'}
+                  persist:
+                    type: object
+                    description: Quota counter persistence state; omitted unless quota.persist.enabled. Unhealthy means the last flush failed and the server keeps retrying every flush interval.
+                    required: [enabled, healthy]
+                    properties:
+                      enabled: {type: boolean}
+                      healthy: {type: boolean}
+                      last_saved_at: {type: string, format: date-time}
+                      last_error: {type: string, description: Bounded sanitized storage error without path disclosure}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/restream/status:
+    get:
+      tags: [restream]
+      operationId: getRestreamStatus
+      summary: Read restream destinations, active pushes, and health
+      description: Returns configured restream destinations and active pushes. Requires restream.enabled. Endpoints and errors are redacted; stream keys and stream_key values are never returned. Pushes are truncated to 256 entries with truncated=true when more are active.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Restream status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RestreamStatusResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/playout/status:
+    get:
+      tags: [playout]
+      operationId: getPlayoutStatus
+      summary: Read playout channels, current and next programs
+      description: Returns module settings and every configured channel. Requires playout.enabled. Channel state is disabled, stopped, scheduled, running, restarting, or finished; current and next programs are projected from the schedule at read time; last_error is bounded and scrubbed. Cache-Control is no-store.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Playout status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutStatusResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/playout/epg:
+    get:
+      tags: [playout]
+      operationId: getPlayoutEPG
+      summary: Read the JSON electronic program guide
+      description: Returns programs overlapping [now, now + hours) for enabled channels. Requires playout.enabled. Programs are sorted by start, channel, and item index and capped at 4096 with truncated=true. Cache-Control is no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: hours, in: query, schema: {type: integer, minimum: 1}, description: Window length in hours, at most playout.epg_window (default 24h). Defaults to epg_window.}
+        - {name: channel, in: query, schema: {type: string}, description: Restrict to one enabled channel name.}
+      responses:
+        '200':
+          description: EPG programs.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutEPGResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/epg.xml:
+    get:
+      tags: [playout]
+      operationId: getPlayoutEPGXML
+      summary: Read the XMLTV electronic program guide
+      description: Returns the same programs as /api/v1/playout/epg as XMLTV (application/xml; charset=utf-8). Channel ids are stream keys, display names are channel names, and times are UTC in YYYYMMDDhhmmss +0000 form. Cache-Control is no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: hours, in: query, schema: {type: integer, minimum: 1}, description: Window length in hours, at most playout.epg_window (default 24h). Defaults to epg_window.}
+        - {name: channel, in: query, schema: {type: string}, description: Restrict to one enabled channel name.}
+      responses:
+        '200':
+          description: XMLTV document.
+          content:
+            application/xml:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/start:
+    post:
+      tags: [playout]
+      operationId: startPlayoutChannel
+      summary: Start or resume a playout channel
+      description: Starts a stopped channel at its current schedule position or a finished channel from item 0; a no-op while running. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/stop:
+    post:
+      tags: [playout]
+      operationId: stopPlayoutChannel
+      summary: Stop a playout channel
+      description: Stops the channel's ffmpeg process and enters the stopped state; idempotent. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/playout/channels/{name}/switch:
+    post:
+      tags: [playout]
+      operationId: switchPlayoutChannel
+      summary: Jump to a playlist item
+      description: Stops and relaunches the channel's ffmpeg process at the chosen item and re-anchors the schedule so the EPG matches the airing item. Supply either index or next=true, not both. Requires playout.enabled. Recorded in the audit log.
+      x-liveforge-permission: playout:control
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}, description: Configured channel name.}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                index: {type: integer, minimum: 0, description: Zero-based playlist item index.}
+                next: {type: boolean, description: Jump to the item after the one airing now.}
+      responses:
+        '200':
+          description: Updated channel status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlayoutChannelStatus'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/billing/status:
+    get:
+      tags: [billing]
+      operationId: getBillingStatus
+      summary: Read billing configuration, plans, bindings, and current period
+      description: Returns the effective currency and timezone, current period bounds, configured plans and tenant bindings, retained history periods, and persist health. Registered even when billing is disabled, in which case enabled=false. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      responses:
+        '200':
+          description: Billing status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BillingStatus'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/billing/usage:
+    get:
+      tags: [billing]
+      operationId: getBillingUsage
+      summary: Read priced statements for one billing period
+      description: Returns priced statements and totals for the current period (default) or a closed period in history. A malformed or future period returns 400. Tenant-bound principals may only request their own tenant. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      parameters:
+        - {name: period, in: query, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Billing period in YYYY-MM form; defaults to the current period.}
+        - {name: tenant, in: query, schema: {type: string}, description: Restrict statements to one tenant name.}
+      responses:
+        '200':
+          description: Billing period view.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/BillingPeriodView'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/billing/usage.csv:
+    get:
+      tags: [billing]
+      operationId: getBillingUsageCSV
+      summary: Download priced statements as CSV
+      description: Returns the same statements as /api/v1/billing/usage as UTF-8 text/csv with Content-Disposition attachment filename billing-<period>.csv. Query parameters match the JSON endpoint; validation errors are JSON. Tenant-bound principals may only request their own tenant. Cache-Control is no-store.
+      x-liveforge-permission: billing:read
+      parameters:
+        - {name: period, in: query, schema: {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, description: Billing period in YYYY-MM form; defaults to the current period.}
+        - {name: tenant, in: query, schema: {type: string}, description: Restrict rows to one tenant name.}
+      responses:
+        '200':
+          description: CSV statements.
+          content:
+            text/csv:
+              schema: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -978,10 +1469,31 @@ paths:
       tags: [aigc]
       operationId: getAIGCStatus
       summary: Read AIGC labeling status
-      description: Requires aigc.enabled. Reports the labeling configuration, declared and inbound stream counts, injected SEI total, and per-stream AIGC state.
+      description: Requires aigc.enabled. Reports the labeling configuration (including format), declared, inbound, and C2PA-detected stream counts, injected SEI total, and per-stream AIGC state.
       x-liveforge-permission: server:read
       responses:
         '200': {description: AIGC labeling status., content: {application/json: {schema: {$ref: '#/components/schemas/AIGCStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/aigc/templates:
+    get:
+      tags: [aigc]
+      operationId: listAIGCTemplates
+      summary: List AIGC disclosure templates
+      description: Requires aigc.enabled. Returns the preset disclosure templates (for example eu-ai-act-art50 for EU AI Act Article 50 transparency wording). Presets are starting points, not a compliance guarantee.
+      x-liveforge-permission: server:read
+      responses:
+        '200':
+          description: Disclosure templates.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items: {$ref: '#/components/schemas/AIGCTemplate'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -990,7 +1502,7 @@ paths:
       tags: [aigc]
       operationId: listAIGCStreams
       summary: List streams carrying AIGC state
-      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label.
+      description: Requires aigc.enabled. Returns streams with a declared or inbound AIGC label or a detected C2PA manifest.
       x-liveforge-permission: streams:read
       responses:
         '200':
@@ -1026,7 +1538,7 @@ paths:
       tags: [aigc]
       operationId: setStreamAIGC
       summary: Declare an AIGC label for one stream
-      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. Recorded in the audit log.
+      description: Declares or replaces the stream's AIGC label. The declaration is bound to the current publisher generation and drives keyframe SEI injection when aigc.implicit_sei is enabled. template fills label and disclosure when those are empty; an unknown template returns 400. Recorded in the audit log.
       x-liveforge-permission: aigc:write
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1288,6 +1800,50 @@ paths:
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {description: Capture failed., content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights:
+    get:
+      tags: [highlight]
+      operationId: listHighlights
+      summary: List automatic highlight clips
+      description: Returns highlights newest first from a bounded in-memory store. Requires highlight.enabled; returns an empty list when highlight is disabled. Filter by exact stream key and lifecycle state.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: stream_key, in: query, required: false, description: Exact stream key filter., schema: {type: string}}
+        - {name: state, in: query, required: false, description: Lifecycle state filter., schema: {type: string, enum: [pending, ready, failed]}}
+        - {name: limit, in: query, required: false, description: Maximum highlights returned, 1-200, default 50., schema: {type: integer, minimum: 1, maximum: 200, default: 50}}
+      responses:
+        '200': {description: Newest-first highlights., content: {application/json: {schema: {type: object, properties: {highlights: {type: array, items: {$ref: '#/components/schemas/Highlight'}}}}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights/status:
+    get:
+      tags: [highlight]
+      operationId: getHighlightStatus
+      summary: Read highlight module counters
+      description: Returns bounded counters, the active trigger policy shape, and a bounded last error. Highlight is disabled unless highlight.enabled is true.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Highlight counters., content: {application/json: {schema: {$ref: '#/components/schemas/HighlightStatus'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/highlights/{highlightId}:
+    get:
+      tags: [highlight]
+      operationId: getHighlight
+      summary: Read one highlight clip
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: highlightId, in: path, required: true, schema: {type: string, pattern: '^hl_[0-9a-f]{16}$'}}
+      responses:
+        '200': {description: Highlight metadata., content: {application/json: {schema: {$ref: '#/components/schemas/Highlight'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
   /api/v1/subtitles/{streamKey}:
     post:
       tags: [subtitles]
@@ -1421,7 +1977,7 @@ paths:
       tags: [transcript]
       operationId: exportTranscripts
       summary: Export every retained transcript
-      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup. format=ndjson streams one stream transcript per line.
+      description: Requires transcript.enabled. Returns every retained transcript grouped by stream key for compliance export or backup, including streams that hold only an insight. format=ndjson streams one stream transcript per line.
       x-liveforge-permission: transcripts:write
       parameters:
         - {name: format, in: query, schema: {type: string, enum: [json, ndjson], default: json}, description: Export encoding.}
@@ -1438,6 +1994,73 @@ paths:
             application/x-ndjson:
               schema: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/search:
+    get:
+      tags: [transcript]
+      operationId: searchTranscripts
+      summary: Search retained transcripts across streams
+      description: Requires transcript.enabled. Case-insensitive substring search over every retained transcript, newest first, with retention pruning applied. Each result carries its stream_key.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 256}, description: Non-blank search text, up to 256 bytes.}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200, default: 50}, description: Maximum results; values above 200 are capped.}
+      responses:
+        '200': {description: Newest-first search results., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptSearchResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/transcripts/insights/{streamKey}:
+    put:
+      tags: [transcript]
+      operationId: putTranscriptInsight
+      summary: Store an AI summary and chapter outline for a stream transcript
+      description: Requires transcript.enabled and a stream key matching transcript.stream_pattern. Replaces the previous insight for the stream. The summary is bounded to 16 KiB, each chapter title to 256 bytes and chapter summary to 2048 bytes, with at most 200 ordered non-overlapping chapters of up to 24 hours each. Text is redacted by the privacy module and the request is denied with 403 when transcript consent is refused. Insights expire with transcript.retention measured from their update time.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TranscriptInsightInput'}
+      responses:
+        '200': {description: Stored insight., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptInsight'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      tags: [transcript]
+      operationId: getTranscriptInsight
+      summary: Read a stream transcript insight
+      description: Requires transcript.enabled. Returns 404 when the stream has no unexpired insight.
+      x-liveforge-permission: streams:read
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Stored insight., content: {application/json: {schema: {$ref: '#/components/schemas/TranscriptInsight'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [transcript]
+      operationId: deleteTranscriptInsight
+      summary: Delete a stream transcript insight
+      description: Removes only the insight; retained segments stay. When persistence is enabled the stored document is rewritten or deleted first, so a storage failure returns 503 and leaves memory unchanged.
+      x-liveforge-permission: transcripts:write
+      parameters:
+        - $ref: '#/components/parameters/StreamKey'
+      responses:
+        '200': {description: Deletion outcome., content: {application/json: {schema: {type: object, properties: {deleted: {type: boolean}, stream_key: {type: string}}}}}}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '429': {$ref: '#/components/responses/RateLimited'}
@@ -1484,7 +2107,7 @@ paths:
       tags: [transcript]
       operationId: listTranscriptSegments
       summary: List retained transcript segments
-      description: Returns the latest matching segments in chronological order. format=vtt renders a WebVTT document rebased to the earliest returned segment.
+      description: Returns the latest matching segments in chronological order, plus the stored insight when one exists. format=vtt renders a WebVTT document and format=srt renders SubRip text, both rebased to the earliest returned segment.
       x-liveforge-permission: streams:read
       parameters:
         - $ref: '#/components/parameters/StreamKey'
@@ -1492,14 +2115,16 @@ paths:
         - {name: until_ms, in: query, schema: {type: integer, format: int64, minimum: 0}, description: Only segments starting before this media time.}
         - {name: q, in: query, schema: {type: string, maxLength: 256}, description: Case-insensitive text filter.}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}, description: Maximum segments; the latest matches are returned.}
-        - {name: format, in: query, schema: {type: string, enum: [json, vtt], default: json}}
+        - {name: format, in: query, schema: {type: string, enum: [json, vtt, srt], default: json}}
       responses:
         '200':
-          description: Transcript segments or a WebVTT document.
+          description: Transcript segments, a WebVTT document, or a SubRip document.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/TranscriptResult'}
             text/vtt:
+              schema: {type: string}
+            application/x-subrip:
               schema: {type: string}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -1764,6 +2389,119 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/replays:
+    get:
+      tags: [recording]
+      operationId: listReplays
+      summary: List completed recordings in the replay library
+      description: Completed recordings with their active replay share counts and the effective share policy. When the recording module is absent the response is an empty list with sharing disabled.
+      x-liveforge-permission: recordings:read
+      parameters:
+        - {$ref: '#/components/parameters/ListLimit'}
+        - {$ref: '#/components/parameters/ListOffset'}
+        - {name: q, in: query, schema: {type: string}, description: Case-sensitive recording ID or stream-key substring.}
+      responses:
+        '200': {description: Replay library, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayLibraryResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+  /api/v1/replays/shares:
+    get:
+      tags: [recording]
+      operationId: listReplayShares
+      summary: List replay share links
+      description: Lists share links newest first, optionally filtered by recording_id. Link tokens are included so the console can copy them.
+      x-liveforge-permission: recordings:read
+      parameters:
+        - {$ref: '#/components/parameters/ListLimit'}
+        - {$ref: '#/components/parameters/ListOffset'}
+        - {name: recording_id, in: query, schema: {type: string}, description: Exact recording ID filter.}
+      responses:
+        '200': {description: Replay share links, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareListResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [recording]
+      operationId: createReplayShare
+      summary: Create a time-limited replay share link
+      description: Requires record.share.enabled true with a non-empty record.share.secret; otherwise returns 409. Only completed recordings can be shared; active or failed recordings return 409. ttl_seconds defaults to record.share.default_ttl and must be between 30 and record.share.max_ttl. Request bodies over 4 KiB return 413. Share creation is audited.
+      x-liveforge-permission: recordings:share
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReplayShareRequest'}
+      responses:
+        '201': {description: Created share link, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {description: Request body exceeds 4 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/replays/shares/{shareId}:
+    parameters:
+      - {name: shareId, in: path, required: true, schema: {type: string}, description: Replay share identifier.}
+    delete:
+      tags: [recording]
+      operationId: revokeReplayShare
+      summary: Revoke a replay share link
+      description: Idempotently marks the link revoked; revoked links return 410 on the public replay routes. Revocation is audited.
+      x-liveforge-permission: recordings:share
+      responses:
+        '200': {description: Revoked share link, content: {application/json: {schema: {$ref: '#/components/schemas/ReplayShareResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '500': {$ref: '#/components/responses/InternalError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /replay/{token}:
+    parameters:
+      - {$ref: '#/components/parameters/ReplayToken'}
+    get:
+      tags: [recording]
+      operationId: getReplayPage
+      summary: Public replay watch page
+      description: Public HTML page for a valid replay share token; no management credential is required. Responses carry Cache-Control private, no-store and X-Robots-Tag noindex, nofollow. Unknown or tampered tokens return 404, expired or revoked links return 410, and links to recordings that are not completed return 409.
+      security: []
+      responses:
+        '200': {description: Replay page, content: {text/html: {schema: {type: string}}}}
+        '404': {description: Replay link not found, content: {text/plain: {schema: {type: string}}}}
+        '409': {description: Replay is not ready, content: {text/plain: {schema: {type: string}}}}
+        '410': {description: Replay link expired or revoked, content: {text/plain: {schema: {type: string}}}}
+        '500': {description: Replay could not be opened, content: {text/plain: {schema: {type: string}}}}
+  /replay/{token}/media:
+    parameters:
+      - {$ref: '#/components/parameters/ReplayToken'}
+    get:
+      tags: [recording]
+      operationId: getReplayMedia
+      summary: Public replay media stream
+      description: Streams the shared recording inline with a media MIME type and HTTP Range support; set download=1 for an attachment disposition. No management credential is required. The media response acquires the global connection budget before opening the recording and applies a 10-second write deadline; exhaustion returns 503. Unknown or tampered tokens return 404, expired or revoked links return 410, and recordings that are not completed return 409.
+      security: []
+      parameters:
+        - {name: download, in: query, schema: {type: string, enum: ['1', 'true']}, description: Send Content-Disposition attachment instead of inline.}
+      responses:
+        '200': {description: Complete replay media, content: {video/mp4: {schema: {type: string, format: binary}}, video/x-flv: {schema: {type: string, format: binary}}, video/mp2t: {schema: {type: string, format: binary}}, application/vnd.apple.mpegurl: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}
+        '206': {description: Requested media byte range, content: {video/mp4: {schema: {type: string, format: binary}}, video/x-flv: {schema: {type: string, format: binary}}, video/mp2t: {schema: {type: string, format: binary}}, application/vnd.apple.mpegurl: {schema: {type: string, format: binary}}, application/octet-stream: {schema: {type: string, format: binary}}}}
+        '304': {description: Not modified}
+        '404': {description: Replay link not found, content: {text/plain: {schema: {type: string}}}}
+        '409': {description: Replay is not ready, content: {text/plain: {schema: {type: string}}}}
+        '410': {description: Replay link expired or revoked, content: {text/plain: {schema: {type: string}}}}
+        '416': {description: Requested range is not satisfiable}
+        '500': {description: Replay could not be opened, content: {text/plain: {schema: {type: string}}}}
+        '503': {description: Maximum connections reached or the requested module is unavailable, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
   /dvr/{app}/{key}.m3u8:
     servers:
       - url: http://127.0.0.1:8070
@@ -2390,6 +3128,163 @@ paths:
         '404': {$ref: '#/components/responses/MediaNotFound'}
         '409': {description: Session does not own a WHEP feed}
         '429': {$ref: '#/components/responses/MediaRateLimited'}
+  /chat/{streamKey}:
+    get:
+      tags: [chat]
+      operationId: connectViewerChat
+      summary: Open a viewer chat WebSocket
+      description: |
+        Self-authenticated WebSocket upgrade on the management listener; no
+        management bearer token is used. Available when chat.enabled is true
+        and the stream key matches chat.stream_pattern. A browser Origin must
+        match chat.allowed_origins when that list is non-empty. With
+        chat.access: signed, token must be a chat token minted by
+        POST /api/v1/chat/tokens for the same stream key. name sets the display
+        name: it is cleaned, truncated to chat.max_name_bytes,
+        privacy-redacted, and falls back to viewer-<last 4 of client id>.
+        Client frames are JSON text {"type":"message","text":"..."} and
+        {"type":"like","count":N} (count defaults to 1 and is clamped to 1..10);
+        server frames are welcome, message, delete, product, likes, and error.
+        Messages pass per-client rate limits (chat.rate_limit, chat.burst),
+        length checks, chat.blocked_words, optional external moderation at
+        chat.moderation.endpoint, and privacy redaction before broadcast. See
+        docs/recipes/viewer-chat.md for frame fields and limits.
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256, description: Stream key; slashes stay path separators.}}
+        - {name: token, in: query, required: false, schema: {type: string}, description: Chat token required when chat.access is signed.}
+        - {name: name, in: query, required: false, schema: {type: string, maxLength: 256}, description: Display name candidate; cleaned and truncated to chat.max_name_bytes.}
+      security: []
+      responses:
+        '101': {description: WebSocket upgrade accepted; the server sends a welcome frame.}
+        '400': {description: Invalid stream key, content: {text/plain: {schema: {type: string}}}}
+        '401': {description: Chat token is missing or invalid in signed mode, content: {text/plain: {schema: {type: string}}}}
+        '403': {description: Chat is not enabled for this stream or the Origin was rejected, content: {text/plain: {schema: {type: string}}}}
+        '429': {description: Room is full or the server holds the configured maximum of chat rooms, content: {text/plain: {schema: {type: string}}}}
+        '503': {description: Chat module is disabled or shutting down, content: {text/plain: {schema: {type: string}}}}
+  /api/v1/chat/status:
+    get:
+      tags: [chat]
+      operationId: getChatStatus
+      summary: Read viewer chat status and counters
+      description: Reports the effective access mode, moderation and highlight-announcement flags, open rooms and clients, and lifetime counters (accepted, bot_messages, rate_limited, rejected, blocked, redacted, moderation_errors, deleted, dropped, likes, connections_rejected) plus the latest asynchronous last_error. Responses use Cache-Control no-store.
+      x-liveforge-permission: server:read
+      responses:
+        '200': {description: Chat status, content: {application/json: {schema: {$ref: '#/components/schemas/ChatStatusResponse'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /api/v1/chat/streams/{streamKey}:
+    get:
+      tags: [chat]
+      operationId: getChatRoom
+      summary: Read a chat room snapshot
+      description: Returns the room viewer count, like total, pinned product, and retained messages. limit selects how many recent messages to return (default 50, capped at chat.history_size); a non-positive or non-integer limit returns 400. Returns 503 while the chat module is disabled and an empty room for a stream without activity. Responses use Cache-Control no-store.
+      x-liveforge-permission: streams:read
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1}, description: Number of recent messages; defaults to 50 and is capped at chat.history_size.}
+      responses:
+        '200': {description: Room snapshot, content: {application/json: {schema: {$ref: '#/components/schemas/ChatRoomResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [chat]
+      operationId: postChatMessage
+      summary: Post a bot or system message to a chat room
+      description: Appends a bot (default) or system message to the room and broadcasts it to viewers. text must be non-empty UTF-8 of at most 4096 bytes; it is privacy-redacted. name defaults to LiveForge Bot for bot messages and is bounded by chat.max_name_bytes. Returns 403 when the stream key does not match chat.stream_pattern, 429 when the server holds chat.max_streams rooms, and 503 while disabled. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatPostRequest'}
+      responses:
+        '201': {description: Message broadcast, content: {application/json: {schema: {$ref: '#/components/schemas/ChatMessageResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {description: Server room limit reached, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/messages/{messageId}:
+    delete:
+      tags: [chat]
+      operationId: deleteChatMessage
+      summary: Remove a retained chat message
+      description: Removes one message from the room history and broadcasts a delete frame to connected viewers. The action is written to the audit trail. Message IDs start with msg_ (400 otherwise); unknown IDs return 404.
+      x-liveforge-permission: chat:moderate
+      parameters:
+        - {name: messageId, in: path, required: true, schema: {type: string, pattern: '^msg_', maxLength: 36}}
+      responses:
+        '200': {description: Message deleted, content: {application/json: {schema: {$ref: '#/components/schemas/ChatDeleteResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/products/{streamKey}:
+    put:
+      tags: [chat]
+      operationId: pinChatProduct
+      summary: Pin or replace the chat product card
+      description: Sets the product card broadcast to viewers as a product frame and returns the stored card with pinned_at. title is required and at most 128 bytes; price is at most 32 bytes; id is at most 64 bytes; url and image_url must be absolute http or https URLs of at most 2048 bytes when set. Returns 403 when the stream key does not match chat.stream_pattern. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatProductRequest'}
+      responses:
+        '200': {description: Product pinned, content: {application/json: {schema: {$ref: '#/components/schemas/ChatProductResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '429': {description: Server room limit reached, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      tags: [chat]
+      operationId: unpinChatProduct
+      summary: Clear the chat product card
+      description: Clears the pinned product card and broadcasts a product frame with a null product when a card was present. Returns 503 while the chat module is disabled.
+      x-liveforge-permission: chat:write
+      parameters:
+        - {name: streamKey, in: path, required: true, schema: {type: string, maxLength: 256}}
+      responses:
+        '200': {description: Product card cleared, content: {application/json: {schema: {$ref: '#/components/schemas/ChatProductClearedResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/chat/tokens:
+    post:
+      tags: [chat]
+      operationId: createChatToken
+      summary: Mint a viewer chat token
+      description: Mints an HS256 JWT with sub set to the stream key and action set to chat, signed with chat.token_secret, for use as the token query parameter of GET /chat/{stream_key} when chat.access is signed. ttl_seconds defaults to 3600 when omitted or 0 and must be between 30 and 86400. Returns 409 when chat.token_secret is empty and 503 while the chat module is disabled. Bodies over 8 KiB return 413 and unknown fields are rejected.
+      x-liveforge-permission: streams:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChatTokenRequest'}
+      responses:
+        '200': {description: Minted chat token, content: {application/json: {schema: {$ref: '#/components/schemas/ChatTokenResponse'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {description: chat.token_secret is not configured, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '413': {description: Request body exceeds 8 KiB, content: {application/json: {schema: {$ref: '#/components/schemas/ApiError'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: opaque management token}
@@ -2397,6 +3292,12 @@ components:
     streamBearerAuth: {type: http, scheme: bearer, bearerFormat: publish or subscribe token}
     streamToken: {type: apiKey, in: query, name: token}
   parameters:
+    ReplayToken:
+      name: token
+      in: path
+      required: true
+      description: Signed replay share token issued by POST /api/v1/replays/shares.
+      schema: {type: string}
     ConfigIfMatch:
       name: If-Match
       in: header
@@ -2565,13 +3466,94 @@ components:
     StreamInfo:
       type: object
       required: [key, state, publisher, video_codec, audio_codec, gop_cache_len, gop_video_frames, gop_audio_frames, gop_duration_ms, gop_generation, subscribers]
-      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}}
+      properties: {key: {type: string}, state: {type: string}, publisher: {type: string}, video_codec: {type: string}, audio_codec: {type: string}, gop_cache_len: {type: integer}, gop_video_frames: {type: integer}, gop_audio_frames: {type: integer}, gop_duration_ms: {type: integer, format: int64}, gop_generation: {type: integer, format: int64, description: Monotonic stream-lifetime counter incremented when a new video keyframe starts a cached GOP.}, subscribers: {type: object, additionalProperties: {type: integer}}, transcode_tasks: {type: array, description: Active on-demand audio conversion tasks and bounded terminal diagnostics., items: {$ref: '#/components/schemas/TranscodeTask'}}, stats: {$ref: '#/components/schemas/StreamStats'}, aigc: {$ref: '#/components/schemas/AIGCState'}, simulcast_layers: {type: array, items: {type: string}, description: Active WHIP RID simulcast layers ordered highest to lowest bitrate; omitted when the stream has no active simulcast family.}}
     TranscodeTask:
       type: object
       required: [source_codec, target_codec, audio_only, state, subscribers]
       properties: {source_codec: {type: string}, target_codec: {type: string}, audio_only: {type: boolean}, state: {type: string, enum: [running, completed, stopped, failed]}, subscribers: {type: integer}, last_error: {type: string, description: Bounded setup or terminal diagnostic}}
     StreamsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, properties: {streams: {type: array, items: {$ref: '#/components/schemas/StreamInfo'}}}}}}]}
     StreamResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/StreamInfo'}}}]}
+    WatchTokenRequest:
+      type: object
+      required: [stream_key]
+      properties:
+        stream_key: {type: string, maxLength: 256, description: Printable stream key with non-empty slash-separated segments; dot segments and whitespace are rejected.}
+        ttl_seconds: {type: integer, minimum: 0, maximum: 86400, default: 3600, description: Token lifetime in seconds; 0 or omitted uses the 3600-second default, otherwise it must be between 30 and 86400.}
+    WatchToken:
+      type: object
+      required: [token, stream_key, action, expires_at, expires_in]
+      properties:
+        token: {type: string, description: HS256 JWT carrying sub=stream_key and action=subscribe.}
+        stream_key: {type: string}
+        action: {type: string, const: subscribe}
+        expires_at: {type: string, format: date-time}
+        expires_in: {type: integer, description: Lifetime in seconds.}
+    WatchTokenResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/WatchToken'}}}]}
+    QoEReport:
+      type: object
+      required: [stream_key, session_id, event]
+      properties:
+        stream_key: {type: string, maxLength: 256, description: Valid stream key using the same rules as /watch pages.}
+        session_id: {type: string, maxLength: 128, description: Stable per-player-session identifier without whitespace; a session id cannot change stream_key after its first report.}
+        protocol: {type: string, maxLength: 32, pattern: '^[a-z0-9_.-]+$', description: Playback protocol such as webrtc, hls, or flv; defaults to unknown.}
+        event: {type: string, enum: [start, first_frame, rebuffer, error, ended, sample]}
+        startup_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000, description: Time from start to first frame; 0 on first_frame falls back to session age.}
+        rebuffer_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        stall_count: {type: integer, format: int64, minimum: 0, maximum: 100000, description: Stalls counted by a rebuffer event; 0 or omitted counts as 1.}
+        latency_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000, description: Latest playback latency sampled on sample or ended events.}
+        watched_ms: {type: integer, format: int64, minimum: 0, maximum: 86400000}
+        resolution: {type: string, maxLength: 32}
+        error: {type: string, maxLength: 256, description: Truncated to 256 bytes with control characters replaced by spaces.}
+    QoEReportAcceptedResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [accepted], properties: {accepted: {type: boolean, const: true}}}}}]}
+    QoEStreamSummary:
+      type: object
+      required: [stream_key, tenant, reports, cmcd_reports, sessions, unique_viewers, active_sessions, first_frames, first_frame_rate, startup_samples, startup_ms_total, startup_ms_avg, rebuffer_ms_total, stall_count, rebuffer_ratio, errors, latency_samples, latency_ms_total, latency_ms_avg, watch_ms_total, buffer_ms_avg, throughput_kbps_avg, last_update]
+      properties:
+        stream_key: {type: string}
+        tenant: {type: string, description: Quota tenant resolved from quota.tenants; default when no tenant matches.}
+        reports: {type: integer, format: int64, description: Accepted beacon reports in the range (lifetime when no range is given).}
+        cmcd_reports: {type: integer, format: int64, description: CMCD requests folded into aggregates.}
+        sessions: {type: integer, description: Sessions started in the range (lifetime counts every session observed, including evicted ones).}
+        unique_viewers: {type: integer, description: Distinct sessions seen in the range, including sessions that started earlier.}
+        active_sessions: {type: integer, description: Sessions that have not sent ended and last reported within 60 seconds before the range end; for lifetime queries, non-ended retained sessions.}
+        first_frames: {type: integer}
+        first_frame_rate: {type: number, description: First frames divided by sessions, rounded to one decimal.}
+        startup_samples: {type: integer, format: int64}
+        startup_ms_total: {type: integer, format: int64}
+        startup_ms_avg: {type: number, description: Mean startup time of first_frame events, rounded to one decimal.}
+        rebuffer_ms_total: {type: integer, format: int64}
+        stall_count: {type: integer, format: int64}
+        rebuffer_ratio: {type: number, description: Rebuffer milliseconds divided by watched plus rebuffer milliseconds, rounded to one decimal.}
+        errors: {type: integer}
+        latency_samples: {type: integer, format: int64}
+        latency_ms_total: {type: integer, format: int64}
+        latency_ms_avg: {type: number, description: Mean of each session's latest latency sample, rounded to one decimal.}
+        watch_ms_total: {type: integer, format: int64}
+        buffer_ms_avg: {type: number, description: Mean buffer length from CMCD bl samples in milliseconds, rounded to one decimal.}
+        throughput_kbps_avg: {type: number, description: Mean measured throughput from CMCD mtp samples, rounded to one decimal.}
+        protocols: {type: object, additionalProperties: {type: integer}, description: Sessions per playback protocol.}
+        last_update: {type: string, format: date-time}
+    QoESummary:
+      type: object
+      required: [total_reports, streams]
+      properties:
+        total_reports: {type: integer, format: int64, description: Accepted beacon and CMCD reports in the range; lifetime reports since process start when no range is given.}
+        from: {type: string, format: date-time, description: Range start; present only for ranged queries.}
+        to: {type: string, format: date-time, description: Range end; present only for ranged queries.}
+        streams: {type: array, items: {$ref: '#/components/schemas/QoEStreamSummary'}}
+    QoESummaryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/QoESummary'}}}]}
+    TimelineEvent:
+      type: object
+      required: [seq, time, event]
+      properties: {seq: {type: integer, format: int64, description: Monotonic process-local sequence.}, time: {type: string, format: date-time}, event: {type: string, enum: [on_analysis, on_moderation, on_alarm, on_alarm_enriched, on_aigc, on_capture, on_transcript, on_highlight]}, stream_key: {type: string}, protocol: {type: string}, extra: {type: object, description: Redacted event payload, omitted when truncated.}, truncated: {type: boolean}}
+    EventTimeline:
+      type: object
+      required: [events, count, limit]
+      properties:
+        events: {type: array, items: {$ref: '#/components/schemas/TimelineEvent'}}
+        count: {type: integer}
+        limit: {type: integer}
+    EventTimelineResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/EventTimeline'}}}]}
     AuditEntry:
       type: object
       required: [time, request_id, principal, role, action, resource, result]
@@ -2579,7 +3561,53 @@ components:
     AuditResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: array, items: {$ref: '#/components/schemas/AuditEntry'}}}}]}
     SecurityStatus:
       type: object
-      properties: {legacy_bearer_configured: {type: boolean}, tokens: {type: array, items: {type: object, properties: {name: {type: string}, role: {type: string}}}}, console_configured: {type: boolean}, console_role: {type: string}, audit_enabled: {type: boolean}, audit_entries: {type: integer}, audit_events_total: {type: integer, format: int64}, audit_persistence: {$ref: '#/components/schemas/AuditPersistenceStatus'}}
+      properties: {legacy_bearer_configured: {type: boolean}, tokens: {type: array, items: {type: object, properties: {name: {type: string}, role: {type: string}}}}, console_configured: {type: boolean}, console_role: {type: string}, audit_enabled: {type: boolean}, audit_entries: {type: integer}, audit_events_total: {type: integer, format: int64}, audit_persistence: {$ref: '#/components/schemas/AuditPersistenceStatus'}, api_keys_enabled: {type: boolean, description: True when api.auth.state_path is configured and API key authentication is available.}, api_keys_active: {type: integer, description: Active API keys visible to the calling principal.}, mfa_enabled: {type: boolean, description: api.auth.mfa.enabled.}, mfa_enrolled: {type: boolean, description: The console principal completed TOTP enrollment.}, oidc_enabled: {type: boolean}, oidc_issuer: {type: string, description: Configured OIDC issuer; omitted when single sign-on is disabled.}}
+    APIKeyView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        token_prefix: {type: string, description: Display prefix of the stored token; the full token is only returned once at creation.}
+        role: {type: string, enum: [viewer, operator, admin]}
+        scopes: {type: array, items: {type: string}, description: Permission scopes narrowing the role; empty means the role's full permissions.}
+        tenant: {type: string, description: Quota tenant bound to the key.}
+        created_at: {type: string, format: date-time}
+        created_by: {type: string}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        last_used_at: {type: string, format: date-time}
+        active: {type: boolean, description: Not revoked and not expired at the server clock.}
+    APIKeyListResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, max_keys, keys], properties: {enabled: {type: boolean}, max_keys: {type: integer}, keys: {type: array, items: {$ref: '#/components/schemas/APIKeyView'}}}}}}]}
+    APIKeyCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        role: {type: string, enum: [viewer, operator, admin], default: viewer}
+        scopes: {type: array, items: {type: string}}
+        tenant: {type: string}
+        expires_in: {type: string, description: Go duration string such as 720h; must be positive and at most 87600h.}
+    APIKeyCreateResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [token, key], properties: {token: {type: string, description: Bearer token returned exactly once.}, key: {$ref: '#/components/schemas/APIKeyView'}}}}}]}
+    APIKeyRevokeResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [id, revoked], properties: {id: {type: string}, revoked: {type: boolean}}}}}]}
+    MFAStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, enrolled, pending, recovery_codes_remaining], properties: {enabled: {type: boolean}, enrolled: {type: boolean}, pending: {type: boolean}, activated_at: {type: string, format: date-time}, recovery_codes_remaining: {type: integer}, issuer: {type: string}}}}}]}
+    MFAEnrollResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [secret, otpauth_url], properties: {secret: {type: string, description: Base32 TOTP secret; shown only while enrollment is pending.}, otpauth_url: {type: string}}}}}]}
+    MFACodeRequest: {type: object, additionalProperties: false, required: [code], properties: {code: {type: string, description: TOTP code or single-use recovery code; trimmed and required.}}}
+    MFAActivateResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled, recovery_codes], properties: {enabled: {type: boolean}, recovery_codes: {type: array, items: {type: string}, description: Single-use recovery codes returned exactly once.}}}}}]}
+    MFAEnabledResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [enabled], properties: {enabled: {type: boolean}}}}}]}
+    TenantSummary:
+      type: object
+      properties:
+        name: {type: string}
+        stream_pattern: {type: string, description: Stream-key pattern selecting the tenant.}
+        limits: {$ref: '#/components/schemas/QuotaTenantStatus/properties/limits'}
+        usage: {$ref: '#/components/schemas/QuotaTenantStatus/properties/usage'}
+        counters: {$ref: '#/components/schemas/QuotaTenantStatus/properties/counters'}
+        tokens: {type: array, items: {type: string}, description: Management token names bound to the tenant.}
+        api_keys: {type: integer, description: API keys bound to the tenant.}
+        audit_entries: {type: integer, description: Audit entries recorded for the tenant.}
+        billing: {$ref: '#/components/schemas/BillingSummary'}
+    TenantsResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [tenants], properties: {tenants: {type: array, items: {$ref: '#/components/schemas/TenantSummary'}}}}}}]}
     AuditPersistenceStatus:
       type: object
       required: [enabled, healthy, write_failures_total]
@@ -2642,6 +3670,33 @@ components:
     DVRMetrics: {type: object, properties: {segments_written: {type: integer}, segment_bytes: {type: integer}, write_retries: {type: integer}, write_failures: {type: integer}, cleanup_deleted: {type: integer}, cleanup_bytes: {type: integer}, cleanup_failures: {type: integer}}}
     DVRStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, properties: {enabled: {type: boolean}, sessions: {type: array, items: {$ref: '#/components/schemas/DVRSession'}}, storage: {$ref: '#/components/schemas/DVRStorageHealth'}, metrics: {$ref: '#/components/schemas/DVRMetrics'}}}}}]}
     DVRSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/DVRSession'}}}]}
+    ReplaySharePolicy: {type: object, properties: {enabled: {type: boolean}, default_ttl_seconds: {type: integer, format: int64}, max_ttl_seconds: {type: integer, format: int64}}}
+    ReplayLibraryItem: {allOf: [{$ref: '#/components/schemas/Recording'}, {type: object, properties: {active_shares: {type: integer}}}]}
+    ReplayLibrary: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/ReplayLibraryItem'}}, share: {$ref: '#/components/schemas/ReplaySharePolicy'}}}
+    ReplayLibraryResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayLibrary'}}}]}
+    ReplayShareRequest:
+      type: object
+      required: [recording_id]
+      properties:
+        recording_id: {type: string, description: Completed recording ID to share.}
+        ttl_seconds: {type: integer, minimum: 0, description: Link lifetime in seconds; 0 or omitted uses record.share.default_ttl. Otherwise it must be between 30 and record.share.max_ttl.}
+    ReplayShare:
+      type: object
+      required: [id, recording_id, state, created_at, expires_at]
+      properties:
+        id: {type: string}
+        recording_id: {type: string}
+        token: {type: string, description: "Signed link token used in the public replay routes; omitted from public responses."}
+        state: {type: string, enum: [active, expired, revoked]}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        revoked_at: {type: string, format: date-time}
+        created_by: {type: string}
+        page_url: {type: string, description: Relative public replay page URL.}
+        media_url: {type: string, description: Relative public replay media URL.}
+    ReplayShareResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayShare'}}}]}
+    ReplayShareList: {type: object, properties: {shares: {type: array, items: {$ref: '#/components/schemas/ReplayShare'}}, share: {$ref: '#/components/schemas/ReplaySharePolicy'}}}
+    ReplayShareListResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ReplayShareList'}}}]}
     GBError: {type: object, required: [error], properties: {error: {type: string}}}
     GBStatus: {type: object, required: [status], properties: {status: {type: string}}}
     GBChannel: {type: object, properties: {channel_id: {type: string}, name: {type: string}, manufacturer: {type: string}, status: {type: string}, ptz_type: {type: integer}, latitude: {type: number}, longitude: {type: number}}}
@@ -2752,19 +3807,65 @@ components:
         generator: {type: string, maxLength: 256}
         provider: {type: string, maxLength: 256}
         content_id: {type: string, maxLength: 256}
+        template: {type: string, maxLength: 256, description: Canonical disclosure template identifier, for example eu-ai-act-art50.}
+        disclosure: {type: string, maxLength: 256, description: Explicit disclosure text shown in overlays, playlist metadata, and webhook state.}
+        gb45438: {$ref: '#/components/schemas/AIGCGB45438Override'}
+    AIGCGB45438Override:
+      type: object
+      description: Optional GB 45438 field overrides attached to a declaration. Empty fields fall back to values derived from the declaration.
+      properties:
+        Label: {type: string, maxLength: 256}
+        ContentProducer: {type: string, maxLength: 256}
+        ProduceID: {type: string, maxLength: 256}
+        ReservedCode1: {type: string, maxLength: 256}
+        ContentPropagator: {type: string, maxLength: 256}
+        PropagateID: {type: string, maxLength: 256}
+        ReservedCode2: {type: string, maxLength: 256}
+    AIGCGB45438Metadata:
+      type: object
+      description: Seven-field AIGC metadata object shaped after GB 45438-2025 Appendix E. All seven fields are always emitted; the standard text is not verified and Label values are not enumerated, so this is a metadata layout, not a compliance certification.
+      required: [Label, ContentProducer, ProduceID, ReservedCode1, ContentPropagator, PropagateID, ReservedCode2]
+      properties:
+        Label: {type: string, maxLength: 256}
+        ContentProducer: {type: string, maxLength: 256}
+        ProduceID: {type: string, maxLength: 256}
+        ReservedCode1: {type: string, maxLength: 256}
+        ContentPropagator: {type: string, maxLength: 256}
+        PropagateID: {type: string, maxLength: 256}
+        ReservedCode2: {type: string, maxLength: 256}
+    AIGCGB45438Document:
+      type: object
+      description: GB 45438 export layout written to recording sidecars, capture artifacts, and gb45438 fMP4 emsg data.
+      required: [AIGC]
+      properties:
+        AIGC: {$ref: '#/components/schemas/AIGCGB45438Metadata'}
+    AIGCTemplate:
+      type: object
+      required: [id, regulation, description, label, disclosure]
+      properties:
+        id: {type: string, example: eu-ai-act-art50}
+        regulation: {type: string, example: EU AI Act Article 50}
+        description: {type: string}
+        label: {type: string, example: AI-generated}
+        disclosure: {type: string, example: This content has been artificially generated or manipulated.}
     AIGCState:
       type: object
-      description: Declared and inbound AIGC label state for one stream.
+      description: Declared and inbound AIGC label state for one stream, plus C2PA manifest presence detection.
       properties:
         declared: {$ref: '#/components/schemas/AIGCMetadata'}
         declared_by: {type: string, enum: [api, publish]}
         declared_at: {type: string, format: date-time}
+        format: {type: string, enum: [liveforge, gb45438], description: Export layout of the declaration.}
         implicit: {type: boolean}
         injected: {type: integer}
         last_injected_dts_ms: {type: integer, format: int64}
         inbound: {$ref: '#/components/schemas/AIGCMetadata'}
         inbound_at: {type: string, format: date-time}
         inbound_dts_ms: {type: integer, format: int64}
+        inbound_format: {type: string, enum: [liveforge, gb45438], description: Detected layout of the inbound label.}
+        inbound_c2pa: {type: boolean, description: A C2PA manifest store was present in publisher keyframe SEI; presence only, not parsed or validated.}
+        inbound_c2pa_at: {type: string, format: date-time}
+        inbound_c2pa_dts_ms: {type: integer, format: int64}
     StreamAIGC:
       type: object
       properties:
@@ -2778,18 +3879,24 @@ components:
         implicit_sei: {type: boolean}
         sei_interval: {type: string}
         publish_params: {type: boolean}
+        format: {type: string, enum: [liveforge, gb45438]}
         declared_streams: {type: integer}
         inbound_streams: {type: integer}
+        c2pa_streams: {type: integer, description: Streams where a C2PA manifest store was detected in keyframe SEI.}
         injected_total: {type: integer, format: int64}
         streams: {type: array, items: {$ref: '#/components/schemas/StreamAIGC'}}
     AIGCDeclaration:
       type: object
       additionalProperties: false
+      description: 'Declaration body for PUT /api/v1/aigc/streams/{streamKey}; unknown fields and bodies over 4 KiB are rejected. An unknown template returns 400 with {"error": "unknown AIGC template"}.'
       properties:
         label: {type: string, maxLength: 256}
         generator: {type: string, maxLength: 256}
         provider: {type: string, maxLength: 256}
         content_id: {type: string, maxLength: 256}
+        template: {type: string, maxLength: 256, description: Disclosure template identifier; fills label and disclosure when those are empty.}
+        disclosure: {type: string, maxLength: 256}
+        gb45438: {$ref: '#/components/schemas/AIGCGB45438Override'}
     PrivacyStatus:
       type: object
       properties:
@@ -2842,6 +3949,7 @@ components:
             max_analyze_sessions: {type: integer}
             max_voice_calls: {type: integer}
             max_capture_bytes: {type: integer, format: int64}
+            max_restream_destinations: {type: integer}
         usage:
           type: object
           description: Live admissions plus rolling-window cost metrics.
@@ -2874,6 +3982,7 @@ components:
             rejected_analyze: {type: integer}
             rejected_voice: {type: integer}
             rejected_capture: {type: integer}
+            rejected_restream: {type: integer}
     ClusterPeerSyncStatus:
       type: object
       properties:
@@ -2935,6 +4044,201 @@ components:
         rejected_analyze: {type: integer}
         rejected_voice: {type: integer}
         rejected_capture: {type: integer}
+        rejected_restream: {type: integer}
+    RestreamStatusResponse:
+      type: object
+      description: Restream destinations and active pushes. Disabled restream returns enabled=false with empty lists.
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string, description: Default glob applied to publishing stream keys. A bare * matches every stream.}
+        max_destinations_per_stream: {type: integer}
+        rejected_streams: {type: integer, format: int64, description: Publishing streams rejected by tenant restream destination quota.}
+        destinations: {type: array, items: {$ref: '#/components/schemas/RestreamDestinationStatus'}}
+        pushes: {type: array, items: {$ref: '#/components/schemas/RestreamPushStatus'}}
+        truncated: {type: boolean, description: True when more than 256 pushes are active and the list was cut.}
+    RestreamDestinationStatus:
+      type: object
+      properties:
+        name: {type: string}
+        preset: {type: string, enum: [custom, youtube, twitch, facebook]}
+        protocol: {type: string, enum: [rtmp, rtmps, srt]}
+        endpoint: {type: string, description: Redacted primary endpoint; the path and query are replaced with ***.}
+        stream_pattern: {type: string}
+        dub: {type: string, description: Canonical language tag when the destination receives an AI-dubbed companion stream.}
+        enabled: {type: boolean}
+        backup_count: {type: integer}
+        failover_after: {type: integer}
+        active_pushes: {type: integer}
+        connected_pushes: {type: integer}
+        consecutive_failures: {type: integer}
+        reconnects: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded, redacted last error.}
+        last_success_at: {type: string, format: date-time}
+        last_failure_at: {type: string, format: date-time}
+    RestreamPushStatus:
+      type: object
+      properties:
+        destination: {type: string}
+        stream_key: {type: string, description: Redacted source stream key.}
+        protocol: {type: string, enum: [rtmp, rtmps, srt]}
+        endpoint: {type: string, description: Redacted current target endpoint.}
+        state: {type: string, enum: [connecting, connected, reconnecting]}
+        target_index: {type: integer, description: Index into the destination's primary and backup URLs.}
+        started_at: {type: string, format: date-time}
+        connected_at: {type: string, format: date-time}
+        reconnects: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded, redacted last error.}
+    PlayoutStatusResponse:
+      type: object
+      description: Playout module settings and channel states. Disabled playout returns enabled=false with channels in state disabled.
+      properties:
+        enabled: {type: boolean}
+        media_dir: {type: string}
+        ffmpeg_path: {type: string}
+        publish_base_url: {type: string}
+        restart_delay_ms: {type: integer, format: int64}
+        epg_window_seconds: {type: integer, format: int64}
+        running: {type: integer, description: Number of channels with a running ffmpeg process.}
+        channels: {type: array, items: {$ref: '#/components/schemas/PlayoutChannelStatus'}}
+    PlayoutChannelStatus:
+      type: object
+      properties:
+        name: {type: string}
+        stream_key: {type: string}
+        enabled: {type: boolean}
+        loop: {type: boolean}
+        state: {type: string, enum: [disabled, stopped, scheduled, running, restarting, finished]}
+        anchor: {type: string, format: date-time, description: Start of the repeating schedule; re-anchored on every launch so the EPG matches the airing item.}
+        item_index: {type: integer, description: Current playlist item index, or -1 when no item is airing.}
+        item_count: {type: integer}
+        current: {oneOf: [{$ref: '#/components/schemas/PlayoutProgram'}, {type: 'null'}]}
+        next: {oneOf: [{$ref: '#/components/schemas/PlayoutProgram'}, {type: 'null'}]}
+        pid: {type: integer, description: ffmpeg process ID while running.}
+        started_at: {type: string, format: date-time}
+        restarts: {type: integer, format: int64}
+        switches: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded last ffmpeg or item resolution error.}
+    PlayoutProgram:
+      type: object
+      properties:
+        channel: {type: string}
+        stream_key: {type: string}
+        title: {type: string}
+        description: {type: string}
+        source: {type: string, enum: [file, recording, dvr]}
+        item_index: {type: integer}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+    BillingUsage:
+      type: object
+      properties:
+        publisher_seconds: {type: integer, format: int64}
+        subscriber_seconds: {type: integer, format: int64}
+        voice_seconds: {type: integer, format: int64}
+        analyze_bytes: {type: integer, format: int64}
+        capture_bytes: {type: integer, format: int64}
+    BillingCharge:
+      type: object
+      properties:
+        quantity: {type: integer, format: int64, description: Metered quantity in seconds or bytes.}
+        included: {type: integer, format: int64, description: Plan allowance in the same unit.}
+        billable: {type: integer, format: int64, description: 'max(quantity - included, 0).'}
+        micros: {type: integer, format: int64, description: Charge in micros, rounded down.}
+    BillingCharges:
+      type: object
+      properties:
+        publisher_hours: {$ref: '#/components/schemas/BillingCharge'}
+        subscriber_hours: {$ref: '#/components/schemas/BillingCharge'}
+        voice_hours: {$ref: '#/components/schemas/BillingCharge'}
+        analyze_gib: {$ref: '#/components/schemas/BillingCharge'}
+        capture_gib: {$ref: '#/components/schemas/BillingCharge'}
+    BillingStatement:
+      type: object
+      properties:
+        tenant: {type: string}
+        plan: {type: string}
+        base_fee_micros: {type: integer, format: int64}
+        usage: {$ref: '#/components/schemas/BillingUsage'}
+        charges: {$ref: '#/components/schemas/BillingCharges'}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
+    BillingTotals:
+      type: object
+      properties:
+        base_fee_micros: {type: integer, format: int64}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
+    BillingPeriodView:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        currency: {type: string}
+        timezone: {type: string}
+        period: {type: string, description: Billing period in YYYY-MM form.}
+        start: {type: string, format: date-time}
+        end: {type: string, format: date-time}
+        current: {type: boolean}
+        statements: {type: array, items: {$ref: '#/components/schemas/BillingStatement'}}
+        totals: {$ref: '#/components/schemas/BillingTotals'}
+    BillingPlan:
+      type: object
+      properties:
+        name: {type: string}
+        base_fee_micros: {type: integer, format: int64}
+        included_publisher_hours: {type: integer, format: int64}
+        included_subscriber_hours: {type: integer, format: int64}
+        included_voice_hours: {type: integer, format: int64}
+        included_analyze_gib: {type: integer, format: int64}
+        included_capture_gib: {type: integer, format: int64}
+        publisher_hour_micros: {type: integer, format: int64}
+        subscriber_hour_micros: {type: integer, format: int64}
+        voice_hour_micros: {type: integer, format: int64}
+        analyze_gib_micros: {type: integer, format: int64}
+        capture_gib_micros: {type: integer, format: int64}
+    BillingTenantBinding:
+      type: object
+      properties:
+        tenant: {type: string}
+        plan: {type: string}
+    BillingPersistStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        healthy: {type: boolean}
+        last_saved_at: {type: string, format: date-time}
+        last_error: {type: string}
+    BillingStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        currency: {type: string}
+        timezone: {type: string}
+        default_plan: {type: string}
+        current_period: {type: string}
+        period_start: {type: string, format: date-time}
+        period_end: {type: string, format: date-time}
+        plans: {type: array, items: {$ref: '#/components/schemas/BillingPlan'}}
+        tenants: {type: array, items: {$ref: '#/components/schemas/BillingTenantBinding'}}
+        history_periods: {type: array, items: {type: string}}
+        history_limit: {type: integer}
+        persist: {$ref: '#/components/schemas/BillingPersistStatus'}
+    BillingSummary:
+      type: object
+      properties:
+        currency: {type: string}
+        period: {type: string}
+        plan: {type: string}
+        usage: {$ref: '#/components/schemas/BillingUsage'}
+        base_fee_micros: {type: integer, format: int64}
+        usage_micros: {type: integer, format: int64}
+        total_micros: {type: integer, format: int64}
+    PlayoutEPGResponse:
+      type: object
+      properties:
+        from: {type: string, format: date-time}
+        to: {type: string, format: date-time}
+        truncated: {type: boolean, description: True when more than 4096 programs overlap the window.}
+        programs: {type: array, items: {$ref: '#/components/schemas/PlayoutProgram'}}
     ModerationHit:
       type: object
       properties:
@@ -2986,6 +4290,47 @@ components:
         failed: {type: integer, format: int64}
         rejected: {type: integer, format: int64}
         quota_rejects: {type: integer, format: int64}
+        last_error: {type: string, description: Bounded failure diagnostic.}
+    Highlight:
+      type: object
+      description: One automatic highlight clip. Window bounds are the requested media DTS window of a rewind clip and are omitted for live clips, including a rewind that fell back to a live clip.
+      properties:
+        id: {type: string, pattern: '^hl_[0-9a-f]{16}$'}
+        stream_key: {type: string}
+        state: {type: string, enum: [pending, ready, failed]}
+        trigger: {type: string, enum: [analysis, moderation, alarm]}
+        event_type: {type: string}
+        label: {type: string}
+        text: {type: string, description: Bounded trigger text.}
+        confidence: {type: number}
+        window_start_ms: {type: integer, format: int64}
+        window_end_ms: {type: integer, format: int64}
+        capture_id: {type: string, pattern: '^cap_[0-9a-f]{16}$'}
+        content_path: {type: string}
+        size_bytes: {type: integer, format: int64}
+        duration_ms: {type: integer, format: int64}
+        truncated: {type: boolean, description: Present and true when a ready clip covers only part of the requested window.}
+        created_at: {type: string, format: date-time}
+        completed_at: {type: string, format: date-time}
+        error: {type: string, description: Bounded failure reason.}
+    HighlightStatus:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        events: {type: array, items: {type: string}}
+        rewind: {type: boolean}
+        workers: {type: integer}
+        queue_size: {type: integer}
+        queue_depth: {type: integer}
+        active_jobs: {type: integer, format: int64}
+        retained: {type: integer}
+        triggered: {type: integer, format: int64}
+        ready: {type: integer, format: int64}
+        failed: {type: integer, format: int64}
+        dropped: {type: integer, format: int64}
+        skipped: {type: integer, format: int64}
+        live_fallbacks: {type: integer, format: int64, description: Rewind jobs that recorded a live clip because the DVR did not retain the window.}
         last_error: {type: string, description: Bounded failure diagnostic.}
     SubtitleCue:
       type: object
@@ -3068,6 +4413,32 @@ components:
         confidence: {type: number}
         source: {type: string}
         received_at: {type: string, format: date-time}
+    TranscriptChapter:
+      type: object
+      required: [start_ms, end_ms, title]
+      additionalProperties: false
+      properties:
+        id: {type: string, maxLength: 128, description: Optional chapter ID; generated as ch_N when omitted.}
+        start_ms: {type: integer, format: int64, minimum: 0}
+        end_ms: {type: integer, format: int64}
+        title: {type: string, maxLength: 256}
+        summary: {type: string, maxLength: 2048}
+    TranscriptInsightInput:
+      type: object
+      additionalProperties: false
+      properties:
+        summary: {type: string, maxLength: 16384}
+        language: {type: string, maxLength: 32}
+        chapters: {type: array, maxItems: 200, items: {$ref: '#/components/schemas/TranscriptChapter'}}
+    TranscriptInsight:
+      type: object
+      properties:
+        stream_key: {type: string}
+        language: {type: string}
+        summary: {type: string}
+        chapters: {type: array, items: {$ref: '#/components/schemas/TranscriptChapter'}}
+        source: {type: string}
+        updated_at: {type: string, format: date-time}
     TranscriptResult:
       type: object
       properties:
@@ -3075,12 +4446,22 @@ components:
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
         total: {type: integer}
         truncated: {type: boolean}
+        insight: {$ref: '#/components/schemas/TranscriptInsight'}
+    TranscriptSearchResult:
+      type: object
+      properties:
+        query: {type: string}
+        total: {type: integer}
+        count: {type: integer}
+        truncated: {type: boolean}
+        results: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
     TranscriptExport:
       type: object
-      description: One stream's retained transcript in export form.
+      description: One stream's retained transcript in export form, including the insight when one exists.
       properties:
         stream_key: {type: string}
         segments: {type: array, items: {$ref: '#/components/schemas/TranscriptSegmentRecord'}}
+        insight: {$ref: '#/components/schemas/TranscriptInsight'}
     TranscriptStatus:
       type: object
       properties:
@@ -3089,6 +4470,7 @@ components:
         from_analysis: {type: boolean}
         streams: {type: integer}
         segments: {type: integer}
+        insights: {type: integer}
         accepted: {type: integer, format: int64}
         dropped: {type: integer, format: int64}
         redacted: {type: integer, format: int64}
@@ -3148,3 +4530,116 @@ components:
     GBLabSessionResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/GBLabSessionView'}}}]}
     WHEPFeedStatus: {type: object, required: [generation, cursor, mode, state, first_media_wait_ms, updated_at, expected_video, expected_audio], properties: {generation: {type: integer, format: int64}, cursor: {type: integer, format: int64}, mode: {type: string, enum: [live, realtime]}, state: {type: string, enum: [waiting_keyframe, playing, no_media_input, media_stalled, codec_mismatch, sample_write_failed, generation_ended, closed]}, first_media_at: {type: string, format: date-time, description: Time of the first successfully emitted audio or video sample.}, first_media_wait_ms: {type: integer, format: int64, minimum: 0, description: Stable delay from feed status creation to the first successfully emitted audio or video sample; zero before the first sample.}, last_video_at: {type: string, format: date-time, description: Last successfully emitted video sample for this feed.}, last_audio_at: {type: string, format: date-time, description: Last successfully emitted audio sample for this feed.}, updated_at: {type: string, format: date-time}, expected_video: {type: boolean}, expected_audio: {type: boolean}, video_frames: {type: integer, format: int64}, audio_frames: {type: integer, format: int64}, dropped_video: {type: integer, format: int64, description: Dropped frames for the negotiated video track only.}, dropped_audio: {type: integer, format: int64, description: Dropped frames for the negotiated audio track only.}, source_overwrites: {type: integer, format: int64, description: Source-ring positions lost during overwrite recovery; mixed source positions are not classified as video or audio drops.}, rtp_packets_sent: {type: integer, format: int64, description: RTP packets successfully written by the PeerConnection interceptor for this feed; session close captures one final monotonic snapshot.}, rtp_bytes_sent: {type: integer, format: int64, description: RTP header plus payload bytes successfully written for this feed; session close captures one final monotonic snapshot.}, rtcp_packets_received: {type: integer, format: int64, description: Valid RTCP packets read by the outbound track sender; session close captures one final monotonic snapshot.}, last_error: {type: string, description: Bounded terminal media error}}}
     WHEPSessionStatusResponse: {type: object, required: [session_id, stream_key, role, feed], properties: {session_id: {type: string, description: Subscriber ID shown by management APIs and lifecycle events. It is not the session URL token and returns 404 when used in a /webrtc/session URL.}, stream_key: {type: string}, role: {type: string, enum: [whep]}, layer: {type: string, description: Selected Simulcast RID; omitted for ordinary streams.}, feed: {$ref: '#/components/schemas/WHEPFeedStatus'}}}
+    NotifyTestRequest:
+      type: object
+      additionalProperties: false
+      description: Address either a configured endpoint by index or an unsaved endpoint by url. index cannot be combined with url, format, secret, or timeout.
+      properties:
+        index: {type: integer, minimum: 0, description: Index into notify.http.endpoints from the active configuration.}
+        url: {type: string, description: Absolute http or https webhook URL for an unsaved endpoint.}
+        format: {type: string, enum: [json, slack, feishu, dingtalk, wecom], default: json, description: Payload template; defaults to json.}
+        secret: {type: string, writeOnly: true, description: Signing secret for feishu/dingtalk (and the X-Signature body HMAC).}
+        timeout: {type: string, description: Delivery timeout as a Go duration such as 5s; greater than 0s and at most 30s, defaults to 5s.}
+    NotifyTestResponse:
+      type: object
+      required: [delivered, latency_ms, format, target]
+      properties:
+        delivered: {type: boolean, description: True only for a 2xx response without a platform error envelope.}
+        status: {type: integer, description: HTTP status returned by the endpoint; omitted when no response was received.}
+        latency_ms: {type: integer, format: int64, description: Attempt duration in milliseconds.}
+        format: {type: string, enum: [json, slack, feishu, dingtalk, wecom]}
+        target: {type: string, description: Redacted endpoint target used for logs and results; never includes the URL query.}
+        error: {type: string, description: Failure reason such as timeout, HTTP status, or platform error code; omitted on success.}
+    ChatMessage:
+      type: object
+      required: [id, stream_key, kind, text, created_at]
+      properties:
+        id: {type: string, description: Message ID starting with msg_.}
+        stream_key: {type: string}
+        kind: {type: string, enum: [chat, bot, system]}
+        name: {type: string, description: Display name; omitted when empty.}
+        text: {type: string, description: Cleaned and privacy-redacted message text.}
+        created_at: {type: string, format: date-time}
+    ChatProduct:
+      type: object
+      required: [title, pinned_at]
+      properties:
+        id: {type: string, maxLength: 64}
+        title: {type: string, maxLength: 128}
+        price: {type: string, maxLength: 32}
+        url: {type: string, format: uri, maxLength: 2048}
+        image_url: {type: string, format: uri, maxLength: 2048}
+        pinned_at: {type: string, format: date-time}
+    ChatProductRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        id: {type: string, maxLength: 64}
+        title: {type: string, minLength: 1, maxLength: 128}
+        price: {type: string, maxLength: 32}
+        url: {type: string, format: uri, maxLength: 2048, description: Absolute http or https URL.}
+        image_url: {type: string, format: uri, maxLength: 2048, description: Absolute http or https URL.}
+    ChatPostRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 4096, description: Non-empty UTF-8 text; privacy-redacted before broadcast.}
+        name: {type: string, maxLength: 256, description: Display name bounded by chat.max_name_bytes; defaults to LiveForge Bot for bot messages.}
+        kind: {type: string, enum: [bot, system], default: bot}
+    ChatTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [stream_key]
+      properties:
+        stream_key: {type: string, maxLength: 256}
+        ttl_seconds: {type: integer, minimum: 0, maximum: 86400, default: 3600, description: Lifetime in seconds; 0 or omitted uses 3600, otherwise 30..86400.}
+    ChatToken:
+      type: object
+      required: [token, stream_key, action, expires_at, expires_in]
+      properties:
+        token: {type: string, description: HS256 JWT carrying sub=stream_key and action=chat.}
+        stream_key: {type: string}
+        action: {type: string, const: chat}
+        expires_at: {type: string, format: date-time}
+        expires_in: {type: integer, description: Lifetime in seconds.}
+    ChatStatus:
+      type: object
+      required: [enabled, stream_pattern, access, moderation, announce_highlights, rooms, clients, accepted, bot_messages, rate_limited, rejected, blocked, redacted, moderation_errors, deleted, dropped, likes, connections_rejected]
+      properties:
+        enabled: {type: boolean}
+        stream_pattern: {type: string}
+        access: {type: string, enum: [open, signed]}
+        moderation: {type: boolean, description: True when chat.moderation.endpoint is configured.}
+        announce_highlights: {type: boolean}
+        rooms: {type: integer}
+        clients: {type: integer}
+        accepted: {type: integer, format: int64}
+        bot_messages: {type: integer, format: int64}
+        rate_limited: {type: integer, format: int64}
+        rejected: {type: integer, format: int64}
+        blocked: {type: integer, format: int64}
+        redacted: {type: integer, format: int64}
+        moderation_errors: {type: integer, format: int64}
+        deleted: {type: integer, format: int64}
+        dropped: {type: integer, format: int64, description: Broadcast frames discarded because a client send queue was full.}
+        likes: {type: integer, format: int64}
+        connections_rejected: {type: integer, format: int64}
+        last_error: {type: string, description: Latest asynchronous moderation or publish failure; omitted when none.}
+    ChatRoom:
+      type: object
+      required: [stream_key, viewers, likes, product, messages]
+      properties:
+        stream_key: {type: string}
+        viewers: {type: integer}
+        likes: {type: integer, format: int64}
+        product: {oneOf: [{$ref: '#/components/schemas/ChatProduct'}, {type: 'null'}]}
+        messages: {type: array, items: {$ref: '#/components/schemas/ChatMessage'}}
+    ChatStatusResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatStatus'}}}]}
+    ChatRoomResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatRoom'}}}]}
+    ChatMessageResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatMessage'}}}]}
+    ChatProductResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatProduct'}}}]}
+    ChatDeleteResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [deleted, id, stream_key], properties: {deleted: {type: boolean, const: true}, id: {type: string}, stream_key: {type: string}}}}}]}
+    ChatProductClearedResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {type: object, required: [cleared, stream_key], properties: {cleared: {type: boolean}, stream_key: {type: string}}}}}]}
+    ChatTokenResponse: {allOf: [{$ref: '#/components/schemas/ApiResponse'}, {type: object, properties: {data: {$ref: '#/components/schemas/ChatToken'}}}]}

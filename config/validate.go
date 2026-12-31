@@ -32,6 +32,9 @@ func Validate(cfg *Config) error {
 	if err := ValidateAuditConfig(cfg.API.Audit); err != nil {
 		return err
 	}
+	if err := ValidateAPIAuthConfig(cfg.API.Auth); err != nil {
+		return err
+	}
 	if err := ValidateAPIOAuthConfig(cfg.API.OAuth); err != nil {
 		return err
 	}
@@ -75,10 +78,31 @@ func Validate(cfg *Config) error {
 	if err := ValidateRecordConfig(cfg.Record); err != nil {
 		return err
 	}
+	if err := ValidateRecordStorage(cfg.Record, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if err := ValidateRecordShare(cfg.Record.Share); err != nil {
+		return err
+	}
+	if err := ValidateDVRStorage(cfg.DVR, cfg.Storage.S3); err != nil {
+		return err
+	}
 	if err := ValidateCaptureConfig(cfg.Capture); err != nil {
 		return err
 	}
 	if err := ValidateCaptureStorage(cfg.Capture, cfg.Storage.S3); err != nil {
+		return err
+	}
+	if cfg.Highlight.Enabled && !cfg.Capture.Enabled {
+		return fmt.Errorf("highlight requires capture to be enabled")
+	}
+	if cfg.Highlight.Enabled && cfg.Highlight.MaxClip > cfg.Capture.MaxClipDuration {
+		return fmt.Errorf("highlight.max_clip must not exceed capture.max_clip_duration")
+	}
+	if err := ValidateHighlightConfig(cfg.Highlight); err != nil {
+		return err
+	}
+	if err := ValidateChatConfig(cfg.Chat); err != nil {
 		return err
 	}
 	if err := ValidateAnalyzeConfig(cfg.Analyze); err != nil {
@@ -114,6 +138,15 @@ func Validate(cfg *Config) error {
 	if err := ValidateQuotaConfig(cfg.Quota); err != nil {
 		return err
 	}
+	if err := ValidateBillingConfig(cfg.Billing); err != nil {
+		return err
+	}
+	if err := ValidateRestreamConfig(cfg.Restream); err != nil {
+		return err
+	}
+	if err := ValidatePlayoutConfig(cfg.Playout); err != nil {
+		return err
+	}
 	if err := ValidateClusterPeersConfig(cfg.Cluster); err != nil {
 		return err
 	}
@@ -129,8 +162,17 @@ func Validate(cfg *Config) error {
 	if err := ValidateAIGCConfig(cfg.AIGC); err != nil {
 		return err
 	}
+	if err := ValidateNotifyConfig(cfg.Notify); err != nil {
+		return err
+	}
 	if cfg.Metrics.StreamDetailLimit < 0 {
 		return fmt.Errorf("metrics.stream_detail_limit must not be negative")
+	}
+	if err := ValidateLogFormat(cfg.Server.LogFormat); err != nil {
+		return err
+	}
+	if err := ValidateTracingConfig(cfg.Tracing); err != nil {
+		return err
 	}
 	for i, value := range cfg.Limits.RateLimit.TrustedProxies {
 		value = strings.TrimSpace(value)
@@ -217,6 +259,135 @@ func ValidateAPIOAuthConfig(cfg APIOAuthConfig) error {
 	return nil
 }
 
+// ValidateAPIAuthConfig checks management API auth settings, including the
+// self-service API key store, TOTP MFA, and OIDC console single sign-on.
+// Disabled features still validate configured values so a staged configuration
+// stays loadable only when it can be enabled safely.
+func ValidateAPIAuthConfig(cfg APIAuthConfig) error {
+	if cfg.StatePath != "" {
+		if err := validateStateFilePath("api.auth.state_path", cfg.StatePath); err != nil {
+			return err
+		}
+	}
+	if (cfg.APIKeys.Enabled || cfg.MFA.Enabled || cfg.OIDC.Enabled) && strings.TrimSpace(cfg.StatePath) == "" {
+		return fmt.Errorf("api.auth.state_path must be set when api.auth.api_keys, api.auth.mfa, or api.auth.oidc is enabled")
+	}
+	if cfg.APIKeys.MaxKeys < 0 || cfg.APIKeys.MaxKeys > 10000 {
+		return fmt.Errorf("api.auth.api_keys.max_keys must be between 0 and 10000")
+	}
+	if err := validateMFAConfig(cfg.MFA); err != nil {
+		return err
+	}
+	if err := ValidateOIDCConfig(cfg.OIDC); err != nil {
+		return err
+	}
+	for i, token := range cfg.Tokens {
+		if token.Tenant == "" {
+			continue
+		}
+		if token.Tenant != strings.TrimSpace(token.Tenant) || strings.ContainsAny(token.Tenant, "\t\n\r") {
+			return fmt.Errorf("api.auth.tokens[%d].tenant must not contain surrounding whitespace or control characters", i)
+		}
+		if len(token.Tenant) > 64 {
+			return fmt.Errorf("api.auth.tokens[%d].tenant must be at most 64 bytes", i)
+		}
+	}
+	return nil
+}
+
+func validateStateFilePath(field, raw string) error {
+	resolved, err := ResolveUserPath(raw)
+	if err != nil || strings.TrimSpace(resolved) == "" || filepath.Base(resolved) == "." || filepath.Base(resolved) == ".." || strings.HasSuffix(resolved, string(filepath.Separator)) {
+		return fmt.Errorf("%s must resolve to a file path", field)
+	}
+	return nil
+}
+
+func validateMFAConfig(cfg MFAConfig) error {
+	if cfg.Issuer == "" {
+		if cfg.Enabled {
+			return fmt.Errorf("api.auth.mfa.issuer must not be blank when api.auth.mfa.enabled is true")
+		}
+	} else {
+		if strings.TrimSpace(cfg.Issuer) == "" || cfg.Issuer != strings.TrimSpace(cfg.Issuer) {
+			return fmt.Errorf("api.auth.mfa.issuer must not be blank or contain surrounding whitespace")
+		}
+		if len(cfg.Issuer) > 64 {
+			return fmt.Errorf("api.auth.mfa.issuer must be at most 64 bytes")
+		}
+		for _, r := range cfg.Issuer {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("api.auth.mfa.issuer must not contain control characters")
+			}
+		}
+	}
+	if cfg.RecoveryCodes != 0 && (cfg.RecoveryCodes < 4 || cfg.RecoveryCodes > 20) {
+		return fmt.Errorf("api.auth.mfa.recovery_codes must be zero or between 4 and 20")
+	}
+	return nil
+}
+
+// ValidateOIDCConfig checks the console single sign-on settings. Disabled OIDC
+// still validates configured values so a staged configuration stays loadable
+// only when it can be enabled safely.
+func ValidateOIDCConfig(cfg OIDCConfig) error {
+	if cfg.Issuer == "" {
+		if cfg.Enabled {
+			return fmt.Errorf("api.auth.oidc.issuer must be set when api.auth.oidc.enabled is true")
+		}
+	} else {
+		u, err := url.Parse(cfg.Issuer)
+		https := err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := err == nil && strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (!https && !loopbackHTTP) {
+			return fmt.Errorf("api.auth.oidc.issuer must be an absolute https URL without query, fragment, or user info (http is allowed only for loopback development hosts)")
+		}
+	}
+	if cfg.Enabled && strings.TrimSpace(cfg.ClientID) == "" {
+		return fmt.Errorf("api.auth.oidc.client_id must be set when api.auth.oidc.enabled is true")
+	}
+	if cfg.RedirectURL != "" {
+		u, err := url.Parse(cfg.RedirectURL)
+		https := err == nil && strings.EqualFold(u.Scheme, "https") && u.Hostname() != ""
+		loopbackHTTP := err == nil && strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+		if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil || (!https && !loopbackHTTP) {
+			return fmt.Errorf("api.auth.oidc.redirect_url must be an absolute https URL without query, fragment, or user info (http is allowed only for loopback development hosts)")
+		}
+	}
+	for i, raw := range cfg.Scopes {
+		scope := strings.TrimSpace(raw)
+		if scope == "" || scope != raw || !validScopeToken(scope) {
+			return fmt.Errorf("api.auth.oidc.scopes[%d] must be a non-empty OAuth scope token", i)
+		}
+	}
+	if cfg.Enabled && cfg.UsernameClaim == "" && cfg.RoleClaim == "" && cfg.DefaultRole == "" && cfg.SessionTTL == 0 {
+		// Defaults fill these in when the config is loaded, so an enabled OIDC
+		// block only reaches this branch from a hand-built config; nothing to
+		// enforce here.
+		_ = cfg
+	}
+	for role, values := range cfg.RoleMapping {
+		if !validAPIRole(role) {
+			return fmt.Errorf("api.auth.oidc.role_mapping role %q must be viewer, operator, or admin", role)
+		}
+		if len(values) == 0 {
+			return fmt.Errorf("api.auth.oidc.role_mapping[%q] must list at least one claim value", role)
+		}
+		for _, value := range values {
+			if strings.TrimSpace(value) == "" {
+				return fmt.Errorf("api.auth.oidc.role_mapping[%q] contains a blank claim value", role)
+			}
+		}
+	}
+	if cfg.DefaultRole != "" && !validAPIRole(cfg.DefaultRole) {
+		return fmt.Errorf("api.auth.oidc.default_role must be viewer, operator, or admin")
+	}
+	if cfg.SessionTTL != 0 && (cfg.SessionTTL < 5*time.Minute || cfg.SessionTTL > 7*24*time.Hour) {
+		return fmt.Errorf("api.auth.oidc.session_ttl must be between 5m and 168h")
+	}
+	return nil
+}
+
 func validateResourceIdentifier(resource string) error {
 	u, err := url.Parse(resource)
 	if err != nil || (!strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")) || u.Host == "" {
@@ -255,6 +426,36 @@ func ValidateAuditConfig(cfg AuditConfig) error {
 		if err != nil || strings.TrimSpace(resolved) == "" || filepath.Base(resolved) == "." || filepath.Base(resolved) == ".." || strings.HasSuffix(resolved, string(filepath.Separator)) {
 			return fmt.Errorf("api.audit.path must resolve to a file path")
 		}
+	}
+	return ValidateAuditSIEMConfig(cfg.SIEM)
+}
+
+// ValidateAuditSIEMConfig checks the optional syslog forwarding settings. The
+// defaults are applied when the configuration is loaded, so an enabled sink
+// must carry a complete address block.
+func ValidateAuditSIEMConfig(cfg AuditSIEMConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if cfg.Network != "udp" && cfg.Network != "tcp" {
+		return fmt.Errorf("api.audit.siem.network must be udp or tcp")
+	}
+	host, port, err := net.SplitHostPort(cfg.Address)
+	if err != nil || strings.TrimSpace(host) == "" {
+		return fmt.Errorf("api.audit.siem.address must be host:port")
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("api.audit.siem.address must use a port between 1 and 65535")
+	}
+	if cfg.Format != "json" && cfg.Format != "cef" {
+		return fmt.Errorf("api.audit.siem.format must be json or cef")
+	}
+	if cfg.Timeout < 100*time.Millisecond || cfg.Timeout > 30*time.Second {
+		return fmt.Errorf("api.audit.siem.timeout must be between 100ms and 30s")
+	}
+	if cfg.QueueSize < 16 || cfg.QueueSize > 65536 {
+		return fmt.Errorf("api.audit.siem.queue_size must be between 16 and 65536")
 	}
 	return nil
 }
@@ -368,6 +569,80 @@ func ValidateTranscriptConfig(cfg TranscriptConfig) error {
 	return nil
 }
 
+// ValidateHighlightConfig checks the automatic highlight clip module. Disabled
+// highlight accepts any staged values.
+func ValidateHighlightConfig(cfg HighlightConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.StreamPattern) == "" {
+		return fmt.Errorf("highlight.stream_pattern must not be blank")
+	}
+	if len(cfg.Events) > 8 {
+		return fmt.Errorf("highlight.events must not exceed 8 entries")
+	}
+	for i, event := range cfg.Events {
+		switch strings.ToLower(strings.TrimSpace(event)) {
+		case "analysis", "moderation", "alarm":
+		default:
+			return fmt.Errorf("highlight.events[%d] must be analysis, moderation, or alarm", i)
+		}
+	}
+	if len(cfg.AnalysisTypes) > 32 {
+		return fmt.Errorf("highlight.analysis_types must not exceed 32 entries")
+	}
+	for i, value := range cfg.AnalysisTypes {
+		if strings.TrimSpace(value) == "" || len(value) > 64 {
+			return fmt.Errorf("highlight.analysis_types[%d] must be a non-blank value of at most 64 bytes", i)
+		}
+	}
+	if len(cfg.Labels) > 64 {
+		return fmt.Errorf("highlight.labels must not exceed 64 entries")
+	}
+	for i, value := range cfg.Labels {
+		if strings.TrimSpace(value) == "" || len(value) > 128 {
+			return fmt.Errorf("highlight.labels[%d] must be a non-blank value of at most 128 bytes", i)
+		}
+	}
+	if cfg.MinConfidence < 0 || cfg.MinConfidence > 1 {
+		return fmt.Errorf("highlight.min_confidence must be between 0 and 1")
+	}
+	if cfg.PreRoll < 0 || cfg.PreRoll > time.Minute {
+		return fmt.Errorf("highlight.pre_roll must be between 0 and 1m")
+	}
+	if cfg.PostRoll < 0 || cfg.PostRoll > time.Minute {
+		return fmt.Errorf("highlight.post_roll must be between 0 and 1m")
+	}
+	if cfg.MaxClip < time.Second || cfg.MaxClip > 10*time.Minute {
+		return fmt.Errorf("highlight.max_clip must be between 1s and 10m")
+	}
+	if cfg.Duration < time.Second || cfg.Duration > cfg.MaxClip {
+		return fmt.Errorf("highlight.duration must be at least 1s and must not exceed highlight.max_clip")
+	}
+	if cfg.Cooldown < 0 || cfg.Cooldown > time.Hour {
+		return fmt.Errorf("highlight.cooldown must be between 0 and 1h")
+	}
+	if cfg.Workers < 1 || cfg.Workers > 16 {
+		return fmt.Errorf("highlight.workers must be between 1 and 16")
+	}
+	if cfg.QueueSize < 1 || cfg.QueueSize > 1024 {
+		return fmt.Errorf("highlight.queue_size must be between 1 and 1024")
+	}
+	if cfg.Timeout < time.Second || cfg.Timeout > 10*time.Minute {
+		return fmt.Errorf("highlight.timeout must be between 1s and 10m")
+	}
+	if cfg.Timeout <= cfg.Duration {
+		return fmt.Errorf("highlight.timeout must exceed highlight.duration so a live clip can finish")
+	}
+	if cfg.MaxHighlights < 1 || cfg.MaxHighlights > 10000 {
+		return fmt.Errorf("highlight.max_highlights must be between 1 and 10000")
+	}
+	if cfg.Retention < time.Minute || cfg.Retention > 30*24*time.Hour {
+		return fmt.Errorf("highlight.retention must be between 1m and 720h")
+	}
+	return nil
+}
+
 // ValidateAIGCConfig checks the optional stream-level AIGC labeling module.
 // Disabled AIGC accepts any staged values; enabling it requires a stream
 // pattern and a bounded implicit SEI injection interval.
@@ -380,6 +655,11 @@ func ValidateAIGCConfig(cfg AIGCConfig) error {
 	}
 	if cfg.ImplicitSEI && (cfg.SEIInterval < 100*time.Millisecond || cfg.SEIInterval > time.Minute) {
 		return fmt.Errorf("aigc.sei_interval must be between 100ms and 1m")
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Format)) {
+	case "", AIGCFormatLiveForge, AIGCFormatGB45438:
+	default:
+		return fmt.Errorf("aigc.format must be liveforge or gb45438")
 	}
 	return nil
 }
@@ -875,6 +1155,79 @@ func ValidateRecordConfig(cfg RecordConfig) error {
 	return nil
 }
 
+// ValidateRecordStorage checks the selected recording backend. Disabled
+// recording accepts any value so a staged configuration stays loadable.
+func ValidateRecordStorage(cfg RecordConfig, s3 S3Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Storage)) {
+	case "", "local":
+		return nil
+	case "s3":
+		if err := ValidateS3Config(s3); err != nil {
+			return fmt.Errorf("record.storage: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("record.storage must be local or s3")
+	}
+}
+
+// Replay share link TTL bounds. A zero configured value falls back to the
+// default, which is one day for links and seven days for the maximum.
+const (
+	MinRecordShareTTL        = 30 * time.Second
+	DefaultRecordShareTTL    = 24 * time.Hour
+	DefaultRecordShareMaxTTL = 7 * 24 * time.Hour
+	MaxRecordShareTTL        = 365 * 24 * time.Hour
+)
+
+// ValidateRecordShare checks the public replay share link settings. Disabled
+// sharing accepts any values so a staged configuration stays loadable.
+func ValidateRecordShare(cfg RecordShareConfig) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(cfg.Secret) == "" {
+		return fmt.Errorf("record.share.secret must not be blank when replay sharing is enabled")
+	}
+	maxTTL := cfg.MaxTTL
+	if maxTTL == 0 {
+		maxTTL = DefaultRecordShareMaxTTL
+	}
+	if maxTTL < MinRecordShareTTL || maxTTL > MaxRecordShareTTL {
+		return fmt.Errorf("record.share.max_ttl must be between %s and %s", MinRecordShareTTL, MaxRecordShareTTL)
+	}
+	defaultTTL := cfg.DefaultTTL
+	if defaultTTL == 0 {
+		defaultTTL = DefaultRecordShareTTL
+	}
+	if defaultTTL < MinRecordShareTTL || defaultTTL > maxTTL {
+		return fmt.Errorf("record.share.default_ttl must be between %s and record.share.max_ttl", MinRecordShareTTL)
+	}
+	return nil
+}
+
+// ValidateDVRStorage checks the selected DVR segment backend. Disabled DVR
+// accepts any value so a staged configuration stays loadable.
+func ValidateDVRStorage(cfg DVRConfig, s3 S3Config) error {
+	if !cfg.Enabled {
+		return nil
+	}
+	switch strings.ToLower(strings.TrimSpace(cfg.Storage)) {
+	case "", "local":
+		return nil
+	case "s3":
+		if err := ValidateS3Config(s3); err != nil {
+			return fmt.Errorf("dvr.storage: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("dvr.storage must be local or s3")
+	}
+}
+
 // NormalizeS3Config applies the shared defaults for the S3 backend.
 func NormalizeS3Config(cfg S3Config) S3Config {
 	cfg.Endpoint = strings.TrimSpace(cfg.Endpoint)
@@ -1077,6 +1430,9 @@ func ParseByteSize(value string) (int64, error) {
 // stream patterns must be valid globs, and limits must be non-negative. A zero
 // window selects the built-in default; positive windows are bounded.
 func ValidateQuotaConfig(cfg QuotaConfig) error {
+	if err := validateQuotaPersistConfig(cfg.Persist); err != nil {
+		return err
+	}
 	if cfg.Window != 0 && (cfg.Window < time.Minute || cfg.Window > 24*time.Hour) {
 		return fmt.Errorf("quota.window must be between 1m and 24h")
 	}
@@ -1103,12 +1459,27 @@ func ValidateQuotaConfig(cfg QuotaConfig) error {
 		if _, err := path.Match(pattern, "stream"); err != nil {
 			return fmt.Errorf("quota.tenants[%d].stream_pattern must be a valid glob", i)
 		}
-		if tenant.MaxPublishers < 0 || tenant.MaxSubscribers < 0 || tenant.MaxAnalyzeSessions < 0 || tenant.MaxVoiceCalls < 0 {
+		if tenant.MaxPublishers < 0 || tenant.MaxSubscribers < 0 || tenant.MaxAnalyzeSessions < 0 || tenant.MaxVoiceCalls < 0 || tenant.MaxRestreamDestinations < 0 {
 			return fmt.Errorf("quota.tenants[%d] limits must not be negative", i)
 		}
 		if tenant.MaxCaptureBytes < 0 {
 			return fmt.Errorf("quota.tenants[%d].max_capture_bytes must not be negative", i)
 		}
+	}
+	return nil
+}
+
+func validateQuotaPersistConfig(cfg QuotaPersistConfig) error {
+	if cfg.Path != "" {
+		if err := validateStateFilePath("quota.persist.path", cfg.Path); err != nil {
+			return err
+		}
+	}
+	if cfg.Enabled && strings.TrimSpace(cfg.Path) == "" {
+		return fmt.Errorf("quota.persist.path must be set when quota.persist.enabled is true")
+	}
+	if cfg.Interval != 0 && (cfg.Interval < time.Second || cfg.Interval > time.Hour) {
+		return fmt.Errorf("quota.persist.interval must be between 1s and 1h")
 	}
 	return nil
 }

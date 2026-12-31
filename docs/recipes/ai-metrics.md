@@ -159,6 +159,10 @@ sum by (gen_ai_provider_name, gen_ai_request_model, gen_ai_token_type) (
 )
 ```
 
+## Viewer QoE Metrics
+
+When the metrics module is enabled, the same `/metrics` endpoint also exports viewer QoE series from the QoE store: tenant-labeled `liveforge_qoe_*_total` counters and 15-minute `liveforge_qoe_window_*` gauges, plus opt-in per-stream `liveforge_stream_qoe_*` gauges gated by `metrics.stream_detail`, `metrics.stream_detail_limit`, and `metrics.stream_detail_allowlist`. The series list, Grafana dashboard and alert rules in `deploy/grafana/`, OTel traces, structured logs, and the console operations overview are documented in [observability.md](observability.md).
+
 ## Compliance Metrics
 
 Export, deletion, and retention are managed through the API and are not

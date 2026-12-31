@@ -10,7 +10,11 @@ ingest endpoint. The module stores text only.
 | Endpoint | Permission | Purpose |
 | --- | --- | --- |
 | `POST /api/v1/transcripts/{stream_key}` | `transcripts:write` | Append transcript segments |
-| `GET /api/v1/transcripts/{stream_key}` | `streams:read` | Read retained segments as JSON, or WebVTT with `format=vtt` |
+| `GET /api/v1/transcripts/{stream_key}` | `streams:read` | Read retained segments as JSON, WebVTT with `format=vtt`, or SubRip with `format=srt` |
+| `GET /api/v1/transcripts/search` | `streams:read` | Full-text substring search across every retained stream transcript |
+| `PUT /api/v1/transcripts/insights/{stream_key}` | `transcripts:write` | Store an AI summary and chapter outline for one stream |
+| `GET /api/v1/transcripts/insights/{stream_key}` | `streams:read` | Read the stored insight (404 when absent or expired) |
+| `DELETE /api/v1/transcripts/insights/{stream_key}` | `transcripts:write` | Delete the insight only; retained segments stay |
 | `DELETE /api/v1/transcripts/{stream_key}` | `transcripts:write` | Clear one stream's transcript |
 | `GET /api/v1/transcripts/export` | `transcripts:write` | Export every retained transcript as JSON or `ndjson` |
 | `DELETE /api/v1/transcripts?confirm=erase_all` | `transcripts:write` | Erase every transcript from memory and durable storage |
@@ -105,9 +109,101 @@ curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
   in chronological order; `truncated` reports that older matches were omitted.
 - `format=vtt` renders a WebVTT document with cue times rebased to the earliest
   returned segment, so the file starts at `00:00:00.000`.
+- `format=srt` renders a SubRip document with the same rebased cue times
+  (`HH:MM:SS,mmm` timestamps).
 
-The `liveforge_get_transcript` MCP tool exposes the same query to agents when
-the module is registered.
+Cross-stream full-text search:
+
+```bash
+curl -sS -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  "http://127.0.0.1:8090/api/v1/transcripts/search?q=budget&limit=50"
+```
+
+- `q` (required, up to 256 bytes) is a case-insensitive substring matched
+  against every retained stream transcript.
+- `limit` (default 50, capped at 200) bounds the number of matches. Results
+  are ordered newest first by receive time, then by later media position, and
+  each carries its `stream_key`. Only the `limit` newest matches are held
+  while scanning, so a broad query stays bounded in memory.
+- The response is `{query, total, count, truncated, results}`: `total` counts
+  all matches, `count` is the number of returned segments, and `truncated`
+  reports that `limit` omitted older matches. Expired segments are pruned by
+  `retention` before matching, so search never returns segments the per-stream
+  query would hide.
+
+`status`, `export`, and `search` are reserved path names: a single-segment
+stream key with one of those names cannot be read through
+`GET /api/v1/transcripts/{stream_key}`, so use multi-segment keys such as
+`live/search`.
+
+The `liveforge_get_transcript` MCP tool exposes the per-stream query to agents
+when the module is registered. JSON queries attach the stored insight as
+`insight` when one exists.
+
+## AI summary and chapters
+
+LiveForge does not call an LLM itself. An external pipeline reads the
+transcript, produces a summary and chapter outline, and stores the result
+with `PUT /api/v1/transcripts/insights/{stream_key}`. The insight is kept
+beside the stream's segments and is returned by the insight endpoint and as
+`insight` on JSON transcript queries.
+
+```bash
+curl -sS -X PUT \
+  -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "language": "en",
+    "summary": "The team reviews the Q4 roadmap and agrees on two launch milestones.",
+    "chapters": [
+      {"start_ms": 0, "end_ms": 60000, "title": "Opening", "summary": "Goals for the session"},
+      {"start_ms": 60000, "end_ms": 240000, "title": "Roadmap review"}
+    ]
+  }' \
+  "http://127.0.0.1:8090/api/v1/transcripts/insights/live/meeting"
+```
+
+- A request must carry a non-blank `summary` or at least one chapter. A new
+  `PUT` replaces the previous insight for the stream.
+- `summary` is bounded to 16384 bytes, `language` to 32 bytes, a chapter
+  `title` to 256 bytes, a chapter `summary` to 2048 bytes, and `id` to 128
+  bytes. Blank chapter IDs are generated as `ch_1`, `ch_2`, and so on;
+  duplicate IDs are rejected.
+- Chapters must be ordered by `start_ms`, must not overlap, use non-negative
+  `start_ms`, `end_ms` greater than `start_ms`, and span at most 24 hours. At
+  most 200 chapters are accepted.
+- Unknown JSON fields and malformed bodies return 400. Streams outside
+  `stream_pattern` return 400. When the privacy module refuses transcript
+  consent the request returns 403; otherwise summary, chapter titles, and
+  chapter summaries pass through the privacy redactor.
+- Insights inherit the retention window from `retention`, measured from
+  their update time, and are included in `GET /api/v1/transcripts/export` and
+  in durable `transcript.persist` documents. An insight-only stream (for
+  example a finished VOD whose segments were trimmed) is still exported and
+  restored.
+- `DELETE /api/v1/transcripts/insights/{stream_key}` removes only the
+  insight and returns `{deleted, stream_key}`. With persistence enabled the
+  stored document is rewritten without the insight (or deleted for an
+  insight-only stream) first, so a storage failure returns 503 and keeps the
+  insight.
+- `GET /api/v1/transcripts/status` reports the number of streams holding an
+  insight as `insights`.
+
+The example summarizer in `examples/ai-backends/summarize` reads the
+transcript endpoint, calls an OpenAI-compatible chat model, and PUTs the
+result back; see [AI backend examples](ai-backend-examples.md).
+
+## Export and archive
+
+`format=vtt` and `format=srt` give players and editors caption files;
+`GET /api/v1/transcripts/export?format=json|ndjson` gives every retained
+stream in one document. For long-term retention beyond the in-memory
+`retention` window, enable `transcript.persist` with `storage: s3`: each
+stream is stored as one JSON document under the shared `storage.s3` backend
+in the `transcript` namespace, pruned by `persist.retention`, and restored on
+startup. See [artifact storage](artifact-storage.md) for the S3 settings and
+[AI data persistence](ai-data-persistence.md) for how transcripts, moderation
+hits, and privacy records share the document store.
 
 ## Lifecycle and persistence
 
@@ -156,8 +252,9 @@ curl -sS -X DELETE -H "Authorization: Bearer $LIVEFORGE_TOKEN" \
 ```
 
 `GET /api/v1/transcripts/export` returns `{count, transcripts:[{stream_key,
-segments}]}` in stream-key order; `format=ndjson` streams one stream transcript
-per line. The bounded per-stream query endpoint remains the day-to-day view.
+segments, insight}]}` in stream-key order (`insight` is omitted when absent);
+`format=ndjson` streams one stream transcript per line. The bounded per-stream
+query endpoint remains the day-to-day view.
 
 ## Limitations
 
@@ -167,5 +264,12 @@ per line. The bounded per-stream query endpoint remains the day-to-day view.
 - Only events with `type: "transcript"` are stored; other analysis results
   continue to flow to `moderation` and `on_analysis`.
 - The HLS WebVTT subtitle rendition remains a separate ingest path
-  (`POST /api/v1/subtitles/{stream_key}`); see
-  [HLS WebVTT subtitles](hls-subtitles.md).
+  (`POST /api/v1/subtitles/{stream_key}`); the optional subtitle bridge
+  (`http_stream.subtitles.bridge`) copies finalized transcript segments into
+  those tracks automatically. See [HLS WebVTT subtitles](hls-subtitles.md).
+- The example ASR backend in `examples/ai-backends/asr` produces `transcript`
+  events from audio-only `pcm16k` analysis jobs; see
+  [AI backend examples](ai-backend-examples.md).
+- Insights are produced externally and stored as submitted; LiveForge does
+  not verify, regenerate, or translate them. A new PUT replaces the whole
+  insight, so chapter boundaries are the caller's responsibility.

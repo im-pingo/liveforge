@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Title}} · LiveForge Embed</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+  #liveforge-player { width: 100vw; height: 100vh; background: #000; }
+</style>
+</head>
+<body class="lf-embed-page">
+<div id="liveforge-player" class="lf-player-root" data-mode="embed"></div>
+<script id="liveforge-player-config" type="application/json">{{.ConfigJSON}}</script>
+<script src="/sdk/hls.min.js"></script>
+<script src="/sdk/mpegts.min.js"></script>
+<script src="/sdk/liveforge-player.js"></script>
+<script>
+(function () {
+  var config = JSON.parse(document.getElementById("liveforge-player-config").textContent);
+  var params = new URLSearchParams(window.location.search);
+  ["token", "layer", "protocol"].forEach(function (name) {
+    if (params.get(name)) config[name] = params.get(name);
+  });
+  window.liveforgePlayer = LiveForgePlayer.create(document.getElementById("liveforge-player"), config);
+})();
+</script>
+</body>
+</html>

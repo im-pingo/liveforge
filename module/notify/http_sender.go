@@ -1,11 +1,11 @@
 package notify
 
 import (
-	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -142,12 +142,6 @@ func (s *HTTPSender) worker() {
 }
 
 func (s *HTTPSender) deliver(p *NotifyPayload) {
-	body, err := json.Marshal(p)
-	if err != nil {
-		slog.Error("marshal error", "module", "notify", "error", err)
-		return
-	}
-
 	s.mu.RLock()
 	endpoints := append([]config.NotifyEndpointConfig(nil), s.endpoints...)
 	s.mu.RUnlock()
@@ -158,7 +152,7 @@ func (s *HTTPSender) deliver(p *NotifyPayload) {
 
 		timeout := ep.Timeout
 		if timeout <= 0 {
-			timeout = 5 * time.Second
+			timeout = defaultWebhookTimeout
 		}
 		client := &http.Client{Timeout: timeout}
 
@@ -167,7 +161,7 @@ func (s *HTTPSender) deliver(p *NotifyPayload) {
 			retries = 1
 		}
 
-		s.deliverToEndpoint(client, ep, body, retries)
+		s.deliverToEndpoint(client, ep, p, retries)
 	}
 }
 
@@ -185,7 +179,8 @@ func (s *HTTPSender) Endpoints() []config.NotifyEndpointConfig {
 	return append([]config.NotifyEndpointConfig(nil), s.endpoints...)
 }
 
-func (s *HTTPSender) deliverToEndpoint(client *http.Client, ep config.NotifyEndpointConfig, body []byte, retries int) {
+func (s *HTTPSender) deliverToEndpoint(client *http.Client, ep config.NotifyEndpointConfig, p *NotifyPayload, retries int) {
+	logTarget := webhookLogTarget(ep.URL)
 	for attempt := 0; attempt < retries; attempt++ {
 		if attempt > 0 {
 			backoff := time.Duration(1<<uint(attempt-1)) * time.Second
@@ -195,30 +190,20 @@ func (s *HTTPSender) deliverToEndpoint(client *http.Client, ep config.NotifyEndp
 			time.Sleep(backoff)
 		}
 
-		logTarget := webhookLogTarget(ep.URL)
-		req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
-		if err != nil {
-			slog.Error("request error", "module", "notify", "endpoint", logTarget, "reason", "invalid endpoint URL")
+		result := deliverWebhookAttempt(context.Background(), client, ep, p, time.Now())
+		switch {
+		case errors.Is(result.Err, errUnsupportedWebhookFormat), errors.Is(result.Err, errInvalidWebhookURL):
+			slog.Error("request error", "module", "notify", "endpoint", logTarget, "reason", result.Err.Error())
 			return
-		}
-		req.Header.Set("Content-Type", "application/json")
-
-		if ep.Secret != "" {
-			sig := computeHMAC(body, ep.Secret)
-			req.Header.Set("X-Signature", sig)
-		}
-
-		resp, err := client.Do(req)
-		if err != nil {
+		case result.Err != nil:
 			slog.Warn("POST failed", "module", "notify", "endpoint", logTarget, "attempt", attempt+1, "max_retries", retries, "reason", "delivery failed")
-			continue
+		case result.delivered():
+			return
+		case result.PlatformError != "":
+			slog.Warn("POST rejected by webhook platform", "module", "notify", "endpoint", logTarget, "attempt", attempt+1, "max_retries", retries, "status", result.Status, "reason", result.PlatformError)
+		default:
+			slog.Warn("POST unexpected status", "module", "notify", "endpoint", logTarget, "attempt", attempt+1, "max_retries", retries, "status", result.Status)
 		}
-		resp.Body.Close()
-
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return // success
-		}
-		slog.Warn("POST unexpected status", "module", "notify", "endpoint", logTarget, "attempt", attempt+1, "max_retries", retries, "status", resp.StatusCode)
 	}
 }
 
@@ -230,11 +215,16 @@ func webhookLogTarget(raw string) string {
 	return parsed.Scheme + "://" + parsed.Host
 }
 
+// optInEvents are high-volume events delivered only to subscribers that list
+// them explicitly; an empty event filter does not include them.
+var optInEvents = map[string]bool{"on_chat_message": true}
+
 // matchEvent checks if the payload event matches the endpoint's event filter.
+// An empty filter matches every event except the opt-in events.
 // Empty filter means all events match.
 func matchEvent(filter []string, event string) bool {
 	if len(filter) == 0 {
-		return true
+		return !optInEvents[event]
 	}
 	for _, e := range filter {
 		if e == event {

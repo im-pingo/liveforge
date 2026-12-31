@@ -39,7 +39,7 @@ func (h *Handlers) handleAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	entries := make([]AuditEntry, 0)
 	for _, entry := range h.audit.Entries() {
-		if (q.Get("principal") != "" && entry.Principal != q.Get("principal")) || (q.Get("action") != "" && entry.Action != q.Get("action")) || (q.Get("result") != "" && entry.Result != q.Get("result")) || (!since.IsZero() && entry.Time.Before(since)) || (!until.IsZero() && entry.Time.After(until)) {
+		if (q.Get("principal") != "" && entry.Principal != q.Get("principal")) || (q.Get("tenant") != "" && entry.Tenant != q.Get("tenant")) || (q.Get("action") != "" && entry.Action != q.Get("action")) || (q.Get("result") != "" && entry.Result != q.Get("result")) || (!since.IsZero() && entry.Time.Before(since)) || (!until.IsZero() && entry.Time.After(until)) {
 			continue
 		}
 		entries = append(entries, entry)

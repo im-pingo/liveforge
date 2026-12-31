@@ -49,6 +49,10 @@ before closing and syncing audit storage. A runtime persistence failure stops
 further disk appends until restart while memory and structured logging remain
 available. `GET /api/v1/security/status` exposes `audit_persistence` with
 `enabled`, `healthy`, bounded `error`, and `write_failures_total`, without a path.
+Optional syslog forwarding to a SIEM collector is configured under `api.audit.siem`
+(`enabled`, `network` udp/tcp, `address`, `format` json/cef, `timeout`,
+`queue_size`), reported as `audit_siem` in the same status response, and
+requires restart. See [audit-siem](audit-siem.md).
 
 The deprecated `auth.api.bearer_token` migrates only when `api.auth.bearer_token` is empty. If both exist, the current `api.auth.bearer_token` wins; they are not two active tokens. Migration is one move:
 
@@ -75,6 +79,20 @@ POST-only and require `server:mutate`. Public health/login/logout exemptions
 belong to the built-in handlers; a custom handler using the same path does not
 inherit them. Authentication, authorization, and mutation audit use this same
 matched-handler policy, including rate-limit denials.
+
+## API Keys And Tenant Principals
+
+Self-service API keys extend the token matrix: each key has one role and
+optional permission `scopes` that narrow it, an optional `tenant`, and an
+optional expiry. Management uses `GET|POST /api/v1/auth/api-keys` and
+`DELETE /api/v1/auth/api-keys/{id}` (`apikeys:read` / `apikeys:write`); the
+plaintext token is shown once and only its SHA-256 hash is stored. Creating or
+revoking a key above the caller's role, tenant, or scopes returns 403. A
+management token or API key bound to a tenant can list and manage only that
+tenant's streams, its own tenant entry at `GET /api/v1/tenants`
+(`tenants:read`), QoE summaries for its tenant, and its tenant's API keys.
+See [authentication and TLS](auth-and-tls.md#enterprise-sign-in) and
+[tenant quotas](tenant-quotas.md).
 
 ## Verify Authentication And Authorization
 

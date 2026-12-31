@@ -3,6 +3,7 @@ package voiceai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -158,9 +159,9 @@ func TestOutboundDialTargetPolicy(t *testing.T) {
 	if st.DialRejects != 1 || st.DialRateLimited != 1 {
 		t.Fatalf("status after rate limited dial: rejects=%d rate_limited=%d", st.DialRejects, st.DialRateLimited)
 	}
-	if !strings.Contains(st.LastError, "rate limit") {
-		t.Fatalf("last error = %q, want rate limit", st.LastError)
-	}
+	// last_error is shared with the bridge goroutine started by the allowed
+	// dial, whose reconnect loop overwrites it asynchronously; the rate-limit
+	// last_error is asserted in TestOutboundDialRateLimitRecordsLastError.
 
 	// An empty target is rejected before policy checks and leaves counters alone.
 	rec = httptest.NewRecorder()
@@ -171,6 +172,31 @@ func TestOutboundDialTargetPolicy(t *testing.T) {
 	}
 	if st = m.status(); st.DialRejects != 1 || st.DialRateLimited != 1 {
 		t.Fatalf("empty target changed counters: rejects=%d rate_limited=%d", st.DialRejects, st.DialRateLimited)
+	}
+}
+
+func TestOutboundDialRateLimitRecordsLastError(t *testing.T) {
+	dialer := &fakeDialer{callID: "call-rate-limit", err: errors.New("dial failed")}
+	cfg := outboundTestConfig("ws://127.0.0.1:1/voice")
+	cfg.Outbound.RateLimit = 1
+	cfg.Outbound.RateWindow = time.Minute
+	m := newOutboundModule(t, dialer, cfg)
+
+	// The first allowlisted dial consumes the only slot. The dialer fails, so
+	// no bridge starts and nothing else can overwrite last_error.
+	if _, _, err := m.dialOutbound(context.Background(), "sip:1001@example.com", "sip/voiceai/first"); err == nil {
+		t.Fatal("first dial unexpectedly succeeded")
+	}
+	_, _, err := m.dialOutbound(context.Background(), "sip:1002@example.com", "sip/voiceai/second")
+	if !errors.Is(err, errVoiceAIRateLimited) {
+		t.Fatalf("second dial error = %v, want rate limited", err)
+	}
+	st := m.status()
+	if st.DialRateLimited != 1 {
+		t.Fatalf("dial_rate_limited = %d, want 1", st.DialRateLimited)
+	}
+	if !strings.Contains(st.LastError, "rate limit") {
+		t.Fatalf("last error = %q, want rate limit", st.LastError)
 	}
 }
 

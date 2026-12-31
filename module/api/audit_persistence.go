@@ -28,6 +28,13 @@ func OpenAuditStore(cfg config.AuditConfig) (*AuditStore, error) {
 		return nil, err
 	}
 	store := NewAuditStore(cfg.MaxEntries)
+	if cfg.SIEM.Enabled {
+		exporter, err := newSIEMExporter(cfg.SIEM)
+		if err != nil {
+			return nil, fmt.Errorf("initialize audit SIEM export: %w", err)
+		}
+		store.siem = exporter
+	}
 	if cfg.Path == "" {
 		return store, nil
 	}
@@ -53,6 +60,9 @@ func OpenAuditStore(cfg config.AuditConfig) (*AuditStore, error) {
 	defer func() {
 		if cleanup {
 			_ = p.close()
+			if store.siem != nil {
+				store.siem.close()
+			}
 		}
 	}()
 	p.lock, err = p.openFile(p.name+".lock", os.O_RDWR|os.O_CREATE)

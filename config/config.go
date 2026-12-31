@@ -26,17 +26,23 @@ type Config struct {
 	Cluster     ClusterConfig     `yaml:"cluster"`
 	Record      RecordConfig      `yaml:"record"`
 	Capture     CaptureConfig     `yaml:"capture"`
+	Highlight   HighlightConfig   `yaml:"highlight"`
+	Chat        ChatConfig        `yaml:"chat"`
 	Analyze     AnalyzeConfig     `yaml:"analyze"`
 	Moderation  ModerationConfig  `yaml:"moderation"`
 	Transcript  TranscriptConfig  `yaml:"transcript"`
 	AlarmEnrich AlarmEnrichConfig `yaml:"alarm_enrich"`
 	VoiceAI     VoiceAIConfig     `yaml:"voiceai"`
 	Quota       QuotaConfig       `yaml:"quota"`
+	Billing     BillingConfig     `yaml:"billing"`
 	Privacy     PrivacyConfig     `yaml:"privacy"`
 	AIGC        AIGCConfig        `yaml:"aigc"`
 	DVR         DVRConfig         `yaml:"dvr"`
+	Restream    RestreamConfig    `yaml:"restream"`
+	Playout     PlayoutConfig     `yaml:"playout"`
 	API         APIConfig         `yaml:"api"`
 	Metrics     MetricsConfig     `yaml:"metrics"`
+	Tracing     TracingConfig     `yaml:"tracing"`
 	AudioCodec  AudioCodecConfig  `yaml:"audio_codec"`
 	Runtime     RuntimeConfig     `yaml:"runtime"`
 }
@@ -93,6 +99,7 @@ type AudioCodecConfig struct {
 type ServerConfig struct {
 	Name         string        `yaml:"name"`
 	LogLevel     string        `yaml:"log_level"`
+	LogFormat    string        `yaml:"log_format"`
 	DrainTimeout time.Duration `yaml:"drain_timeout"`
 }
 
@@ -491,16 +498,67 @@ type CallbackConfig struct {
 type APIAuthConfig struct {
 	BearerToken string         `yaml:"bearer_token"`
 	Tokens      []APIAuthToken `yaml:"tokens"`
+	// StatePath is the JSON file holding self-service API keys, MFA enrollment,
+	// and the generated console session secret. It is required when api_keys,
+	// mfa, or oidc is enabled.
+	StatePath string        `yaml:"state_path"`
+	APIKeys   APIKeysConfig `yaml:"api_keys"`
+	MFA       MFAConfig     `yaml:"mfa"`
+	OIDC      OIDCConfig    `yaml:"oidc"`
+}
+
+// APIKeysConfig controls the self-service management API key store. Keys are
+// created through the management API and only their SHA-256 hash is persisted.
+type APIKeysConfig struct {
+	Enabled bool `yaml:"enabled"`
+	MaxKeys int  `yaml:"max_keys"`
+}
+
+// MFAConfig controls TOTP multi-factor authentication for console logins.
+type MFAConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Issuer is the label shown by authenticator apps.
+	Issuer string `yaml:"issuer"`
+	// RecoveryCodes is how many single-use recovery codes are issued when MFA
+	// is activated; zero keeps the default.
+	RecoveryCodes int `yaml:"recovery_codes"`
+}
+
+// OIDCConfig configures OpenID Connect single sign-on for the console using the
+// authorization code flow with PKCE.
+type OIDCConfig struct {
+	Enabled  bool   `yaml:"enabled"`
+	Issuer   string `yaml:"issuer"`
+	ClientID string `yaml:"client_id"`
+	// ClientSecret is optional for public clients using PKCE.
+	ClientSecret string `yaml:"client_secret"`
+	// RedirectURL overrides the redirect URI derived from the request; it is
+	// required when the console is served behind a reverse proxy.
+	RedirectURL string   `yaml:"redirect_url"`
+	Scopes      []string `yaml:"scopes"`
+	// UsernameClaim names the ID token claim used as the console principal;
+	// email and sub are used as fallbacks.
+	UsernameClaim string `yaml:"username_claim"`
+	// RoleClaim names the ID token claim that carries group or role values.
+	RoleClaim string `yaml:"role_claim"`
+	// RoleMapping maps an RBAC role to the claim values that grant it. The
+	// highest-ranked matching role wins.
+	RoleMapping map[string][]string `yaml:"role_mapping"`
+	// DefaultRole is granted when no role mapping matches.
+	DefaultRole string        `yaml:"default_role"`
+	SessionTTL  time.Duration `yaml:"session_ttl"`
 }
 
 // APIAuthToken binds a named management token to a fixed RBAC role. Optional
 // Resources lists RFC 8707 resource identifiers the token is restricted to; an
-// empty list accepts the token on every management surface.
+// empty list accepts the token on every management surface. Optional Tenant
+// restricts the token to one quota tenant's streams.
 type APIAuthToken struct {
 	Name      string   `yaml:"name"`
 	Token     string   `yaml:"token"`
 	Role      string   `yaml:"role"`
 	Resources []string `yaml:"resources"`
+	Tenant    string   `yaml:"tenant"`
 }
 
 // NotifyConfig holds notification settings.
@@ -516,9 +574,11 @@ type NotifyHTTPConfig struct {
 	Endpoints []NotifyEndpointConfig `yaml:"endpoints"`
 }
 
-// NotifyEndpointConfig holds a single webhook endpoint.
+// NotifyEndpointConfig holds a single webhook endpoint. Format selects the
+// payload template: json (default), slack, feishu, dingtalk, or wecom.
 type NotifyEndpointConfig struct {
 	URL     string        `yaml:"url"`
+	Format  string        `yaml:"format"`
 	Events  []string      `yaml:"events"`
 	Secret  string        `yaml:"secret"`
 	Retry   int           `yaml:"retry"`
@@ -646,11 +706,22 @@ type OriginConfig struct {
 // RecordConfig holds recording settings.
 type RecordConfig struct {
 	Enabled        bool               `yaml:"enabled"`
+	Storage        string             `yaml:"storage"`
 	StreamPattern  string             `yaml:"stream_pattern"`
 	Format         string             `yaml:"format"`
 	Path           string             `yaml:"path"`
 	Segment        SegmentConfig      `yaml:"segment"`
 	OnFileComplete FileCompleteConfig `yaml:"on_file_complete"`
+	Share          RecordShareConfig  `yaml:"share"`
+}
+
+// RecordShareConfig controls public replay share links for completed
+// recordings. Links are signed with Secret and expire after the requested TTL.
+type RecordShareConfig struct {
+	Enabled    bool          `yaml:"enabled"`
+	Secret     string        `yaml:"secret"`
+	DefaultTTL time.Duration `yaml:"default_ttl"`
+	MaxTTL     time.Duration `yaml:"max_ttl"`
 }
 
 // SegmentConfig holds recording segmentation settings.
@@ -705,6 +776,62 @@ type CaptureConfig struct {
 	MaxArtifacts        int           `yaml:"max_artifacts"`
 	Retention           time.Duration `yaml:"retention"`
 	MaxArtifactBytes    int64         `yaml:"max_artifact_bytes"`
+}
+
+// HighlightConfig controls automatic highlight clips. The module listens for
+// analysis, moderation, and enriched alarm events and asks the capture module
+// for a clip when a trigger matches. Events that carry a media window prefer a
+// DVR rewind clip and fall back to a live clip when the range is unavailable.
+// LiveForge never runs a model in-process: triggers come from external backends.
+type HighlightConfig struct {
+	Enabled       bool          `yaml:"enabled"`
+	StreamPattern string        `yaml:"stream_pattern"`
+	Events        []string      `yaml:"events"`
+	AnalysisTypes []string      `yaml:"analysis_types"`
+	Labels        []string      `yaml:"labels"`
+	MinConfidence float64       `yaml:"min_confidence"`
+	PreRoll       time.Duration `yaml:"pre_roll"`
+	PostRoll      time.Duration `yaml:"post_roll"`
+	Duration      time.Duration `yaml:"duration"`
+	MaxClip       time.Duration `yaml:"max_clip"`
+	Rewind        bool          `yaml:"rewind"`
+	Cooldown      time.Duration `yaml:"cooldown"`
+	Workers       int           `yaml:"workers"`
+	QueueSize     int           `yaml:"queue_size"`
+	Timeout       time.Duration `yaml:"timeout"`
+	MaxHighlights int           `yaml:"max_highlights"`
+	Retention     time.Duration `yaml:"retention"`
+}
+
+// ChatConfig controls the optional viewer interaction channel: per-stream
+// WebSocket chat with likes and a pinned product card. Bots and operators post
+// through the management API; reply generation and classification run outside
+// the process.
+type ChatConfig struct {
+	Enabled       bool   `yaml:"enabled"`
+	StreamPattern string `yaml:"stream_pattern"`
+	// Access is "open" (any viewer may join) or "signed" (viewers need a chat
+	// token minted with TokenSecret).
+	Access              string               `yaml:"access"`
+	TokenSecret         string               `yaml:"token_secret"`
+	AllowedOrigins      []string             `yaml:"allowed_origins"`
+	MaxMessageBytes     int                  `yaml:"max_message_bytes"`
+	MaxNameBytes        int                  `yaml:"max_name_bytes"`
+	HistorySize         int                  `yaml:"history_size"`
+	MaxStreams          int                  `yaml:"max_streams"`
+	MaxClientsPerStream int                  `yaml:"max_clients_per_stream"`
+	RateLimit           float64              `yaml:"rate_limit"`
+	Burst               int                  `yaml:"burst"`
+	BlockedWords        []string             `yaml:"blocked_words"`
+	AnnounceHighlights  bool                 `yaml:"announce_highlights"`
+	Moderation          ChatModerationConfig `yaml:"moderation"`
+}
+
+// ChatModerationConfig configures the optional external chat classifier.
+type ChatModerationConfig struct {
+	Endpoint string        `yaml:"endpoint"`
+	Timeout  time.Duration `yaml:"timeout"`
+	FailOpen bool          `yaml:"fail_open"`
 }
 
 // AnalyzeConfig controls the optional out-of-process media analysis pipeline.
@@ -859,6 +986,13 @@ type AlarmEnrichBroadcastConfig struct {
 	Cooldown time.Duration `yaml:"cooldown"`
 }
 
+// AIGC output formats. liveforge is the native JSON envelope; gb45438 exports
+// the seven-field AIGC object shaped after GB 45438-2025 Appendix E.
+const (
+	AIGCFormatLiveForge = "liveforge"
+	AIGCFormatGB45438   = "gb45438"
+)
+
 // AIGCConfig controls stream-level AIGC (AI-generated content) labeling. A
 // declaration on a stream injects an implicit label into video keyframe SEI
 // and is advertised through the API, HLS playlists and webhooks. Inbound
@@ -869,6 +1003,7 @@ type AIGCConfig struct {
 	ImplicitSEI   bool          `yaml:"implicit_sei"`
 	SEIInterval   time.Duration `yaml:"sei_interval"`
 	PublishParams bool          `yaml:"publish_params"`
+	Format        string        `yaml:"format"`
 }
 
 // QuotaConfig applies per-tenant limits to media and AI work. Tenants match
@@ -883,6 +1018,17 @@ type QuotaConfig struct {
 	// cluster.peers members.
 	Scope   string              `yaml:"scope"`
 	Tenants []QuotaTenantConfig `yaml:"tenants"`
+	// Persist keeps admitted/rejected counters and the capture/analyze/voice
+	// usage window across restarts.
+	Persist QuotaPersistConfig `yaml:"persist"`
+}
+
+// QuotaPersistConfig controls the quota usage state file.
+type QuotaPersistConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Path    string `yaml:"path"`
+	// Interval is how often usage is flushed; zero keeps the default.
+	Interval time.Duration `yaml:"interval"`
 }
 
 // QuotaTenantConfig is one tenant's stream glob and limits. Concurrent limits
@@ -897,6 +1043,9 @@ type QuotaTenantConfig struct {
 	MaxAnalyzeSessions int    `yaml:"max_analyze_sessions"`
 	MaxVoiceCalls      int    `yaml:"max_voice_calls"`
 	MaxCaptureBytes    int64  `yaml:"max_capture_bytes"`
+	// MaxRestreamDestinations limits how many restream destinations one stream
+	// of the tenant may push to.
+	MaxRestreamDestinations int `yaml:"max_restream_destinations"`
 }
 
 // VoiceAIConfig controls the optional duplex voice bridge for inbound SIP
@@ -997,6 +1146,7 @@ type VoiceAITransferConfig struct {
 // DVRConfig holds DVR/time-shift playback settings.
 type DVRConfig struct {
 	Enabled         bool          `yaml:"enabled"`
+	Storage         string        `yaml:"storage"`
 	Listen          string        `yaml:"listen"`
 	StreamPattern   string        `yaml:"stream_pattern"`
 	Path            string        `yaml:"path"`
@@ -1014,6 +1164,16 @@ type MetricsConfig struct {
 	StreamDetailLimit     int      `yaml:"stream_detail_limit"`
 	StreamDetailAllowlist []string `yaml:"stream_detail_allowlist"`
 	OtelGenAI             bool     `yaml:"otel_genai"`
+}
+
+// TracingConfig controls the OTLP/HTTP trace exporter used for management API
+// requests, stream lifecycle events, and AI sessions. Changes require a
+// restart.
+type TracingConfig struct {
+	Enabled     bool    `yaml:"enabled"`
+	Endpoint    string  `yaml:"endpoint"`
+	ServiceName string  `yaml:"service_name"`
+	SampleRatio float64 `yaml:"sample_ratio"`
 }
 
 // APIConfig holds the management API settings.
@@ -1049,9 +1209,29 @@ type ConsoleConfig struct {
 // AuditConfig controls the management audit trail. A non-empty Path enables
 // bounded persistence; all audit storage settings require restart.
 type AuditConfig struct {
-	MaxEntries int    `yaml:"max_entries"`
-	Path       string `yaml:"path"`
-	MaxBytes   int64  `yaml:"max_bytes"`
+	MaxEntries int             `yaml:"max_entries"`
+	Path       string          `yaml:"path"`
+	MaxBytes   int64           `yaml:"max_bytes"`
+	SIEM       AuditSIEMConfig `yaml:"siem"`
 }
 
 const DefaultAuditMaxBytes int64 = 8 << 20
+
+// AuditSIEMConfig forwards management audit events to a syslog collector as
+// newline-delimited JSON or ArcSight CEF. Delivery is best effort over a
+// bounded queue; events are dropped while the collector is unreachable.
+type AuditSIEMConfig struct {
+	Enabled   bool          `yaml:"enabled"`
+	Network   string        `yaml:"network"`
+	Address   string        `yaml:"address"`
+	Format    string        `yaml:"format"`
+	Timeout   time.Duration `yaml:"timeout"`
+	QueueSize int           `yaml:"queue_size"`
+}
+
+const (
+	DefaultAuditSIEMNetwork   = "udp"
+	DefaultAuditSIEMFormat    = "json"
+	DefaultAuditSIEMTimeout   = 2 * time.Second
+	DefaultAuditSIEMQueueSize = 1024
+)

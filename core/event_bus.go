@@ -8,6 +8,8 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+
+	"github.com/im-pingo/liveforge/pkg/tracing"
 )
 
 const (
@@ -107,11 +109,21 @@ func (b *EventBus) Emit(event EventType, ctx *EventContext) error {
 
 // EmitSync runs only synchronous hooks and returns the first rejection.
 func (b *EventBus) EmitSync(event EventType, ctx *EventContext) error {
+	var span *tracing.Span
+	if tracing.Enabled() {
+		_, span = tracing.Start(context.Background(), tracing.SpanKindInternal, "event.dispatch", eventTraceAttrs(event, ctx)...)
+		defer span.End()
+	}
 	for _, h := range b.snapshot(event) {
 		if h.Mode != HookSync {
 			continue
 		}
 		if err := h.Handler(ctx); err != nil {
+			if span != nil {
+				span.SetAttribute("event.consumer", h.Consumer)
+				span.RecordError(err)
+				span.SetStatusError("sync event hook rejected")
+			}
 			return err
 		}
 	}
@@ -200,7 +212,19 @@ func (b *EventBus) completeAsync() {
 
 func (b *EventBus) runTrackedAsyncHook(hook HookRegistration, ctx *EventContext) {
 	defer b.completeAsync()
-	runAsyncHook(hook, ctx)
+	if !tracing.Enabled() {
+		_ = runAsyncHook(hook, ctx)
+		return
+	}
+	_, span := tracing.Start(context.Background(), tracing.SpanKindInternal, "event.hook", eventTraceAttrs(hook.Event, ctx)...)
+	defer span.End()
+	if hook.Consumer != "" {
+		span.SetAttribute("event.consumer", hook.Consumer)
+	}
+	if err := runAsyncHook(hook, ctx); err != nil {
+		span.RecordError(err)
+		span.SetStatusError("async event hook failed")
+	}
 }
 
 func (b *EventBus) AsyncStats() AsyncDispatchStats {
@@ -381,13 +405,14 @@ func (b *EventBus) runLifecycleLane(key lifecycleLaneKey, lane *lifecycleLane) {
 	}
 }
 
-func runAsyncHook(hook HookRegistration, ctx *EventContext) {
+func runAsyncHook(hook HookRegistration, ctx *EventContext) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			slog.Error("async event hook panicked", "event", hook.Event, "consumer", hook.Consumer, "panic", recovered)
+			err = fmt.Errorf("async event hook panicked: %v", recovered)
 		}
 	}()
-	_ = hook.Handler(ctx)
+	return hook.Handler(ctx)
 }
 
 func cloneEventContext(ctx *EventContext) *EventContext {

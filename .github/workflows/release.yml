@@ -7,6 +7,7 @@ on:
 permissions:
   contents: write
   packages: write
+  id-token: write
 
 jobs:
   release:
@@ -36,6 +37,7 @@ jobs:
         run: echo "version=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
+        id: image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -47,6 +49,131 @@ jobs:
             ghcr.io/im-pingo/liveforge:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Build and push example analyze backend image
+        id: image_analyze
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/analyze
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-analyze-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-analyze-backend:latest
+          cache-from: type=gha,scope=example-analyze
+          cache-to: type=gha,mode=max,scope=example-analyze
+
+      - name: Build and push example ASR backend image
+        id: image_asr
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/asr
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-asr-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-asr-backend:latest
+          cache-from: type=gha,scope=example-asr
+          cache-to: type=gha,mode=max,scope=example-asr
+
+      - name: Build and push example dubbing backend image
+        id: image_dub
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/dub
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-dub-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-dub-backend:latest
+          cache-from: type=gha,scope=example-dub
+          cache-to: type=gha,mode=max,scope=example-dub
+
+      - name: Build and push example dubbing publisher image
+        id: image_dub_publisher
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/dub
+          file: examples/ai-backends/dub/Dockerfile.publisher
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-dub-publisher:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-dub-publisher:latest
+          cache-from: type=gha,scope=example-dub-publisher
+          cache-to: type=gha,mode=max,scope=example-dub-publisher
+
+      - name: Build and push example voice backend image
+        id: image_voice
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/voice
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-voice-backend:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-voice-backend:latest
+          cache-from: type=gha,scope=example-voice
+          cache-to: type=gha,mode=max,scope=example-voice
+
+      - name: Build and push example demo publisher image
+        id: image_publisher
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/publisher
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-demo-publisher:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-demo-publisher:latest
+          cache-from: type=gha,scope=example-publisher
+          cache-to: type=gha,mode=max,scope=example-publisher
+
+      - name: Build and push example chat bot image
+        id: image_chat_bot
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/chatbot
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-chat-bot:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-chat-bot:latest
+          cache-from: type=gha,scope=example-chat-bot
+          cache-to: type=gha,mode=max,scope=example-chat-bot
+
+      - name: Build and push example realtime bot image
+        id: image_realtime_bot
+        uses: docker/build-push-action@v7
+        with:
+          context: examples/ai-backends/voice
+          file: examples/ai-backends/voice/Dockerfile.realtime
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/im-pingo/liveforge-realtime-bot:${{ steps.tag.outputs.version }}
+            ghcr.io/im-pingo/liveforge-realtime-bot:latest
+          cache-from: type=gha,scope=example-realtime-bot
+          cache-to: type=gha,mode=max,scope=example-realtime-bot
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign container images
+        env:
+          LIVEFORGE_IMAGE: ghcr.io/im-pingo/liveforge@${{ steps.image.outputs.digest }}
+          ANALYZE_IMAGE: ghcr.io/im-pingo/liveforge-analyze-backend@${{ steps.image_analyze.outputs.digest }}
+          ASR_IMAGE: ghcr.io/im-pingo/liveforge-asr-backend@${{ steps.image_asr.outputs.digest }}
+          DUB_IMAGE: ghcr.io/im-pingo/liveforge-dub-backend@${{ steps.image_dub.outputs.digest }}
+          DUB_PUBLISHER_IMAGE: ghcr.io/im-pingo/liveforge-dub-publisher@${{ steps.image_dub_publisher.outputs.digest }}
+          VOICE_IMAGE: ghcr.io/im-pingo/liveforge-voice-backend@${{ steps.image_voice.outputs.digest }}
+          PUBLISHER_IMAGE: ghcr.io/im-pingo/liveforge-demo-publisher@${{ steps.image_publisher.outputs.digest }}
+          CHAT_BOT_IMAGE: ghcr.io/im-pingo/liveforge-chat-bot@${{ steps.image_chat_bot.outputs.digest }}
+          REALTIME_BOT_IMAGE: ghcr.io/im-pingo/liveforge-realtime-bot@${{ steps.image_realtime_bot.outputs.digest }}
+        run: |
+          for ref in "$LIVEFORGE_IMAGE" "$ANALYZE_IMAGE" "$ASR_IMAGE" "$DUB_IMAGE" "$DUB_PUBLISHER_IMAGE" "$VOICE_IMAGE" "$PUBLISHER_IMAGE" "$CHAT_BOT_IMAGE" "$REALTIME_BOT_IMAGE"; do
+            cosign sign --yes "$ref"
+          done
 
       - name: Build release binaries
         run: |
@@ -60,6 +187,31 @@ jobs:
               -ldflags "-s -w -X main.version=${{ steps.tag.outputs.version }}" \
               -o "$output" ./cmd/liveforge
           done
+          (cd dist && shasum -a 256 liveforge-* > SHA256SUMS)
+
+      - name: Sign release binaries
+        run: |
+          for file in dist/liveforge-linux-amd64 dist/liveforge-linux-arm64 dist/liveforge-darwin-amd64 dist/liveforge-darwin-arm64 dist/SHA256SUMS; do
+            cosign sign-blob --yes --bundle "${file}.bundle" "$file"
+          done
+
+      - name: Generate container image SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ghcr.io/im-pingo/liveforge@${{ steps.image.outputs.digest }}
+          format: spdx-json
+          output-file: dist/liveforge-image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Generate source SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/liveforge-source.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3

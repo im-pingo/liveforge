@@ -546,3 +546,32 @@ func TestConfigSchemaMatchesClusterPeersContract(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigSchemaTracingAndLogFormat(t *testing.T) {
+	schema := loadConfigSchema(t)
+	document := map[string]any{
+		"server":  map[string]any{"log_format": "json"},
+		"tracing": map[string]any{"enabled": true, "endpoint": "http://127.0.0.1:4318/v1/traces", "service_name": "edge-live", "sample_ratio": 0.25},
+	}
+	if err := validateSchemaValue(schema, schema, document, "$"); err != nil {
+		t.Fatalf("schema rejected tracing config: %v", err)
+	}
+	if err := validateSchemaValue(schema, schema, map[string]any{"tracing": map[string]any{"sample_ratio": 1.5}}, "$"); err == nil {
+		t.Fatal("schema accepted tracing.sample_ratio above 1")
+	}
+	if err := validateSchemaValue(schema, schema, map[string]any{"tracing": map[string]any{"sample_ratio": -0.1}}, "$"); err == nil {
+		t.Fatal("schema accepted tracing.sample_ratio below 0")
+	}
+	if err := validateSchemaValue(schema, schema, map[string]any{"server": map[string]any{"log_format": "xml"}}, "$"); err == nil {
+		t.Fatal("schema accepted unsupported server.log_format")
+	}
+	if _, err := ParseDocument([]byte("tracing:\n  enabled: true\n  sample_ratio: 0.25\nserver:\n  log_format: json\n")); err != nil {
+		t.Fatalf("runtime parser rejected tracing config: %v", err)
+	}
+	if _, err := ParseDocument([]byte("tracing:\n  sample_ratio: 2\n")); err == nil || !strings.Contains(err.Error(), "tracing.sample_ratio") {
+		t.Fatalf("runtime parser error = %v, want tracing.sample_ratio rejection", err)
+	}
+	if _, err := ParseDocument([]byte("server:\n  log_format: xml\n")); err == nil || !strings.Contains(err.Error(), "server.log_format") {
+		t.Fatalf("runtime parser error = %v, want server.log_format rejection", err)
+	}
+}

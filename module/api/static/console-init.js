@@ -1,6 +1,7 @@
 /* === Init === */
 initializeConsolePages();
 initializeConsoleLanguage();
+initializeConsoleTheme();
 document.getElementById("config-validate").addEventListener("click", validateConfigEditor);
 document.getElementById("config-apply").addEventListener("click", applyConfigEditor);
 document.getElementById("config-editor").addEventListener("input", function() {
@@ -10,6 +11,11 @@ document.getElementById("config-editor").addEventListener("input", function() {
 });
 document.getElementById("config-discard").addEventListener("click", discardConfigEditor);
 document.querySelectorAll("[data-config-path]").forEach(function(input) { input.addEventListener("change", function() { changeCommonConfig(this); }); });
+document.getElementById("config-notify-form").addEventListener("submit", function(event) {
+  event.preventDefault();
+  addNotifyEndpoint();
+});
+document.getElementById("config-notify-test").addEventListener("click", testNotifyEndpointForm);
 document.getElementById("config-compare").addEventListener("click", compareConfigEditor);
 document.getElementById("config-compare-source").addEventListener("change", compareConfigEditor);
 document.getElementById("config-history-refresh").addEventListener("click", refreshConfigHistory);
@@ -18,6 +24,10 @@ document.getElementById("config-rollback").addEventListener("click", rollbackCon
 document.getElementById("recording-search").addEventListener("input", function() { refreshStorage(); });
 document.getElementById("audit-filter-form").addEventListener("submit", function(event) { event.preventDefault(); refreshSecurity(); });
 document.getElementById("audit-export").addEventListener("click", exportConsoleAudit);
+document.getElementById("api-key-form").addEventListener("submit", function(event) { event.preventDefault(); createAPIKey(); });
+document.getElementById("mfa-enroll").addEventListener("click", function() { enrollMFA(); });
+document.getElementById("mfa-activate-form").addEventListener("submit", function(event) { event.preventDefault(); activateMFA(); });
+document.getElementById("mfa-disable-form").addEventListener("submit", function(event) { event.preventDefault(); disableMFA(); });
 document.getElementById("console-resume").addEventListener("click", resumeConsoleSession);
 document.getElementById("console-sign-in").addEventListener("click", function() { consoleSignInOpened = true; });
 window.addEventListener("focus", function() { if (consoleSessionExpired && consoleSignInOpened) resumeConsoleSession(); });
@@ -30,13 +40,14 @@ document.getElementById("sip-self-test").addEventListener("click", runSIPSelfTes
 document.getElementById("gb-self-test").addEventListener("click", runGB28181SelfTest);
 applyManagementPermissions();
 bootstrapManagementRole();
-switchTab("streams");
+initializeShareModal();
+initializeReplayShareModal();
+initializeOnboarding();
+initializeConsoleAI();
+switchTab(location.pathname === "/console/ai" ? "ai" : "streams");
 
 if (location.pathname === "/console/ai") {
-  stopActiveViewPolling();
-  document.body.classList.add("ai-route");
   refreshServerInfo();
-  initializeConsoleAI();
 } else if (location.pathname === "/console/publish") {
   stopActiveViewPolling();
   document.body.classList.add("publish-route");

@@ -67,7 +67,15 @@ func (p clipPoint) sub(other clipPoint) time.Duration {
 	if p.wall {
 		return p.at.Sub(other.at)
 	}
-	return time.Duration(p.dts-other.dts) * time.Millisecond
+	delta := p.dts - other.dts
+	const maxDeltaMS = math.MaxInt64 / int64(time.Millisecond)
+	switch {
+	case delta > maxDeltaMS:
+		return math.MaxInt64
+	case delta < -maxDeltaMS:
+		return math.MinInt64
+	}
+	return time.Duration(delta) * time.Millisecond
 }
 
 // clipRange is a rewind window resolved against DVR segments.
@@ -396,6 +404,9 @@ func (m *Module) writeRewindClip(ctx context.Context, req *clipRequest, cfg conf
 	}
 	if remux.truncated {
 		truncated = true
+	}
+	if err = req.abandoned(); err != nil {
+		return err
 	}
 	if err = file.Close(); err != nil {
 		return fmt.Errorf("close clip: %w", err)

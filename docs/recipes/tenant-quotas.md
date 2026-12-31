@@ -2,16 +2,18 @@
 
 The optional `quota` module applies per-tenant limits to media and AI work.
 It is deliberately stateless: concurrent limits reject new work immediately,
-and cost metrics live in a bounded rolling window that resets on restart. No
-database or shared counter is required, so the same configuration works on a
-single node and on every cluster node. With `quota.scope: cluster`, nodes
-exchange usage through `cluster.peers` so limits apply across the cluster.
+and cost metrics live in a bounded rolling window that resets on restart
+unless `quota.persist` is enabled. No database or shared counter is required,
+so the same configuration works on a single node and on every cluster node.
+With `quota.scope: cluster`, nodes exchange usage through `cluster.peers` so
+limits apply across the cluster.
 
 ## Endpoints
 
 | Endpoint | Permission | Purpose |
 | --- | --- | --- |
 | `GET /api/v1/quota/status` | `server:read` | Tenant limits, live usage, rolling cost metrics, and rejection counters |
+| `GET /api/v1/tenants` | `tenants:read` | Tenant summaries with limits, usage, bound management tokens, API key count, and audit entries |
 
 JSON responses use `Cache-Control: no-store`.
 
@@ -30,10 +32,14 @@ quota:
       max_analyze_sessions: 2
       max_voice_calls: 4
       max_capture_bytes: 1073741824
+  persist:
+    enabled: true
+    path: "/var/lib/liveforge/quota.json"
+    interval: 30s
 ```
 
-- `enabled`, `window`, and `scope` require a restart; the `tenants` list is
-  hot.
+- `enabled`, `window`, `scope`, and `persist` require a restart; the `tenants`
+  list is hot.
 - `scope` is `local` (default) or `cluster`. `cluster` requires
   `cluster.peers.enabled`; see [Cluster scope](#cluster-scope).
 - `window` is the rolling period for cost metrics. It accepts `1m`–`24h` and
@@ -41,12 +47,29 @@ quota:
 - Tenant names are unique, at most 64 bytes, and are the stable identity used
   in status output and admission accounting.
 
+## Persistence
+
+`quota.persist` stores admitted/rejected counters and the rolling capture,
+analyze, and voice usage window as one bounded JSON document so limits survive
+restarts. The file is replaced atomically (temp file plus rename, mode 0600)
+every `interval` (default 30s) and once more on shutdown. A corrupt, oversized,
+symlinked, or non-regular state file fails startup instead of silently resetting
+counters. `GET /api/v1/quota/status` then reports a `persist` object with
+`enabled`, `healthy`, `last_saved_at`, and a bounded `last_error`; an unhealthy
+state keeps memory authoritative and retries on the next interval.
+
 ## Matching
 
 Tenants are evaluated in order and the first matching `stream_pattern` wins.
 Patterns use Go glob syntax (`path.Match`) against the complete stream key; a
 bare `*` matches every stream. Streams that match no tenant are unmanaged:
 they are not limited and do not appear in quota status.
+
+Management tokens (`api.auth.tokens[].tenant`) and API keys (`POST
+/api/v1/auth/api-keys` with `tenant`) can be bound to one tenant. A tenant
+principal lists and manages only that tenant's streams, reads its own tenant
+entry, QoE summaries for its tenant, and its tenant's API keys; other requests
+return 403.
 
 During a reload, tenants that keep their name keep their historical counters
 and rolling metrics, and every live attachment is re-matched against the new
@@ -227,8 +250,9 @@ the peer exchange itself.
 
 ## Limitations
 
-- Counts are held in memory. A restart resets admissions and rolling metrics;
-  without `quota.scope: cluster`, cluster nodes enforce their own local view.
+- Counts are held in memory. Without `quota.persist`, a restart resets
+  admissions and rolling metrics; without `quota.scope: cluster`, cluster
+  nodes enforce their own local view.
 - RTSP cluster relays are not marked and count as tenant usage on the receiving
   node.
 - Rolling metrics are not persisted and are not financial billing.

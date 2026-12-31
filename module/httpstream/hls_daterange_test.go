@@ -199,7 +199,7 @@ func TestLLHLSPlaylistEmitsProgramDateTimeAndDateRanges(t *testing.T) {
 		`#EXT-X-PROGRAM-DATE-TIME:2026-12-23T12:00:04.000Z`,
 		`#EXT-X-PROGRAM-DATE-TIME:2026-12-23T12:00:08.000Z`,
 		`#EXT-X-DATERANGE:ID="evt-1",CLASS="com.liveforge.metadata",START-DATE="2026-12-23T12:00:04.500Z",END-DATE="2026-12-23T12:00:05.500Z",DURATION=1.000`,
-		`#EXT-X-DATERANGE:ID="liveforge-aigc-declared-1798027200000",CLASS="com.liveforge.aigc",START-DATE="2026-12-23T12:00:00.000Z",X-LIVEFORGE-AIGC-SOURCE="declared",X-LIVEFORGE-AIGC-LABEL="AI生成"`,
+		`#EXT-X-DATERANGE:ID="liveforge-aigc-declared-1798027200000",CLASS="com.liveforge.aigc",START-DATE="2026-12-23T12:00:00.000Z",X-LIVEFORGE-AIGC-FORMAT="liveforge",X-LIVEFORGE-AIGC-SOURCE="declared",X-LIVEFORGE-AIGC-LABEL="AI生成"`,
 	}
 	for _, want := range wants {
 		if !strings.Contains(out, want) {

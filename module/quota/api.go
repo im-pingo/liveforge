@@ -23,9 +23,12 @@ type CounterStatus = core.QuotaCounters
 // TotalsStatus sums lifetime counters across tenants.
 type TotalsStatus = core.QuotaTotals
 
+// PersistStatus reports whether quota usage is being written to the state file.
+type PersistStatus = core.QuotaPersistStatus
+
 func (m *Module) status() Status {
 	cfg := m.cfg.Load()
-	st := Status{Window: m.window().String(), Scope: m.scope()}
+	st := Status{Window: m.window().String(), Scope: m.scope(), Persist: m.persistStatus()}
 	if cfg != nil {
 		st.Enabled = cfg.Enabled
 	}
@@ -63,16 +66,18 @@ func (m *Module) status() Status {
 			RejectedAnalyze:     state.rejectedAnalyze,
 			RejectedVoice:       state.rejectedVoice,
 			RejectedCapture:     state.rejectedCapture,
+			RejectedRestream:    state.rejectedRestream,
 		}
 		st.Tenants = append(st.Tenants, TenantStatus{
 			Name:          tenant.limits.Name,
 			StreamPattern: tenant.limits.StreamPattern,
 			Limits: LimitsStatus{
-				MaxPublishers:      tenant.limits.MaxPublishers,
-				MaxSubscribers:     tenant.limits.MaxSubscribers,
-				MaxAnalyzeSessions: tenant.limits.MaxAnalyzeSessions,
-				MaxVoiceCalls:      tenant.limits.MaxVoiceCalls,
-				MaxCaptureBytes:    tenant.limits.MaxCaptureBytes,
+				MaxPublishers:           tenant.limits.MaxPublishers,
+				MaxSubscribers:          tenant.limits.MaxSubscribers,
+				MaxAnalyzeSessions:      tenant.limits.MaxAnalyzeSessions,
+				MaxVoiceCalls:           tenant.limits.MaxVoiceCalls,
+				MaxCaptureBytes:         tenant.limits.MaxCaptureBytes,
+				MaxRestreamDestinations: tenant.limits.MaxRestreamDestinations,
 			},
 			Usage: UsageStatus{
 				Publishers:      state.publishers,
@@ -93,8 +98,16 @@ func (m *Module) status() Status {
 		st.Totals.RejectedAnalyze += counters.RejectedAnalyze
 		st.Totals.RejectedVoice += counters.RejectedVoice
 		st.Totals.RejectedCapture += counters.RejectedCapture
+		st.Totals.RejectedRestream += counters.RejectedRestream
 	}
 	return st
+}
+
+func (m *Module) persistStatus() *core.QuotaPersistStatus {
+	if m.persist == nil {
+		return nil
+	}
+	return m.persist.status()
 }
 
 // QuotaStatus implements core.QuotaStatusReader for the management plane.

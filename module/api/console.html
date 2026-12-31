@@ -272,6 +272,23 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
 .modal .btn { padding: 8px 20px; font-size: 13px; }
 
+/* Share modal */
+.share-modal { width: min(620px, 92vw); max-width: min(620px, 92vw); }
+.share-field { margin-bottom: 14px; }
+.share-field label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; }
+.share-row { display: flex; gap: 8px; align-items: flex-start; }
+.share-row[hidden] { display: none; }
+.share-row input, .share-row textarea { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.share-row textarea { min-height: 64px; resize: vertical; }
+.share-note { font-size: 12px; color: var(--text2); margin: 8px 0 0; }
+.share-field .btn { padding: 8px 12px; font-size: 12px; }
+.share-row select { flex: 1 1 auto; min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 12px; }
+.replay-share-list { display: flex; flex-direction: column; gap: 8px; max-height: 200px; overflow-y: auto; }
+.replay-share-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.replay-share-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.replay-share-meta span { color: var(--text2); overflow-wrap: anywhere; }
+.replay-share-empty { font-size: 12px; color: var(--text2); margin: 0; }
+
 /* Player modal */
 .player-overlay {
   display: none;
@@ -437,6 +454,12 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 }
 .btn-stats:hover { border-color: #444; color: var(--text); }
 .btn-stats.active { border-color: var(--accent); color: var(--accent); }
+.player-subtitle-track {
+  max-width: 170px;
+  font-family: inherit;
+  text-overflow: ellipsis;
+}
+.player-subtitle-track option { background: var(--surface2); color: var(--text); }
 
 /* Publish button in header */
 .btn-publish {
@@ -502,9 +525,6 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .publish-route .publish-form-row { max-width:860px; margin-left:auto; margin-right:auto; }
 .publish-route .publish-protocol-row { max-width:860px; margin-left:auto; margin-right:auto; }
 /* AI operations workspace */
-.ai-route .container > #nav-tabs, .ai-route .container > [id^="view-"] { display:none !important; }
-.ai-route #ai-workspace { display:block; }
-.ai-route #btn-ai-workspace { display:none; }
 .ai-workspace .ai-header { display:flex; align-items:flex-end; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
 .ai-workspace .ai-header h1 { margin:4px 0 6px; }
 .ai-workspace .ai-header-actions { display:flex; align-items:center; gap:10px; }
@@ -519,6 +539,8 @@ tr:hover td { background: rgba(255,255,255,0.02); }
 .ai-workspace .ops-detail { white-space:pre-wrap; overflow-wrap:anywhere; }
 .ai-workspace .ai-cell-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .ai-workspace .ai-evidence { max-width:340px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.ai-workspace .ai-snapshot-link { display:inline-block; margin-right:8px; vertical-align:top; }
+.ai-workspace .ai-snapshot-thumb { display:block; width:96px; height:54px; object-fit:cover; border-radius:4px; border:1px solid var(--border); background:#000; }
 .ai-workspace .ai-empty-hint { color:var(--text2); font-size:13px; margin:6px 0 0; }
 .publish-body { padding: 20px; flex: 1; overflow: auto; }
 .publish-form-row {
@@ -910,6 +932,39 @@ select:focus-visible {
   --blue: var(--cyan);
   color-scheme: dark;
 }
+:root[data-theme="light"] {
+  --ink: #f1f6f4;
+  --ink-2: #ffffff;
+  --ink-3: #e7f0ed;
+  --line: #c8d9d4;
+  --line-soft: rgba(15, 70, 62, .12);
+  --text: #10201c;
+  --muted: #45605b;
+  --dim: #637d78;
+  --mint: #0c8670;
+  --cyan: #0a7393;
+  --amber: #925700;
+  --coral: #b33227;
+  --lime: #4f7609;
+  --bg: var(--ink);
+  --surface: var(--ink-2);
+  --surface2: var(--ink-3);
+  --border: var(--line);
+  --accent: var(--mint);
+  --green: var(--mint);
+  --yellow: var(--amber);
+  --red: var(--coral);
+  --blue: var(--cyan);
+  --text2: var(--muted);
+  color-scheme: light;
+}
+:root[data-theme="light"] .stream-key { color: var(--text); }
+:root[data-theme="light"] .btn-primary:hover { background: #0a7461; border-color: #0a7461; color: #ffffff; }
+:root[data-theme="light"] .empty-sub { color: var(--dim); }
+:root[data-theme="light"] .btn:hover { border-color: var(--mint); }
+:root[data-theme="light"] tr:hover td { background: rgba(12, 90, 76, .045); }
+:root[data-theme="light"] .btn-primary { color: #ffffff; }
+:root[data-theme="light"] .config-diff-summary { color: var(--amber); }
 html, body { min-height: 100%; }
 body {
   background: var(--ink);
@@ -929,6 +984,12 @@ button, input, select, textarea { font: inherit; }
 .live-dot { width: 7px; height: 7px; background: var(--mint); border-radius: 99px; box-shadow: 0 0 0 4px rgba(97,224,193,.11); }
 .dot { animation: none; }
 .server-version, .clock { color: var(--dim); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.lang-select, .theme-toggle { border: 1px solid var(--line); background: var(--ink-2); color: var(--text); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.theme-toggle { padding: 6px 10px; cursor: pointer; }
+.theme-toggle:hover { border-color: var(--mint); background: var(--ink-3); }
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 3000; padding: 8px 14px; background: var(--ink-2); color: var(--text); border: 1px solid var(--mint); border-radius: 6px; transition: top .12s; }
+.skip-link:focus { top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .btn { border: 1px solid var(--line); background: var(--ink-2); color: var(--text); border-radius: 6px; padding: 8px 12px; transition: border-color .16s, background .16s, color .16s; }
 .btn:hover { border-color: var(--mint); background: var(--ink-3); color: var(--text); }
 .btn-primary { background: var(--mint); border-color: var(--mint); color: #07201d; font-weight: 700; }
@@ -993,6 +1054,21 @@ button, input, select, textarea { font: inherit; }
 .empty-state { padding: 80px 20px; text-align: center; }
 .empty-title { font-size: 15px; color: var(--muted); margin-bottom: 6px; }
 .empty-sub { font-size: 13px; color: var(--dim); }
+/* First-login onboarding */
+.onboarding { border: 1px solid var(--line); background: linear-gradient(135deg, rgba(97,224,193,.08), var(--ink-2) 55%); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+.onboarding[hidden] { display: none; }
+.onboarding-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.onboarding-eyebrow { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--mint); margin-bottom: 4px; }
+.onboarding-head h2 { margin: 0; font-size: 18px; font-weight: 600; color: var(--text); }
+.onboarding-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 0; padding: 0; counter-reset: onboarding; }
+.onboarding-step { border: 1px solid var(--line); background: var(--ink); border-radius: 8px; padding: 12px 14px; font-size: 13px; color: var(--muted); }
+.onboarding-step-title { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
+.onboarding-step p { margin: 0 0 8px; line-height: 1.5; }
+.onboarding-step code { display: block; background: var(--surface2); border-radius: 4px; padding: 6px 8px; font-size: 11px; color: var(--text2); overflow-wrap: anywhere; margin-bottom: 8px; }
+.onboarding-step .btn { padding: 5px 10px; font-size: 12px; }
+.onboarding-step a { color: var(--mint); }
+.onboarding-note { display: block; font-size: 12px; color: var(--dim); }
+@media (max-width: 900px) { .onboarding-steps { grid-template-columns: 1fr; } }
 .ops-section, .ops-card, .table-wrap, .modal, .player-modal { border-color: var(--line); background: var(--ink-2); }
 .ops-section { border-radius: var(--radius); }
 .ops-input, .ops-form input, .ops-form select, .ops-form textarea, .publish-form-row input, .publish-form-row select { border-color: var(--line) !important; background: var(--ink) !important; color: var(--text); border-radius: 5px; }
@@ -1033,6 +1109,24 @@ button, input, select, textarea { font: inherit; }
 .trend-card[data-metric="audio-fps"] .trend-path { stroke: var(--amber); }
 .trend-card[data-metric="gop-duration"] .trend-area { fill: var(--coral); }
 .trend-card[data-metric="gop-duration"] .trend-path { stroke: var(--coral); }
+.trend-card[data-metric="subscribers"] .trend-area { fill: var(--blue); }
+.trend-card[data-metric="subscribers"] .trend-path { stroke: var(--blue); }
+.trend-card[data-metric="viewer-latency"] .trend-area { fill: var(--mint); }
+.trend-card[data-metric="viewer-latency"] .trend-path { stroke: var(--mint); }
+.trend-card[data-metric="ai-events"] .trend-area { fill: var(--amber); }
+.trend-card[data-metric="ai-events"] .trend-path { stroke: var(--amber); }
+.trend-button:nth-of-type(6) .swatch { background: var(--blue); }
+.trend-button:nth-of-type(7) .swatch { background: var(--mint); }
+.trend-button:nth-of-type(8) .swatch { background: var(--amber); }
+.detail-timeline { padding: 0 17px 17px; }
+.detail-timeline-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.detail-timeline-head strong { color: var(--text); font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 240px; overflow-y: auto; }
+.timeline-item { display: grid; grid-template-columns: 78px 132px minmax(0, 1fr); gap: 10px; align-items: baseline; padding: 5px 8px; background: var(--ink); border: 1px solid var(--line); border-radius: 5px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.timeline-time { color: var(--dim); }
+.timeline-event { color: var(--mint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-summary { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.timeline-empty { color: var(--dim); font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; }
 .trend-range { display: flex; justify-content: space-between; gap: 8px; color: var(--dim); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .trend-summary { display: flex; gap: 16px; padding: 0 17px 15px; color: var(--dim); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .trend-summary strong { color: var(--text); font-weight: 500; }
@@ -1132,6 +1226,13 @@ button, input, select, textarea { font: inherit; }
 .config-common-grid label.config-toggle { flex-direction: row; align-items: center; }
 .config-common-grid input, .config-common-grid select { min-width: 0; width: 100%; }
 .config-common-grid input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--mint); }
+.config-hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.config-notify-form { margin: 12px 0; }
+#config-notify-tbody td { overflow-wrap: anywhere; }
+#config-notify-tbody td .btn { margin-right: 6px; }
+#config-notify-test-result { min-width: 130px; overflow-wrap: anywhere; }
+.config-alarm-rules { margin-top: 14px; }
+.config-alarm-rules summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
 .config-review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
 .config-review-grid > div { min-width: 0; }
 .config-review-grid pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; }
@@ -1149,6 +1250,7 @@ button, input, select, textarea { font: inherit; }
 .audit-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .audit-filters .ops-input { width: 170px; max-width: 100%; }
 .audit-filters label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+#api-key-token[hidden], #mfa-enrollment[hidden], #mfa-activate-form[hidden], #mfa-recovery-codes[hidden], #mfa-disable-form[hidden] { display: none; }
 @media (max-width: 700px) {
   .config-review-grid { grid-template-columns: 1fr; }
   .topbar { gap: 12px; }
@@ -1156,10 +1258,50 @@ button, input, select, textarea { font: inherit; }
   .top-actions .clock { display: none; }
   #config-draft-state { flex-basis: 100%; }
 }
+textarea:focus-visible,
+[tabindex]:focus-visible,
+.nav-tab:focus-visible,
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .container.shell { width: min(100% - 28px, 900px); padding: 18px 0 40px; }
+  .topbar { flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .section-heading { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .stats, .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ops-grid { grid-template-columns: 1fr; }
+  .ops-toolbar { flex-wrap: wrap; align-items: flex-start; }
+  .ops-toolbar-actions { flex-wrap: wrap; }
+  .ai-header { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .modal, .player-modal { width: calc(100% - 24px); max-width: none; }
+  .table-wrap { -webkit-overflow-scrolling: touch; }
+  #view-streams table, #view-ai table { min-width: 720px; }
+}
+@media (max-width: 640px) {
+  .container.shell { width: min(100% - 18px, 640px); padding-top: 12px; }
+  .top-actions { width: 100%; }
+  .top-actions .btn, .top-actions .lang-select { padding: 7px 9px; font-size: 12px; }
+  .nav-tabs { gap: 10px; }
+  .nav-tab { padding: 9px 10px; font-size: 12px; }
+  .stats, .stats-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-card { padding: 12px 14px; }
+  .stat-value { font-size: 21px; }
+  .toolbar, .ops-toolbar, .ops-form { flex-direction: column; align-items: stretch; }
+  .toolbar .search, .search { width: 100%; }
+  .ai-header-actions { flex-wrap: wrap; }
+  .modal-actions { flex-wrap: wrap; }
+  .onboarding-steps { grid-template-columns: 1fr; }
+  .trend-grid { grid-template-columns: 1fr; }
+  .stream-detail-panel .trend-grid { grid-template-columns: 1fr; }
+  .player-overlay, .player-modal { padding: 8px; }
+}
 </style>
 </head>
 <body>
-<div class="container shell">
+<a class="skip-link" href="#main-content">Skip to main content</a>
+<div class="container shell" id="main-content" tabindex="-1">
   <header class="topbar">
     <div class="logo brand">
       <div class="brand-mark" aria-hidden="true">◈</div>
@@ -1169,6 +1311,11 @@ button, input, select, textarea { font: inherit; }
       <div class="live-indicator"><span class="dot live-dot"></span><span>API connected</span></div>
       <span id="server-version" class="server-version"></span>
       <span id="updated" class="clock"></span>
+      <select id="console-language" class="lang-select" aria-label="Language">
+        <option value="en">English</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+      <button class="theme-toggle" id="btn-theme" type="button" aria-label="Switch color theme" title="Switch color theme">◐</button>
       <button class="btn" id="btn-ai-workspace" onclick="openAIWorkspace()">AI Operations</button>
       <button class="btn btn-primary btn-publish" id="btn-publish" onclick="openPublishModal()">Open Publish Workspace</button>
       <form id="console-logout" action="/console/logout" method="post"><button class="btn" type="submit">Sign out</button></form>
@@ -1194,6 +1341,12 @@ button, input, select, textarea { font: inherit; }
         <button class="nav-tab" id="tab-gb28181" data-view="gb28181" role="tab" aria-selected="false" aria-controls="view-gb28181" tabindex="-1" hidden>GB28181</button>
         <button class="nav-tab" id="tab-sip" data-view="sip" role="tab" aria-selected="false" aria-controls="view-sip" tabindex="-1">SIP Calls</button>
         <button class="nav-tab" id="tab-storage" data-view="storage" role="tab" aria-selected="false" aria-controls="view-storage" tabindex="-1">Storage</button>
+      </div>
+    </div>
+    <div class="nav-group" id="nav-ai">
+      <div class="nav-group-label">AI</div>
+      <div class="nav-group-tabs">
+        <button class="nav-tab" id="tab-ai" data-view="ai" role="tab" aria-selected="false" aria-controls="view-ai" tabindex="-1">AI Operations</button>
       </div>
     </div>
     <div class="nav-group" id="nav-operations">
@@ -1247,6 +1400,33 @@ button, input, select, textarea { font: inherit; }
     <input class="search" type="text" id="stream-search" placeholder="Search stream key" aria-label="Search stream key" oninput="refresh()">
     <span class="toolbar-meta">Rows keep their width while GOP cache updates.</span>
   </div>
+
+  <section id="onboarding" class="onboarding" aria-labelledby="onboarding-title" hidden>
+    <div class="onboarding-head">
+      <div>
+        <div class="onboarding-eyebrow">First-login guide</div>
+        <h2 id="onboarding-title">Go live in three steps</h2>
+      </div>
+      <button type="button" class="btn" id="onboarding-dismiss">Dismiss</button>
+    </div>
+    <ol class="onboarding-steps">
+      <li class="onboarding-step" data-onboarding-step="push">
+        <div class="onboarding-step-title">1. Push a stream</div>
+        <p>Send an RTMP source to this server, or publish from the browser with the <a href="/console/publish">broadcaster</a>.</p>
+        <code id="onboarding-push-command">ffmpeg -re -f lavfi -i testsrc2=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -c:v libx264 -preset veryfast -tune zerolatency -g 50 -c:a aac -f flv rtmp://HOST:1935/live/demo</code>
+        <button type="button" class="btn" id="onboarding-copy">Copy command</button>
+        <span class="onboarding-note">If publish authentication is enabled, append <code>?token=TOKEN</code> from <code>liveforge token --action publish --stream live/demo</code>.</span>
+      </li>
+      <li class="onboarding-step" data-onboarding-step="preview">
+        <div class="onboarding-step-title">2. Preview the stream</div>
+        <p>The stream appears in the table below. Select its row, then choose Preview to watch over WHEP, LL-HLS, FLV, or DASH.</p>
+      </li>
+      <li class="onboarding-step" data-onboarding-step="ai">
+        <div class="onboarding-step-title">3. Enable AI</div>
+        <p>Analysis, moderation, transcripts, and captures use external backends. Generate an AI starter config with <code>liveforge init --profile ai</code>, then open the <a href="/console/ai">AI workspace</a>.</p>
+      </li>
+    </ol>
+  </section>
 
   <div class="table-wrap table-frame">
     <table class="console-table streams-table">
@@ -1399,6 +1579,102 @@ button, input, select, textarea { font: inherit; }
         <label class="config-toggle"><input id="config-common-metrics" data-config-path="metrics.enabled" type="checkbox" disabled><span>Metrics</span></label>
       </div>
     </div>
+    <div class="ops-section" id="config-notifications">
+      <div class="ops-section-title"><span>Notifications</span><span id="config-notify-state" role="status"></span></div>
+      <p class="config-hint">Saving endpoints writes notify.http.endpoints through the configuration apply workflow.</p>
+      <div class="config-common-grid">
+        <label class="config-toggle"><input id="config-notify-enabled" data-config-path="notify.http.enabled" type="checkbox" disabled><span>HTTP webhooks enabled</span></label>
+      </div>
+      <div class="ops-section-title" style="margin-top:12px"><span>Webhook endpoints</span><span id="config-notify-count">0</span></div>
+      <div class="table-wrap">
+        <table id="config-notify-table">
+          <thead>
+            <tr><th>Endpoint URL</th><th>Template</th><th>Event filter</th><th>Retry</th><th>Timeout</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="config-notify-tbody"></tbody>
+        </table>
+      </div>
+      <div id="config-notify-empty" class="empty-state" style="display:none;padding:16px"><div class="empty-sub">No webhook endpoints configured</div></div>
+      <form id="config-notify-form" class="config-common-grid config-notify-form">
+        <label><span>Endpoint URL</span><input class="ops-input" id="config-notify-url" type="text" placeholder="https://hooks.example.com/..." autocomplete="off" disabled></label>
+        <label><span>Template</span>
+          <select class="ops-input" id="config-notify-format" disabled>
+            <option value="json">Generic JSON</option>
+            <option value="slack">Slack</option>
+            <option value="feishu">Feishu</option>
+            <option value="dingtalk">DingTalk</option>
+            <option value="wecom">WeCom</option>
+          </select>
+        </label>
+        <label><span>Event filter</span><input class="ops-input" id="config-notify-events" list="config-notify-event-options" type="text" placeholder="All events" autocomplete="off" disabled></label>
+        <label><span>Secret</span><input class="ops-input" id="config-notify-secret" type="password" autocomplete="new-password" disabled></label>
+        <label><span>Retry</span><input class="ops-input" id="config-notify-retry" type="number" min="0" step="1" placeholder="1" disabled></label>
+        <label><span>Timeout</span><input class="ops-input" id="config-notify-timeout" type="text" placeholder="5s" disabled></label>
+      </form>
+      <datalist id="config-notify-event-options">
+        <option value="on_publish"></option>
+        <option value="on_publish_stop"></option>
+        <option value="on_subscribe"></option>
+        <option value="on_subscribe_stop"></option>
+        <option value="on_stream_create"></option>
+        <option value="on_stream_destroy"></option>
+        <option value="on_publish_alive"></option>
+        <option value="on_subscribe_alive"></option>
+        <option value="on_stream_alive"></option>
+        <option value="on_analysis"></option>
+        <option value="on_alarm"></option>
+        <option value="on_alarm_enriched"></option>
+        <option value="on_dtmf"></option>
+        <option value="on_moderation"></option>
+        <option value="on_aigc"></option>
+      </datalist>
+      <div class="ops-toolbar-actions config-toolbar">
+        <button class="btn" id="config-notify-test" type="button" data-permission="operator">Test</button>
+        <button class="btn btn-play" id="config-notify-add" type="submit" form="config-notify-form" data-permission="operator">Add endpoint</button>
+        <span id="config-notify-test-result" role="status" aria-live="polite"></span>
+      </div>
+      <details class="config-alarm-rules" id="config-alarm-rules">
+        <summary>Alarm rules</summary>
+        <p class="config-hint">Alarm rules route events to webhook endpoints by event filter. Copy an example and replace each endpoint URL and secret with your own bot webhook.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Alarm rule</th><th>Event filter</th><th>Template</th></tr></thead>
+            <tbody>
+              <tr><td>Stream offline</td><td class="mono">on_publish_stop, on_stream_destroy</td><td>Slack</td></tr>
+              <tr><td>GB28181 device alarm</td><td class="mono">on_alarm, on_alarm_enriched</td><td>Feishu</td></tr>
+              <tr><td>Moderation violation</td><td class="mono">on_moderation</td><td>DingTalk</td></tr>
+              <tr><td>AI analysis and AIGC</td><td class="mono">on_analysis, on_aigc</td><td>WeCom</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre class="ops-detail" id="config-alarm-example">notify:
+  http:
+    enabled: true
+    endpoints:
+      - url: https://hooks.slack.com/services/REPLACE/REPLACE/REPLACE
+        format: slack
+        events: [on_publish_stop, on_stream_destroy]
+        retry: 2
+        timeout: 5s
+      - url: https://open.feishu.cn/open-apis/bot/v2/hook/REPLACE
+        format: feishu
+        secret: ${FEISHU_BOT_SECRET}
+        events: [on_alarm, on_alarm_enriched]
+        retry: 2
+        timeout: 5s
+      - url: https://oapi.dingtalk.com/robot/send?access_token=REPLACE
+        format: dingtalk
+        secret: ${DINGTALK_BOT_SECRET}
+        events: [on_moderation]
+        retry: 2
+        timeout: 5s
+      - url: https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=REPLACE
+        format: wecom
+        events: [on_analysis, on_aigc]
+        retry: 2
+        timeout: 5s</pre>
+      </details>
+    </div>
     <div class="ops-section" id="config-documents">
       <div class="ops-section-title"><span>Desired Source Document</span><span id="config-source-writable">Read-only</span></div>
       <div class="ops-toolbar-actions config-toolbar" style="margin-bottom:10px">
@@ -1538,11 +1814,48 @@ button, input, select, textarea { font: inherit; }
       <div class="ops-field"><span class="ops-field-label">Active principal</span><span class="ops-field-value mono" id="security-principal">console session</span></div>
       <div class="ops-field"><span class="ops-field-label">Audit persistence</span><span class="ops-field-value" id="security-audit-persistence">-</span></div>
       <div class="ops-field"><span class="ops-field-label">Audit write failures</span><span class="ops-field-value mono" id="security-audit-write-failures">0</span></div>
+      <div class="ops-field"><span class="ops-field-label">API keys</span><span class="ops-field-value" id="security-api-keys">-</span></div>
+      <div class="ops-field"><span class="ops-field-label">MFA</span><span class="ops-field-value" id="security-mfa">-</span></div>
+      <div class="ops-field"><span class="ops-field-label">Single sign-on</span><span class="ops-field-value" id="security-oidc">-</span></div>
     </div>
     <div class="ops-capability" id="security-audit-persistence-error" role="alert" hidden></div>
     <div class="ops-section">
       <div class="ops-section-title">Role Bindings</div>
       <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th></tr></thead><tbody id="security-token-tbody"></tbody></table><div id="security-token-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No named bearer bindings</div></div></div>
+    </div>
+    <div class="ops-section" id="security-api-keys-section">
+      <div class="ops-section-title">API Keys</div>
+      <form id="api-key-form" class="audit-filters">
+        <input class="ops-input" id="api-key-name" placeholder="Key name" aria-label="Key name" autocomplete="off">
+        <select class="ops-input" id="api-key-role" aria-label="Key role"><option value="viewer">viewer</option><option value="operator">operator</option><option value="admin">admin</option></select>
+        <input class="ops-input" id="api-key-scopes" placeholder="Scopes (comma separated)" aria-label="Key scopes" autocomplete="off">
+        <input class="ops-input" id="api-key-tenant" placeholder="Tenant" aria-label="Key tenant" autocomplete="off">
+        <input class="ops-input" id="api-key-expires" placeholder="Expires in (e.g. 720h)" aria-label="Key expiry" autocomplete="off">
+        <button class="btn btn-primary" type="submit" id="api-key-create" data-permission="admin">Create API key</button>
+      </form>
+      <pre class="ops-detail" id="api-key-token" hidden></pre>
+      <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Scopes</th><th>Tenant</th><th>Status</th><th>Expires</th><th>Last used</th><th>Actions</th></tr></thead><tbody id="api-key-tbody"></tbody></table><div id="api-key-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No API keys</div></div></div>
+    </div>
+    <div class="ops-section" id="security-mfa-section">
+      <div class="ops-section-title">Multi-Factor Authentication</div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">MFA</span><span class="ops-field-value" id="mfa-state">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Recovery codes remaining</span><span class="ops-field-value mono" id="mfa-recovery-remaining">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">Activated</span><span class="ops-field-value" id="mfa-activated-at">-</span></div>
+      </div>
+      <div class="audit-filters">
+        <button class="btn" type="button" id="mfa-enroll" data-permission="admin">Set up authenticator</button>
+      </div>
+      <pre class="ops-detail" id="mfa-enrollment" hidden></pre>
+      <form id="mfa-activate-form" class="audit-filters" hidden>
+        <input class="ops-input" id="mfa-activate-code" placeholder="Verification code" aria-label="Verification code" autocomplete="one-time-code">
+        <button class="btn btn-primary" type="submit">Verify</button>
+      </form>
+      <pre class="ops-detail" id="mfa-recovery-codes" hidden></pre>
+      <form id="mfa-disable-form" class="audit-filters" hidden>
+        <input class="ops-input" id="mfa-disable-code" placeholder="Verification code" aria-label="Verification code" autocomplete="one-time-code">
+        <button class="btn btn-danger" type="submit" data-permission="admin">Disable MFA</button>
+      </form>
     </div>
     <div class="ops-section">
       <div class="ops-section-title">Recent Audit</div>
@@ -1560,12 +1873,39 @@ button, input, select, textarea { font: inherit; }
     </div>
   </div>
 
-  <div id="ai-workspace" class="ops-view ai-workspace" hidden>
+  <div id="view-ai" class="console-view ops-view ai-workspace" role="tabpanel" aria-labelledby="tab-ai" tabindex="0" hidden>
+  <div id="ai-workspace">
     <div class="ai-header">
       <div><div class="eyebrow">Workspace / AI operations</div><h1>AI Operations</h1><p class="heading-note">Moderation review, transcripts, analysis sessions, voice calls, quotas, and privacy consent.</p></div>
-      <div class="ai-header-actions"><button class="btn" type="button" id="ai-refresh">Refresh all</button><a class="back-link" id="ai-back-console" href="/console">&#8592; Back to Console</a></div>
+      <div class="ai-header-actions"><button class="btn" type="button" id="ai-refresh">Refresh all</button></div>
     </div>
     <div class="ops-error" id="ai-error" role="alert"></div>
+
+    <section class="ops-section" id="ai-ops-section">
+      <div class="ops-section-title">Operations overview</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Live streams</div><div class="stat-value accent" id="ai-ops-streams">0</div></div>
+        <div class="stat-card"><div class="stat-label">Live viewers</div><div class="stat-value" id="ai-ops-viewers">0</div></div>
+        <div class="stat-card"><div class="stat-label">Unique viewers</div><div class="stat-value" id="ai-ops-unique">0</div></div>
+        <div class="stat-card"><div class="stat-label">Rebuffer ratio</div><div class="stat-value" id="ai-ops-rebuffer">-</div></div>
+        <div class="stat-card"><div class="stat-label">Avg startup</div><div class="stat-value" id="ai-ops-startup">-</div></div>
+        <div class="stat-card"><div class="stat-label">AI events (1h)</div><div class="stat-value" id="ai-ops-events">0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">QoE window</span><span class="ops-field-value" id="ai-ops-window">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">First-frame rate</span><span class="ops-field-value" id="ai-ops-first-frame">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Playback errors / stalls</span><span class="ops-field-value mono" id="ai-ops-errors">0 / 0</span></div>
+        <div class="ops-field"><span class="ops-field-label">QoE reports</span><span class="ops-field-value mono" id="ai-ops-reports">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">QoE streams</span><span class="ops-field-value mono" id="ai-ops-qoe-streams">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">Quota rejects</span><span class="ops-field-value mono" id="ai-ops-rejects">0</span></div>
+        <div class="ops-field"><span class="ops-field-label">AI billable usage</span><span class="ops-field-value mono" id="ai-ops-usage">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">AI event mix (last hour)</span><span class="ops-field-value" id="ai-ops-event-mix">-</span></div>
+      </div>
+      <div class="ops-section-title">Stream QoE (last 15 minutes)</div>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Tenant</th><th>Live viewers</th><th>Unique viewers</th><th>First-frame rate</th><th>Startup</th><th>Rebuffer ratio</th><th>Errors / stalls</th></tr></thead><tbody id="ai-ops-qoe-tbody"></tbody></table><div id="ai-ops-qoe-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No QoE reports in the last 15 minutes</div></div></div>
+      <div class="ops-section-title">AI usage and quota rejects by tenant</div>
+      <div class="table-wrap"><table><thead><tr><th>Tenant</th><th>Analyze bytes</th><th>Voice seconds</th><th>Capture bytes</th><th>Quota rejects</th></tr></thead><tbody id="ai-ops-tbody"></tbody></table><div id="ai-ops-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No quota tenants</div></div></div>
+    </section>
 
     <section class="ops-section" id="ai-moderation-section">
       <div class="ops-section-title">Moderation review queue</div>
@@ -1586,6 +1926,29 @@ button, input, select, textarea { font: inherit; }
       <div class="table-wrap"><table><thead><tr><th>Created</th><th>Kind</th><th>Stream</th><th>State</th><th>Size</th><th>Duration</th><th>Content</th></tr></thead><tbody id="ai-captures-tbody"></tbody></table><div id="ai-captures-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No captures</div></div></div>
     </section>
 
+    <section class="ops-section" id="ai-highlights-section">
+      <div class="ops-section-title">Automatic highlights</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Triggered</div><div class="stat-value accent" id="ai-highlights-triggered">0</div></div>
+        <div class="stat-card"><div class="stat-label">Ready / failed</div><div class="stat-value" id="ai-highlights-ready">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Queued / active</div><div class="stat-value mono" id="ai-highlights-queue">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Skipped / dropped</div><div class="stat-value" id="ai-highlights-skipped">0 / 0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Highlight module</span><span class="ops-field-value" id="ai-highlights-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Trigger events</span><span class="ops-field-value mono" id="ai-highlights-events">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Clip mode</span><span class="ops-field-value" id="ai-highlights-rewind">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Stream pattern</span><span class="ops-field-value mono" id="ai-highlights-pattern">-</span></div>
+      </div>
+      <form id="ai-highlights-filter" class="audit-filters">
+        <input class="ops-input" id="ai-highlights-stream" placeholder="Stream key filter" aria-label="Highlight stream key filter">
+        <select class="ops-input" id="ai-highlights-state" aria-label="Highlight state filter"><option value="">All states</option><option value="pending">pending</option><option value="ready">ready</option><option value="failed">failed</option></select>
+        <button class="btn" type="submit">Load highlights</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Created</th><th>Stream</th><th>Trigger</th><th>Event</th><th>Text</th><th>Window</th><th>State</th><th>Clip</th></tr></thead><tbody id="ai-highlights-tbody"></tbody></table><div id="ai-highlights-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No highlights</div></div></div>
+      <div class="ops-capability" id="ai-highlights-note"></div>
+    </section>
+
     <section class="ops-section" id="ai-transcript-section">
       <div class="ops-section-title">Transcript live view</div>
       <div class="ops-grid">
@@ -1601,6 +1964,56 @@ button, input, select, textarea { font: inherit; }
       </form>
       <div class="table-wrap"><table><thead><tr><th>Start</th><th>End</th><th>Speaker</th><th>Text</th><th>Language</th><th>Confidence</th><th>Source</th></tr></thead><tbody id="ai-transcript-tbody"></tbody></table><div id="ai-transcript-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a stream key to view its transcript</div></div></div>
       <div class="ops-capability" id="ai-transcript-note"></div>
+      <div class="ops-section-title">Search transcripts</div>
+      <form id="ai-transcript-search-form" class="audit-filters">
+        <input class="ops-input" id="ai-transcript-search-q" type="search" placeholder="Search text across streams" aria-label="Transcript search query">
+        <button class="btn" type="submit">Search</button>
+      </form>
+      <div class="table-wrap"><table><thead><tr><th>Stream</th><th>Start</th><th>End</th><th>Speaker</th><th>Text</th><th>Language</th></tr></thead><tbody id="ai-transcript-search-tbody"></tbody></table><div id="ai-transcript-search-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a search term to search every retained transcript</div></div></div>
+      <div class="ops-capability" id="ai-transcript-search-note"></div>
+    </section>
+
+    <section class="ops-section" id="ai-chat-section">
+      <div class="ops-section-title">Viewer chat</div>
+      <div class="stats">
+        <div class="stat-card"><div class="stat-label">Rooms / viewers</div><div class="stat-value accent" id="ai-chat-rooms">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Accepted / rejected</div><div class="stat-value" id="ai-chat-accepted">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Blocked / redacted</div><div class="stat-value" id="ai-chat-filtered">0 / 0</div></div>
+        <div class="stat-card"><div class="stat-label">Bot / deleted</div><div class="stat-value" id="ai-chat-bot">0 / 0</div></div>
+      </div>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Chat module</span><span class="ops-field-value" id="ai-chat-enabled">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Access mode</span><span class="ops-field-value" id="ai-chat-access">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Moderation webhook</span><span class="ops-field-value" id="ai-chat-moderation">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Stream pattern</span><span class="ops-field-value mono" id="ai-chat-pattern">-</span></div>
+      </div>
+      <div class="ops-capability" id="ai-chat-note"></div>
+      <form id="ai-chat-room-form" class="audit-filters">
+        <input class="ops-input" id="ai-chat-stream" placeholder="Stream key (e.g. live/demo)" aria-label="Chat stream key">
+        <button class="btn" type="submit">Load room</button>
+      </form>
+      <div class="ops-grid">
+        <div class="ops-field"><span class="ops-field-label">Room viewers</span><span class="ops-field-value" id="ai-chat-room-viewers">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Room likes</span><span class="ops-field-value" id="ai-chat-room-likes">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">Pinned product</span><span class="ops-field-value" id="ai-chat-room-product">-</span></div>
+      </div>
+      <div class="table-wrap"><table><thead><tr><th>Time</th><th>Kind</th><th>Name</th><th>Text</th><th>Actions</th></tr></thead><tbody id="ai-chat-tbody"></tbody></table><div id="ai-chat-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">Enter a stream key to view its chat room</div></div></div>
+      <div class="ops-section-title">Post as bot or system</div>
+      <form id="ai-chat-post-form" class="audit-filters">
+        <select class="ops-input" id="ai-chat-post-kind" aria-label="Chat message kind"><option value="bot">bot</option><option value="system">system</option></select>
+        <input class="ops-input" id="ai-chat-post-name" placeholder="Display name (optional)" aria-label="Chat display name">
+        <input class="ops-input" id="ai-chat-post-text" placeholder="Message text" aria-label="Chat message text">
+        <button class="btn btn-primary" type="submit" data-permission="operator">Post message</button>
+      </form>
+      <div class="ops-section-title">Pinned product card</div>
+      <form id="ai-chat-product-form" class="audit-filters">
+        <input class="ops-input" id="ai-chat-product-title" placeholder="Product title" aria-label="Product title">
+        <input class="ops-input" id="ai-chat-product-price" placeholder="Price" aria-label="Product price">
+        <input class="ops-input" id="ai-chat-product-url" placeholder="Product URL" aria-label="Product URL">
+        <input class="ops-input" id="ai-chat-product-image" placeholder="Image URL" aria-label="Product image URL">
+        <button class="btn btn-primary" type="submit" data-permission="operator">Pin product</button>
+        <button class="btn" type="button" id="ai-chat-product-unpin" data-permission="operator">Unpin product</button>
+      </form>
     </section>
 
     <section class="ops-section" id="ai-analyze-section">
@@ -1651,6 +2064,7 @@ button, input, select, textarea { font: inherit; }
         <div class="ops-field"><span class="ops-field-label">Cost window</span><span class="ops-field-value mono" id="ai-quota-window">-</span></div>
         <div class="ops-field"><span class="ops-field-label">Rejected pub / sub / analyze</span><span class="ops-field-value mono" id="ai-quota-rejected">-</span></div>
         <div class="ops-field"><span class="ops-field-label">Rejected voice / capture</span><span class="ops-field-value mono" id="ai-quota-rejected-cost">-</span></div>
+        <div class="ops-field"><span class="ops-field-label">State persistence</span><span class="ops-field-value" id="ai-quota-persist">-</span></div>
       </div>
       <div class="table-wrap"><table><thead><tr><th>Tenant</th><th>Pattern</th><th>Publishers</th><th>Subscribers</th><th>Analyze</th><th>Voice calls</th><th>Capture bytes</th><th>Analyze bytes</th><th>Voice seconds</th><th>Admitted / rejected</th></tr></thead><tbody id="ai-quota-tbody"></tbody></table><div id="ai-quota-empty" class="empty-state" style="display:none;padding:20px"><div class="empty-sub">No quota tenants</div></div></div>
     </section>
@@ -1677,6 +2091,7 @@ button, input, select, textarea { font: inherit; }
       <button class="btn btn-danger" id="ai-privacy-erase-all" type="button" data-permission="operator">Erase all consent records</button>
     </section>
   </div>
+  </div>
 </div>
 
 <!-- Confirm modal -->
@@ -1691,12 +2106,76 @@ button, input, select, textarea { font: inherit; }
   </div>
 </div>
 
+<!-- Share modal -->
+<div class="modal-overlay" id="share-modal" role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <div class="modal share-modal">
+    <h3 id="share-title">Share stream</h3>
+    <p>Watch page and embed code for <strong id="share-stream-key"></strong>.</p>
+    <div class="share-field">
+      <label for="share-watch-url">Watch page URL</label>
+      <div class="share-row">
+        <input id="share-watch-url" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="share-watch-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <label for="share-embed-code">Embed code</label>
+      <div class="share-row">
+        <textarea id="share-embed-code" readonly spellcheck="false"></textarea>
+        <button class="btn" type="button" id="share-embed-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <button class="btn" type="button" id="share-token-generate">Generate viewer token</button>
+      <p class="share-note" id="share-token-note" hidden></p>
+      <div class="share-row" id="share-token-row" hidden>
+        <input id="share-token-output" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="share-token-copy">Copy</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="share-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Replay share modal -->
+<div class="modal-overlay" id="replay-share-modal" role="dialog" aria-modal="true" aria-labelledby="replay-share-title">
+  <div class="modal share-modal">
+    <h3 id="replay-share-title">Share replay</h3>
+    <p>Create a time-limited public link to <strong id="replay-share-recording"></strong>.</p>
+    <div class="share-field">
+      <label for="replay-share-ttl">Link lifetime</label>
+      <div class="share-row">
+        <select id="replay-share-ttl"></select>
+        <button class="btn" type="button" id="replay-share-create">Create link</button>
+      </div>
+      <p class="share-note" id="replay-share-note" hidden></p>
+    </div>
+    <div class="share-field" id="replay-share-output" hidden>
+      <label for="replay-share-url">Replay link</label>
+      <div class="share-row">
+        <input id="replay-share-url" type="text" readonly spellcheck="false">
+        <button class="btn" type="button" id="replay-share-copy">Copy</button>
+      </div>
+    </div>
+    <div class="share-field">
+      <label>Existing links</label>
+      <div class="replay-share-list" id="replay-share-list"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" type="button" id="replay-share-close">Close</button>
+    </div>
+  </div>
+</div>
+
 <!-- Player modal -->
 <div class="player-overlay" id="player-overlay">
   <div class="player-modal">
     <div class="player-header">
       <div><h3 style="display:inline">Preview</h3><span class="stream-label" id="player-stream-key"></span></div>
       <div style="display:flex;align-items:center">
+        <select class="btn-stats player-subtitle-track" id="player-subtitle-track" aria-label="Subtitles" title="Subtitles" style="display:none" onchange="selectPlayerSubtitle(this.value)"></select>
         <button class="btn-stats" id="btn-player-audio" onclick="togglePlayerAudio()" aria-pressed="false" style="display:none">Unmute</button>
         <button class="btn-stats" id="btn-stats" onclick="toggleStatsOverlay()">Stats</button>
         <button class="player-close" onclick="closePlayer()">&times;</button>
@@ -1825,12 +2304,15 @@ button, input, select, textarea { font: inherit; }
 <script src="/console/static/yaml.min.js"></script>
 <script src="/console/static/console-core.js"></script>
 <script src="/console/static/console-i18n.js"></script>
+<script src="/console/static/console-i18n.zh-CN.js"></script>
+<script src="/console/static/console-theme.js"></script>
 <script src="/console/static/console-media.js"></script>
 <script src="/console/static/console-publish.js"></script>
 <script src="/console/static/console-management.js"></script>
 <script src="/console/static/console-config.js"></script>
 <script src="/console/static/console-lists.js"></script>
 <script src="/console/static/console-ai.js"></script>
+<script src="/console/static/console-onboarding.js"></script>
 <script src="/console/static/console-init.js"></script>
 </body>
 </html>

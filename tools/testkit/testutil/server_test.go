@@ -174,3 +174,95 @@ func TestStartTestServer_SIPGatewayAndGB28181Modules(t *testing.T) {
 		t.Fatal("SIP gateway config was not enabled")
 	}
 }
+
+func TestAllocUDPPortRangeRandomizesStart(t *testing.T) {
+	starts := make(map[int]struct{})
+	for i := 0; i < 32; i++ {
+		portRange := allocUDPPortRange(1)
+		if len(portRange) != 2 || portRange[0]%2 != 0 || portRange[1] != portRange[0]+1 {
+			t.Fatalf("allocUDPPortRange(1) = %v, want one even-aligned RTP/RTCP pair", portRange)
+		}
+		starts[portRange[0]] = struct{}{}
+	}
+	if len(starts) < 2 {
+		t.Fatalf("allocUDPPortRange(1) always started at %v, want randomized starts", starts)
+	}
+}
+
+func TestProbeUDPPortRangeSkipsOccupiedPairs(t *testing.T) {
+	base := freeTestUDPBlock(t, 6)
+	occupyTestUDPPorts(t, base, base+1)
+	portRange, ok := probeUDPPortRange(base, base+5, 1, base)
+	if !ok || len(portRange) != 2 || portRange[0] != base+2 || portRange[1] != base+3 {
+		t.Fatalf("probeUDPPortRange = %v, %v, want [%d %d]", portRange, ok, base+2, base+3)
+	}
+}
+
+func TestProbeUDPPortRangeWrapsAround(t *testing.T) {
+	base := freeTestUDPBlock(t, 6)
+	occupyTestUDPPorts(t, base+2, base+3, base+4, base+5)
+	portRange, ok := probeUDPPortRange(base, base+5, 1, base+2)
+	if !ok || len(portRange) != 2 || portRange[0] != base || portRange[1] != base+1 {
+		t.Fatalf("probeUDPPortRange = %v, %v, want wrapped [%d %d]", portRange, ok, base, base+1)
+	}
+}
+
+func TestProbeUDPPortRangeSkipsExcludedRanges(t *testing.T) {
+	base := freeTestUDPBlock(t, 6)
+	portRange, ok := probeUDPPortRange(base, base+5, 1, base, []int{base, base + 3})
+	if !ok || len(portRange) != 2 || portRange[0] != base+4 || portRange[1] != base+5 {
+		t.Fatalf("probeUDPPortRange = %v, %v, want [%d %d]", portRange, ok, base+4, base+5)
+	}
+}
+
+func TestProbeUDPPortRangeReportsNoneAvailable(t *testing.T) {
+	base := freeTestUDPBlock(t, 4)
+	occupyTestUDPPorts(t, base, base+1, base+2, base+3)
+	if portRange, ok := probeUDPPortRange(base, base+3, 1, base); ok || portRange != nil {
+		t.Fatalf("probeUDPPortRange = %v, %v, want no range", portRange, ok)
+	}
+}
+
+// freeTestUDPBlock returns the first port of a free even-aligned block of
+// portCount wildcard UDP ports. The block is released before it returns.
+func freeTestUDPBlock(t *testing.T, portCount int) int {
+	t.Helper()
+	for attempt := 0; attempt < 32; attempt++ {
+		probe, err := net.ListenUDP("udp", &net.UDPAddr{})
+		if err != nil {
+			t.Fatalf("probe UDP port: %v", err)
+		}
+		start := probe.LocalAddr().(*net.UDPAddr).Port &^ 1
+		_ = probe.Close()
+		if start < 1024 || start+portCount-1 > 65535 {
+			continue
+		}
+		reservations := make([]*net.UDPConn, 0, portCount)
+		for port := start; port < start+portCount; port++ {
+			conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+			if err != nil {
+				break
+			}
+			reservations = append(reservations, conn)
+		}
+		for _, conn := range reservations {
+			_ = conn.Close()
+		}
+		if len(reservations) == portCount {
+			return start
+		}
+	}
+	t.Fatalf("could not find %d free UDP ports", portCount)
+	return 0
+}
+
+func occupyTestUDPPorts(t *testing.T, ports ...int) {
+	t.Helper()
+	for _, port := range ports {
+		conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+		if err != nil {
+			t.Fatalf("occupy UDP port %d: %v", port, err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+}
