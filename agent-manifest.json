@@ -1533,6 +1533,7 @@
     "docs/recipes/viewer-chat.md",
     "docs/recipes/voice-agent-quickstart.md",
     "docs/recipes/audit-siem.md",
-    "docs/recipes/module-development.md"
+    "docs/recipes/module-development.md",
+    "docs/recipes/mobile-sdk.md"
   ]
 }

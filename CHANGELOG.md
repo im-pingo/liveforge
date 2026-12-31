@@ -95,6 +95,12 @@ GitHub release notes contain the full merged pull request list for each tag.
   local-only page that loads the official player from `/sdk/`.
 - Japanese documentation: `README.ja.md`, `docs/ja/README.md`, and
   `docs/ja/quickstart.md`.
+- Mobile SDK and native client integration guide: `docs/recipes/mobile-sdk.md`
+  states that no native mobile SDK packages ship yet (thin iOS and Android
+  wrappers around HLS/LL-HLS, WHEP, and HTTP-FLV are planned in `ROADMAP.md`)
+  and records the contracts native apps use today: WebView embedding, endpoint
+  discovery, native playback URLs, viewer and chat tokens, QoE beacons and
+  CMCD, AIGC labels, and TLS.
 
 ### Changed
 

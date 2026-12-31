@@ -127,6 +127,7 @@ Repository paths are shown in parentheses for agents searching the tree.
 - [Five-minute quickstart](quickstart.md) (`docs/quickstart.md`)
 - [Demo site](../examples/demo-site/README.md) (`examples/demo-site/README.md`)
 - [Module development](recipes/module-development.md) (`docs/recipes/module-development.md`)
+- [Mobile SDK and native client integration](recipes/mobile-sdk.md) (`docs/recipes/mobile-sdk.md`)
 - [MCP gateway and multi-agent template](recipes/mcp-gateway.md) (`docs/recipes/mcp-gateway.md`)
 - [AI participant](recipes/ai-participant.md) (`docs/recipes/ai-participant.md`)
 - [Alarm enrichment](recipes/alarm-enrichment.md) (`docs/recipes/alarm-enrichment.md`)

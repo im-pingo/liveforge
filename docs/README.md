@@ -55,6 +55,7 @@ End-to-end tasks: deploy, operate, and integrate.
 | Document | What it covers |
 | --- | --- |
 | [Watch, embed, player, and SDKs](recipes/watch-embed-player.md) | `/watch`, `/embed`, `liveforge-player.js`, viewer tokens, chat panel, QoE, Go/Python/JS SDKs |
+| [Mobile SDK and native clients](recipes/mobile-sdk.md) | No native SDK packages yet; WebView embedding, native HLS/LL-HLS/DASH/HTTP-FLV/WHEP playback, viewer tokens, chat, QoE, AIGC labels, TLS |
 | [Observability](recipes/observability.md) | QoE ranges and CMCD, `liveforge_qoe_*` metrics, `deploy/grafana/` dashboard and alerts, `tracing.*`, `server.log_format`, console operations overview |
 | [Viewer chat](recipes/viewer-chat.md) | Chat WebSocket, tokens, moderation, product cards, chat bots, `on_chat_message` |
 | [Browser camera publishing](recipes/browser-camera-publishing.md) | WHIP, SIP, and GB28181 capture from `/console/publish` |
@@ -80,7 +81,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | Evidence | [media-capture](recipes/media-capture.md), [AI highlights](recipes/ai-highlights.md), [vertical reframing](recipes/vertical-reframing.md), [artifact-storage](recipes/artifact-storage.md), [replay library](recipes/replay-library.md) |
 | Text and moderation | [transcript](recipes/transcript.md), [moderation](recipes/moderation.md), [pre-air-moderation](recipes/pre-air-moderation.md), [viewer chat](recipes/viewer-chat.md), [danmaku bridge](recipes/danmaku-bridge.md), [privacy-controls](recipes/privacy-controls.md), [aigc-labeling](recipes/aigc-labeling.md) |
 | Voice | [voice-ai-bridge](recipes/voice-ai-bridge.md), [voice-agent-quickstart](recipes/voice-agent-quickstart.md), [AI participant](recipes/ai-participant.md) |
-| Viewer delivery | [multi-camera layout](recipes/multicamera-layout.md), [HLS subtitles](recipes/hls-subtitles.md), [translated subtitles](recipes/translated-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |
+| Viewer delivery | [mobile SDK](recipes/mobile-sdk.md), [multi-camera layout](recipes/multicamera-layout.md), [HLS subtitles](recipes/hls-subtitles.md), [translated subtitles](recipes/translated-subtitles.md), [dub audio renditions](recipes/dub-audio-renditions.md), [burned-in subtitles](recipes/burned-subtitles.md), [fMP4 timed metadata](recipes/timed-metadata.md), [WebRTC DataChannel metadata](recipes/webrtc-datachannel-metadata.md) |
 | Protection | [content protection](recipes/content-protection.md) |
 | Surveillance | [GB28181 alarms](recipes/gb28181-alarms.md), [alarm enrichment](recipes/alarm-enrichment.md) |
 | Tenancy, cost, and observability | [tenant quotas](recipes/tenant-quotas.md), [billing](recipes/billing.md), [restream](recipes/restream.md), [AI data persistence](recipes/ai-data-persistence.md), [AI metrics](recipes/ai-metrics.md), [observability](recipes/observability.md) |
