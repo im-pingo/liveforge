@@ -380,18 +380,23 @@ func (m *Module) runFMP4MuxerInput(
 	const liveFragmentDurationMS = int64(200)
 	var liveFrames []*avframe.AVFrame
 	var liveStartDTS, liveLastDTS int64
-	flushLiveFrames := func(endDTS int64) {
-		if len(liveFrames) == 0 {
-			return
-		}
+	var liveHasVideo bool
+	// backfillFrames holds frames that arrive more than one fragment duration
+	// older than the pending live fragment, for example transformed audio read
+	// from history after live video. They belong to an earlier timeline, so
+	// they are emitted as their own audio-only fragments instead of extending
+	// the live fragment backwards or stalling it.
+	var backfillFrames []*avframe.AVFrame
+	var backfillStartDTS, backfillLastDTS int64
+	writeLiveSegment := func(frames []*avframe.AVFrame, startDTS, lastDTS, endDTS int64) {
 		endOriginal := endDTS
 		if endOriginal <= 0 {
-			endOriginal = liveLastDTS + 1
+			endOriginal = lastDTS + 1
 		}
-		rebasedFrames := rebaseFrames(liveFrames)
+		rebasedFrames := rebaseFrames(frames)
 		var events []fmp4.Emsg
-		if endOriginal > liveStartDTS && timelineBaseSet {
-			events = rebaseEventTimes(m.timedEventsBetween(stream.Key(), liveStartDTS, endOriginal), timelineBaseDTS)
+		if endOriginal > startDTS && timelineBaseSet {
+			events = rebaseEventTimes(m.timedEventsBetween(stream.Key(), startDTS, endOriginal), timelineBaseDTS)
 		}
 		if endDTS != 0 && timelineBaseSet {
 			endDTS -= timelineBaseDTS
@@ -400,8 +405,23 @@ func (m *Module) runFMP4MuxerInput(
 		if len(seg) > 0 {
 			inst.Buffer.Write(seg)
 		}
+	}
+	flushLiveFrames := func(endDTS int64) {
+		if len(liveFrames) == 0 {
+			return
+		}
+		writeLiveSegment(liveFrames, liveStartDTS, liveLastDTS, endDTS)
 		liveFrames = liveFrames[:0]
 		liveLastDTS = 0
+		liveHasVideo = false
+	}
+	flushBackfillFrames := func() {
+		if len(backfillFrames) == 0 {
+			return
+		}
+		writeLiveSegment(backfillFrames, backfillStartDTS, backfillLastDTS, 0)
+		backfillFrames = backfillFrames[:0]
+		backfillLastDTS = 0
 	}
 
 	for {
@@ -413,6 +433,7 @@ func (m *Module) runFMP4MuxerInput(
 		}
 		frame := result.Frame
 		if !result.OK || frame == nil {
+			flushBackfillFrames()
 			flushLiveFrames(0)
 			slog.Info("muxer stopped", "module", "httpstream", "format", "fmp4", "stream", stream.Key())
 			return
@@ -426,15 +447,35 @@ func (m *Module) runFMP4MuxerInput(
 		if !audioPlan.accepts(frame) {
 			continue
 		}
+		if len(liveFrames) > 0 && frame.DTS+liveFragmentDurationMS <= liveStartDTS {
+			if len(backfillFrames) > 0 && frame.DTS-backfillStartDTS >= liveFragmentDurationMS {
+				flushBackfillFrames()
+			}
+			if len(backfillFrames) == 0 || frame.DTS < backfillStartDTS {
+				backfillStartDTS = frame.DTS
+			}
+			if frame.DTS > backfillLastDTS {
+				backfillLastDTS = frame.DTS
+			}
+			backfillFrames = append(backfillFrames, frame)
+			continue
+		}
+		flushBackfillFrames()
+		// Cut mixed fragments at video frames so fragment boundaries stay on
+		// video samples. A fragment without video frames yet cuts on its own
+		// timeline instead of waiting for a video frame that may not arrive.
 		if len(liveFrames) > 0 && frame.DTS-liveStartDTS >= liveFragmentDurationMS &&
-			(videoCodec == 0 || frame.MediaType.IsVideo()) {
+			(videoCodec == 0 || frame.MediaType.IsVideo() || !liveHasVideo) {
 			flushLiveFrames(frame.DTS)
 		}
-		if len(liveFrames) == 0 {
+		if len(liveFrames) == 0 || frame.DTS < liveStartDTS {
 			liveStartDTS = frame.DTS
 		}
 		if frame.DTS > liveLastDTS {
 			liveLastDTS = frame.DTS
+		}
+		if frame.MediaType.IsVideo() {
+			liveHasVideo = true
 		}
 		liveFrames = append(liveFrames, frame)
 	}
