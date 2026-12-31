@@ -71,6 +71,12 @@ GitHub release notes contain the full merged pull request list for each tag.
   optional PersistentVolumeClaim with status conditions; manifests are in
   `deploy/k8s/operator/` and the walkthrough is
   `docs/recipes/kubernetes-operator.md`.
+- Open-source and commercial boundary, roadmap, and release policy:
+  `docs/editions.md` records that the repository is the single MIT-licensed
+  edition (OIDC SSO, audit SIEM export, S3 storage, and MCP stay MIT) and
+  what a commercial offering would package; `ROADMAP.md` lists delivered,
+  planned, under-evaluation, and not-planned work; `docs/releases.md`
+  describes Semantic Versioning, release notes, and the deprecation policy.
 - MCP gateway and multi-agent template: `examples/mcp/mcp_client.py` is a
   standard-library MCP client for protocol 2026-07-28, and
   `examples/mcp/multi_agent.py` is a coordinator/worker template (`plan`,

@@ -16,6 +16,7 @@ This is the short Agent entrypoint. Use `agent-manifest.json` for structured fac
 - Migration from SRS or MediaMTX (ports, URLs, auth, configuration mapping): [docs/migrate-from-srs-mediamtx.md](docs/migrate-from-srs-mediamtx.md)
 - Deployment assets: [Helm chart](deploy/helm/liveforge/README.md), [Kubernetes manifests](deploy/k8s/README.md), [systemd unit](deploy/systemd/README.md), [production Compose](deploy/compose/README.md)
 - Community files: [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Editions, roadmap, and release policy: [Open-source core and commercial offerings](docs/editions.md) (MIT core, no separate enterprise build), [ROADMAP.md](ROADMAP.md) (delivered, planned, under evaluation, not planned), [Release notes and versioning](docs/releases.md) (Semantic Versioning, deprecation policy)
 - REST and WebRTC HTTP contract: [docs/api/openapi.yaml](docs/api/openapi.yaml)
 - Configuration schema: [docs/config/config.schema.json](docs/config/config.schema.json)
 - Runtime configuration recipe: [docs/recipes/runtime-config-sources.md](docs/recipes/runtime-config-sources.md)

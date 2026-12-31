@@ -26,6 +26,9 @@
     "deploy_kubernetes": "deploy/k8s/README.md",
     "deploy_systemd": "deploy/systemd/README.md",
     "deploy_compose": "deploy/compose/README.md",
+    "roadmap": "ROADMAP.md",
+    "editions": "docs/editions.md",
+    "releases": "docs/releases.md",
     "changelog": "CHANGELOG.md",
     "contributing": "CONTRIBUTING.md",
     "security": "SECURITY.md",
@@ -1462,6 +1465,11 @@
       "topic": "WHEP draft",
       "status": "implemented against draft-ietf-wish-whep-05 (document dated 2026-10-11, posted 2026-10-12; IESG state AD Evaluation::Revised I-D Needed on 2026-12-25, so a revised draft is expected), which may change before publication; WHIP is RFC 9725 (2025-03)",
       "re_evaluate": "when a new WHEP draft or the RFC is published; diff HTTP resources, trickle PATCH, and the conformance matrix in docs/recipes/webrtc-whip-whep-conformance.md, then rerun its verification"
+    },
+    {
+      "topic": "MCP Apps and MCP Tasks",
+      "status": "not implemented; go-sdk v1.9.1 has no Tasks API and no MCP Apps/UI extension support, so the control plane exposes no tasks/* methods and no ui:// resources or widgets",
+      "re_evaluate": "when go-sdk ships the Tasks and Apps extensions and an MCP client that exercises them is available"
     }
   ],
   "recipes": [

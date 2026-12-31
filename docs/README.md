@@ -98,6 +98,7 @@ Feature-level walkthroughs, grouped by domain. All live under [`docs/recipes/`](
 | [Project progress](PROGRESS.md) | Source-aligned capability status |
 | [Technical risks](TECHNICAL-RISKS.md) | Performance, lifecycle, and security risk record |
 | [Changelog](../CHANGELOG.md) | Release history |
+| [Roadmap](../ROADMAP.md), [Open-source core and commercial offerings](editions.md), [Release notes and versioning](releases.md) | What is planned, the OSS and commercial boundary, versioning, and the deprecation policy |
 | [Contributing](../CONTRIBUTING.md), [Security policy](../SECURITY.md), [Code of Conduct](../CODE_OF_CONDUCT.md) | Community and vulnerability reporting |
 | [常见问题与故障排查](zh-CN/faq.md) | Chinese FAQ |
 

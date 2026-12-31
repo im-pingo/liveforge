@@ -887,6 +887,7 @@ Start with the [documentation index](docs/README.md), organized into Quickstart,
 | Migrate from SRS or MediaMTX | [Migration guide](docs/migrate-from-srs-mediamtx.md) · [中文迁移指南](docs/zh-CN/migrate-from-srs-mediamtx.md) |
 | Configure and operate | [Configuration](docs/zh-CN/configuration.md) · [Console](docs/zh-CN/console.md) · [AI operations](docs/zh-CN/ai-operations.md) · [FAQ and troubleshooting](docs/faq.md) · [中文 FAQ](docs/zh-CN/faq.md) |
 | Release contents and verification | [Release verification](docs/recipes/release-verification.md) · [FAQ: release contents and cosign verification](docs/faq.md#what-does-a-release-contain) |
+| Editions, roadmap, and release policy | [Open-source core and commercial offerings](docs/editions.md) · [Roadmap](ROADMAP.md) · [Release notes and versioning](docs/releases.md) |
 
 A release attaches the Linux (amd64/arm64) and macOS (amd64/arm64) binaries, `SHA256SUMS`, cosign signature bundles (`.bundle`) for each binary and the checksum file, and SPDX SBOMs (`*.spdx.json`) for the main container image and the source tree. Container images are signed keyless by digest. See [release verification](docs/recipes/release-verification.md) for the commands.
 
@@ -910,6 +911,8 @@ Additional material on the GitHub Wiki:
 | REST API | [REST API](../../wiki/REST-API) |
 
 ## Roadmap
+
+The checklist below is the delivered history. The maintained forward-looking roadmap, including what is under evaluation and what is not planned, is [ROADMAP.md](ROADMAP.md); the open-source and commercial boundary is in [docs/editions.md](docs/editions.md), and the release and deprecation policy is in [docs/releases.md](docs/releases.md).
 
 - [x] TLS / HTTPS
 - [x] SRT protocol

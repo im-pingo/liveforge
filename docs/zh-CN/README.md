@@ -44,6 +44,7 @@
 | [配置 Schema](../config/config.schema.json) | Config 校验使用的类型化 Schema |
 | [示例配置](../../configs/liveforge.yaml) | 本地开发参考（不要公网暴露） |
 | [更新日志](../../CHANGELOG.md)、[贡献指南](../../CONTRIBUTING.md)、[安全策略](../../SECURITY.md) | 版本历史、参与方式、漏洞披露 |
+| [开源与企业版边界](../editions.md)、[路线图](../../ROADMAP.md)、[版本发布说明](../releases.md) | 核心与商业能力的边界、已交付与计划中的能力、版本号与弃用策略 |
 | [Agent 清单](../../agent-manifest.json)、[llms.txt](../../llms.txt)、[llms-full.txt](../../llms-full.txt)、[AGENTS.md](../../AGENTS.md) | 面向编码 Agent 的机器可读事实 |
 | [项目进度](../PROGRESS.md)、[技术风险](../TECHNICAL-RISKS.md) | 能力状态与风险记录 |
 
