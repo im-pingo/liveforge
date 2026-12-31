@@ -183,13 +183,13 @@ func TestS3StorageLifecycle(t *testing.T) {
 	if object.Name() != "live/cam/record.mp4.partial" {
 		t.Fatalf("object name = %q", object.Name())
 	}
-	if _, err := object.Write([]byte("recording")); err != nil {
+	if _, err = object.Write([]byte("recording")); err != nil {
 		t.Fatal(err)
 	}
 	if len(objects.keys()) != 0 {
 		t.Fatalf("objects visible before completion: %v", objects.keys())
 	}
-	if _, err := os.Stat(filepath.Join(stagingRoot, "live/cam/record.mp4")); !os.IsNotExist(err) {
+	if _, err = os.Stat(filepath.Join(stagingRoot, "live/cam/record.mp4")); !os.IsNotExist(err) {
 		t.Fatalf("staged final file visible before completion: %v", err)
 	}
 
@@ -206,8 +206,8 @@ func TestS3StorageLifecycle(t *testing.T) {
 	if got := objects.get(t, "live/cam/record.mp4"+metadataSuffix); !strings.Contains(got, `"stream_key":"live/cam"`) || !strings.Contains(got, `"state":"completed"`) {
 		t.Fatalf("uploaded metadata = %s", got)
 	}
-	if entries, err := os.ReadDir(filepath.Join(stagingRoot, "live/cam")); err != nil || len(entries) != 0 {
-		t.Fatalf("staging not cleaned: entries=%v err=%v", entries, err)
+	if entries, readErr := os.ReadDir(filepath.Join(stagingRoot, "live/cam")); readErr != nil || len(entries) != 0 {
+		t.Fatalf("staging not cleaned: entries=%v err=%v", entries, readErr)
 	}
 
 	items, err := storage.List(ctx)
@@ -251,7 +251,7 @@ func TestS3StorageFailPreservesObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := object.Write([]byte("partial")); err != nil {
+	if _, err = object.Write([]byte("partial")); err != nil {
 		t.Fatal(err)
 	}
 	info, err := object.Fail(ctx, errors.New("encoder stopped"))
@@ -294,11 +294,11 @@ func TestS3StorageTSPlaybackSidecars(t *testing.T) {
 	}
 	writer.SetExpectedTracks(avframe.CodecH264, avframe.CodecAAC)
 	for _, frame := range append(rotationSequenceHeaders(), rotationMediaFrames(0)...) {
-		if err := writer.WriteFrame(frame); err != nil {
+		if err = writer.WriteFrame(frame); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := writer.CloseWithError(nil); err != nil {
+	if err = writer.CloseWithError(nil); err != nil {
 		t.Fatal(err)
 	}
 	keys := objects.keys()
@@ -344,14 +344,14 @@ func TestS3StorageUploadFailureKeepsStagingAndRecovers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := object.Write([]byte("retry-data")); err != nil {
+	if _, err = object.Write([]byte("retry-data")); err != nil {
 		t.Fatal(err)
 	}
 	objects.putErr = errors.New("s3 unavailable")
-	if _, err := object.Complete(ctx, RecordingInfo{DurationSec: 2}); err == nil {
+	if _, err = object.Complete(ctx, RecordingInfo{DurationSec: 2}); err == nil {
 		t.Fatal("Complete succeeded while object store was failing")
 	}
-	if _, err := os.Stat(filepath.Join(stagingRoot, "live/cam/retry.mp4")); err != nil {
+	if _, err = os.Stat(filepath.Join(stagingRoot, "live/cam/retry.mp4")); err != nil {
 		t.Fatalf("staged file removed after failed upload: %v", err)
 	}
 	items, err := storage.List(ctx)
@@ -367,7 +367,7 @@ func TestS3StorageUploadFailureKeepsStagingAndRecovers(t *testing.T) {
 	if got := objects.get(t, "live/cam/retry.mp4"); got != "retry-data" {
 		t.Fatalf("recovered data = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join(stagingRoot, "live/cam/retry.mp4")); !os.IsNotExist(err) {
+	if _, err = os.Stat(filepath.Join(stagingRoot, "live/cam/retry.mp4")); !os.IsNotExist(err) {
 		t.Fatalf("staged file kept after recovery: %v", err)
 	}
 	items, err = storage.List(ctx)
@@ -430,7 +430,7 @@ func TestNewStorageForConfigSelectsS3Backend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeRecordStorage(storage)
+	defer func() { _ = closeRecordStorage(storage) }()
 	s3, ok := storage.(*S3Storage)
 	if !ok {
 		t.Fatalf("storage = %T, want *S3Storage", storage)

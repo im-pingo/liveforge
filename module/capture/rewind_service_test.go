@@ -96,20 +96,20 @@ func TestWaitClipReportsTerminalStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	module.store.fail(artifact.ID, errors.New("ffmpeg exited 1"))
-	if _, err := module.waitClip(context.Background(), artifact.ID); err == nil || err.Error() != "ffmpeg exited 1" {
+	if _, err = module.waitClip(context.Background(), artifact.ID); err == nil || err.Error() != "ffmpeg exited 1" {
 		t.Fatalf("failed wait error = %v", err)
 	}
 
 	plain, _ := module.store.create(KindClip, "live/test")
 	module.store.fail(plain.ID, nil)
-	if _, err := module.waitClip(context.Background(), plain.ID); err == nil || err.Error() != "capture failed" {
+	if _, err = module.waitClip(context.Background(), plain.ID); err == nil || err.Error() != "capture failed" {
 		t.Fatalf("plain failed wait error = %v", err)
 	}
 
 	running, _ := module.store.create(KindClip, "live/test")
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := module.waitClip(ctx, running.ID); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err = module.waitClip(ctx, running.ID); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("running wait error = %v", err)
 	}
 

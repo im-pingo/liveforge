@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func TestHubRoomCapacityAndEviction(t *testing.T) {
 	if _, err := h.join("live/busy", busy, 2, 1, 10, now, noWelcome); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.join("live/busy", newTestClient("live/busy"), 2, 1, 10, now, noWelcome); err != errRoomFull {
+	if _, err := h.join("live/busy", newTestClient("live/busy"), 2, 1, 10, now, noWelcome); !errors.Is(err, errRoomFull) {
 		t.Fatalf("second join err = %v, want errRoomFull", err)
 	}
 	if _, err := h.appendMessage(Message{ID: "msg_idle", StreamKey: "live/idle", Text: "x"}, 10, 2, now); err != nil {
@@ -74,7 +75,7 @@ func TestHubRoomCapacityAndEviction(t *testing.T) {
 	if _, err := h.join("live/new", other, 2, 5, 10, now, noWelcome); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.appendMessage(Message{ID: "msg_x", StreamKey: "live/x", Text: "z"}, 10, 2, now); err != errTooManyStreams {
+	if _, err := h.appendMessage(Message{ID: "msg_x", StreamKey: "live/x", Text: "z"}, 10, 2, now); !errors.Is(err, errTooManyStreams) {
 		t.Fatalf("append err = %v, want errTooManyStreams", err)
 	}
 }
@@ -91,7 +92,7 @@ func TestHubHistoryTrimAndDelete(t *testing.T) {
 	if !ok || len(view.Messages) != 2 || view.Messages[0].ID != "msg_2" || view.Messages[1].ID != "msg_3" {
 		t.Fatalf("view = %+v", view)
 	}
-	if _, _, ok := h.deleteMessage("msg_1"); ok {
+	if _, _, ok = h.deleteMessage("msg_1"); ok {
 		t.Fatal("trimmed message is still indexed")
 	}
 	key, _, ok := h.deleteMessage("msg_2")
@@ -145,7 +146,7 @@ func TestHubProductAndLikes(t *testing.T) {
 	if all := h.close(); len(all) != 0 {
 		t.Fatalf("close returned %d clients after leave", len(all))
 	}
-	if _, err := h.appendMessage(Message{ID: "msg_z", StreamKey: "live/a"}, 10, 10, now); err != errHubClosed {
+	if _, err := h.appendMessage(Message{ID: "msg_z", StreamKey: "live/a"}, 10, 10, now); !errors.Is(err, errHubClosed) {
 		t.Fatalf("append after close err = %v", err)
 	}
 }

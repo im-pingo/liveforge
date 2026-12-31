@@ -120,12 +120,12 @@ func (s *mockRTMPServer) handle(conn net.Conn) {
 					map[string]any{"level": "status", "code": "NetConnection.Connect.Success"},
 				)
 				_ = cw.WriteMessage(3, &rtmp.Message{
-					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), Payload: resp,
+					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), Payload: resp, // #nosec G115 -- test RTMP responses are small.
 				})
 			case "createStream":
 				resp, _ := rtmp.AMF0Encode("_result", txnID, nil, float64(1))
 				_ = cw.WriteMessage(3, &rtmp.Message{
-					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), Payload: resp,
+					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), Payload: resp, // #nosec G115 -- test RTMP responses are small.
 				})
 			case "publish":
 				name, _ := vals[3].(string)
@@ -136,7 +136,7 @@ func (s *mockRTMPServer) handle(conn net.Conn) {
 					map[string]any{"level": "status", "code": "NetStream.Publish.Start"},
 				)
 				_ = cw.WriteMessage(5, &rtmp.Message{
-					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), StreamID: 1, Payload: resp,
+					TypeID: rtmp.MsgAMF0Command, Length: uint32(len(resp)), StreamID: 1, Payload: resp, // #nosec G115 -- test RTMP responses are small.
 				})
 			}
 		}

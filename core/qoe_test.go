@@ -405,7 +405,8 @@ func (r stubTenantResolver) TenantForStream(string) string { return r.tenant }
 
 func TestServerQoEStoreAndTenantResolution(t *testing.T) {
 	s := NewServer(config.Defaults())
-	if s.QoE() == nil || s.QoE() != s.QoE() {
+	qoe := s.QoE()
+	if qoe == nil || qoe != s.QoE() {
 		t.Fatal("server must expose a shared QoE store")
 	}
 	if got := s.StreamTenant("live/a"); got != DefaultTenantName {

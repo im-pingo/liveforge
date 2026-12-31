@@ -189,15 +189,15 @@ func newTestDVRS3Storage(t *testing.T, pathTemplate string, objects *dvrTestObje
 	return storage
 }
 
-func newDVRS3TestSession(t *testing.T, storage *dvrStorage, pathTemplate, streamKey string) (*Session, *core.Stream) {
+func newDVRS3TestSession(t *testing.T, storage *dvrStorage, pathTemplate string) (*Session, *core.Stream) {
 	t.Helper()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, core.NewEventBus())
-	stream, err := hub.GetOrCreate(streamKey)
+	stream, err := hub.GetOrCreate("live/cam")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.DVRConfig{Path: pathTemplate, SegmentDuration: 4 * time.Second}
-	session, err := newSessionWithStorage(streamKey, stream, stream.StartupSnapshot(), cfg, nil, 0, nil, storage, nil)
+	session, err := newSessionWithStorage("live/cam", stream, stream.StartupSnapshot(), cfg, nil, 0, nil, storage, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestDVRS3UploadsFinalizedSegmentAndServesFromObjectStore(t *testing.T) {
 	pathTemplate := filepath.Join(dir, "{stream_key}")
 	objects := newDVRTestObjects()
 	storage := newTestDVRS3Storage(t, pathTemplate, objects)
-	session, _ := newDVRS3TestSession(t, storage, pathTemplate, "live/cam")
+	session, _ := newDVRS3TestSession(t, storage, pathTemplate)
 
 	writeDVRTestKeyframe(session)
 	session.closeSegment(false)
@@ -345,7 +345,7 @@ func TestDVRS3RestartRebuildsIndexFromObjectStore(t *testing.T) {
 	objects.put("dvr/live/cam2/seg_000009.ts", []byte("other"), now)
 	storage := newTestDVRS3Storage(t, pathTemplate, objects)
 
-	session, _ := newDVRS3TestSession(t, storage, pathTemplate, "live/cam")
+	session, _ := newDVRS3TestSession(t, storage, pathTemplate)
 	segments := session.Index().Segments()
 	if len(segments) != 2 || segments[0].SeqNum != 1 || segments[1].SeqNum != 2 {
 		t.Fatalf("rebuilt segments = %+v, want sequences [1 2]", segments)
@@ -372,7 +372,7 @@ func TestDVRS3UploadFailureKeepsLocalAndRetriesAfterRestart(t *testing.T) {
 	objects := newDVRTestObjects()
 	objects.putErr = errors.New("s3 down")
 	storage := newTestDVRS3Storage(t, pathTemplate, objects)
-	session, stream := newDVRS3TestSession(t, storage, pathTemplate, "live/cam")
+	session, stream := newDVRS3TestSession(t, storage, pathTemplate)
 
 	writeDVRTestKeyframe(session)
 	session.closeSegment(false)
@@ -427,7 +427,7 @@ func TestDVRS3CleanupRemovesRemoteSegmentsAndRetainsFailures(t *testing.T) {
 	objects.put("dvr/live/cam/seg_000000.ts", []byte("old"), time.Now().Add(-time.Hour))
 	objects.put("dvr/live/cam/seg_000001.ts", []byte("fresh"), time.Now())
 	storage := newTestDVRS3Storage(t, pathTemplate, objects)
-	session, _ := newDVRS3TestSession(t, storage, pathTemplate, "live/cam")
+	session, _ := newDVRS3TestSession(t, storage, pathTemplate)
 
 	result := session.cleanBefore(time.Now().Add(-time.Minute))
 	if result.Deleted != 1 || result.Failures != 0 {
@@ -461,7 +461,7 @@ func TestDVRS3ExpiredDuringUploadRemovesUploadedCopy(t *testing.T) {
 	objects.putEntered = entered
 	objects.putRelease = release
 	storage := newTestDVRS3Storage(t, pathTemplate, objects)
-	session, _ := newDVRS3TestSession(t, storage, pathTemplate, "live/cam")
+	session, _ := newDVRS3TestSession(t, storage, pathTemplate)
 
 	writeDVRTestKeyframe(session)
 	session.closeSegment(false)

@@ -43,15 +43,15 @@ func TestAPIKeyHTTPLifecycle(t *testing.T) {
 	}
 
 	// The new key authenticates within its scope.
-	if w := authRequest(t, handler, http.MethodGet, "/api/v1/streams", created.Token, nil); w.Code != http.StatusOK {
+	if w = authRequest(t, handler, http.MethodGet, "/api/v1/streams", created.Token, nil); w.Code != http.StatusOK {
 		t.Fatalf("scoped read status = %d body = %s", w.Code, w.Body.String())
 	}
 	// Scope narrowing denies the kick permission the operator role would have.
-	if w := authRequest(t, handler, http.MethodPost, "/api/v1/streams/live/test/kick", created.Token, nil); w.Code != http.StatusForbidden {
+	if w = authRequest(t, handler, http.MethodPost, "/api/v1/streams/live/test/kick", created.Token, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("scoped kick status = %d body = %s", w.Code, w.Body.String())
 	}
 	// The key cannot reach endpoints outside its scope even when the role allows them.
-	if w := authRequest(t, handler, http.MethodGet, "/api/v1/server/info", created.Token, nil); w.Code != http.StatusForbidden {
+	if w = authRequest(t, handler, http.MethodGet, "/api/v1/server/info", created.Token, nil); w.Code != http.StatusForbidden {
 		t.Fatalf("out-of-scope status = %d body = %s", w.Code, w.Body.String())
 	}
 

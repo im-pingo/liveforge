@@ -75,7 +75,7 @@ func TestMFAEnrollmentLoginAndDisableFlow(t *testing.T) {
 		t.Fatalf("pending mfa status = %#v", status)
 	}
 
-	if w := authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/activate", "root-token", map[string]any{"code": "000000"}); w.Code != http.StatusBadRequest {
+	if w = authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/activate", "root-token", map[string]any{"code": "000000"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("activate wrong code = %d body = %s", w.Code, w.Body.String())
 	}
 	code, err := totpCodeAt(enrollment.Secret, now)
@@ -105,7 +105,7 @@ func TestMFAEnrollmentLoginAndDisableFlow(t *testing.T) {
 	if !status.Enrolled || status.Pending || status.RecoveryCodesRemaining != 8 || status.ActivatedAt == nil {
 		t.Fatalf("enrolled mfa status = %#v", status)
 	}
-	if w := authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/enroll", "root-token", nil); w.Code != http.StatusConflict {
+	if w = authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/enroll", "root-token", nil); w.Code != http.StatusConflict {
 		t.Fatalf("enroll twice = %d body = %s", w.Code, w.Body.String())
 	}
 
@@ -124,7 +124,7 @@ func TestMFAEnrollmentLoginAndDisableFlow(t *testing.T) {
 	if pending == nil || pending.Value == "" || !pending.HttpOnly || pending.MaxAge != 300 || pending.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("pending cookie = %#v", pending)
 	}
-	if w := authRequest(t, handler, http.MethodGet, "/console", "", nil); w.Code != http.StatusFound || w.Header().Get("Location") != "/console/login" {
+	if w = authRequest(t, handler, http.MethodGet, "/console", "", nil); w.Code != http.StatusFound || w.Header().Get("Location") != "/console/login" {
 		t.Fatalf("console without session = %d location=%q", w.Code, w.Header().Get("Location"))
 	}
 
@@ -171,7 +171,7 @@ func TestMFAEnrollmentLoginAndDisableFlow(t *testing.T) {
 	// A session minted without the MFA flag is rejected while MFA is enrolled.
 	unverified := generateSessionTokenV2(state.sessionSecretValue(), "admin", "admin", time.Hour, false, time.Now())
 	req = httptest.NewRequest(http.MethodGet, "/console", nil)
-	req.AddCookie(&http.Cookie{Name: "lf_session", Value: unverified})
+	req.AddCookie(&http.Cookie{Name: "lf_session", Value: unverified}) // #nosec G124 -- request cookies carry only name/value; response cookie attributes are asserted separately.
 	w = httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 	if w.Code != http.StatusFound || w.Header().Get("Location") != "/console/login" {
@@ -193,14 +193,14 @@ func TestMFAEnrollmentLoginAndDisableFlow(t *testing.T) {
 	}
 
 	// Disable requires a valid code; a recovery code works and is consumed.
-	if w := authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/disable", "root-token", map[string]any{"code": "wrong-code"}); w.Code != http.StatusBadRequest {
+	if w = authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/disable", "root-token", map[string]any{"code": "wrong-code"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("disable wrong code = %d body = %s", w.Code, w.Body.String())
 	}
 	w = authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/disable", "root-token", map[string]any{"code": activated.RecoveryCodes[0]})
 	if w.Code != http.StatusOK {
 		t.Fatalf("disable with recovery code = %d body = %s", w.Code, w.Body.String())
 	}
-	if w := authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/disable", "root-token", map[string]any{"code": activated.RecoveryCodes[1]}); w.Code != http.StatusConflict {
+	if w = authRequest(t, handler, http.MethodPost, "/api/v1/auth/mfa/disable", "root-token", map[string]any{"code": activated.RecoveryCodes[1]}); w.Code != http.StatusConflict {
 		t.Fatalf("disable when not enrolled = %d body = %s", w.Code, w.Body.String())
 	}
 	w = authRequest(t, handler, http.MethodGet, "/api/v1/auth/mfa/status", "root-token", nil)

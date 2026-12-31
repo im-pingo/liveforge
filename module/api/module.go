@@ -75,7 +75,7 @@ func (m *Module) Init(s *core.Server) error {
 	registerRoutesWithAuth(mux, s, m.audit, m.auth)
 	m.permissionFor = newManagementPermissionResolver(mux, s)
 
-	var handler http.Handler = buildSecurityHandlerWithAuth(mux, s, m.audit, m.auth, &m.security)
+	handler := buildSecurityHandlerWithAuth(mux, s, m.audit, m.auth, &m.security)
 	handler = tracing.HTTPMiddleware(handler, skipTraceRequest)
 	if rl := cfg.Limits.RateLimit; rl.Enabled && rl.Rate > 0 {
 		m.limiter = ratelimit.NewWithTrustedProxies(rl.Rate, rl.Burst, rl.TrustedProxies)

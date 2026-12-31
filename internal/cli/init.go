@@ -311,7 +311,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "liveforge init: %v\n", err)
 		return 2
 	}
-	if err := installConfig(opts.output, data, opts.force); err != nil {
+	if err = installConfig(opts.output, data, opts.force); err != nil {
 		fmt.Fprintf(stderr, "liveforge init: %v\n", err)
 		return 1
 	}

@@ -109,8 +109,8 @@ func (h *Handlers) handleAPIKeyCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if strings.TrimSpace(body.ExpiresIn) != "" {
-		ttl, err := time.ParseDuration(strings.TrimSpace(body.ExpiresIn))
-		if err != nil || ttl <= 0 || ttl > apiKeyMaxLifetime {
+		ttl, parseErr := time.ParseDuration(strings.TrimSpace(body.ExpiresIn))
+		if parseErr != nil || ttl <= 0 || ttl > apiKeyMaxLifetime {
 			writeError(w, http.StatusBadRequest, "expires_in must be a positive duration of at most 87600h")
 			return
 		}

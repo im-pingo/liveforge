@@ -10,7 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var deployCredentialEnv = map[string]string{
+var deployCredentialEnv = map[string]string{ // #nosec G101 -- synthetic deploy fixture values, not credentials.
 	"LIVEFORGE_API_TOKEN":        "lf_deploy_test_api_token_0123456789",
 	"LIVEFORGE_CONSOLE_PASSWORD": "deploy-test-console-password",
 	"LIVEFORGE_PUBLISH_SECRET":   "deploy-test-publish-secret-0123456789",
@@ -75,11 +75,11 @@ func TestDeployComposeConfigLoads(t *testing.T) {
 	}
 	var compose struct {
 		Services map[string]struct {
-			User         string   `yaml:"user"`
-			ReadOnly     bool     `yaml:"read_only"`
-			CapDrop      []string `yaml:"cap_drop"`
-			SecurityOpt  []string `yaml:"security_opt"`
-			Healthcheck  struct {
+			User        string   `yaml:"user"`
+			ReadOnly    bool     `yaml:"read_only"`
+			CapDrop     []string `yaml:"cap_drop"`
+			SecurityOpt []string `yaml:"security_opt"`
+			Healthcheck struct {
 				Test []string `yaml:"test"`
 			} `yaml:"healthcheck"`
 			Volumes []string `yaml:"volumes"`
@@ -160,7 +160,7 @@ func TestDeployKubernetesManifestConfigLoads(t *testing.T) {
 	var configDoc string
 	for {
 		var doc map[string]any
-		if err := decoder.Decode(&doc); err != nil {
+		if err = decoder.Decode(&doc); err != nil {
 			if err.Error() == "EOF" {
 				break
 			}
@@ -194,7 +194,7 @@ func TestDeployKubernetesManifestConfigLoads(t *testing.T) {
 		t.Fatal("deploy/k8s/liveforge.yaml ConfigMap has no liveforge.yaml data")
 	}
 	path := filepath.Join(t.TempDir(), "liveforge.yaml")
-	if err := os.WriteFile(path, []byte(configDoc), 0o600); err != nil {
+	if err = os.WriteFile(path, []byte(configDoc), 0o600); err != nil {
 		t.Fatalf("write ConfigMap config: %v", err)
 	}
 	cfg, err := Load(path)
@@ -555,7 +555,7 @@ func TestHelmChartDefaultConfigLoads(t *testing.T) {
 		t.Fatalf("read Helm values.yaml: %v", err)
 	}
 	var values map[string]any
-	if err := yaml.Unmarshal(raw, &values); err != nil {
+	if err = yaml.Unmarshal(raw, &values); err != nil {
 		t.Fatalf("parse Helm values.yaml: %v", err)
 	}
 	defaultConfig, ok := values["defaultConfig"]
@@ -567,7 +567,7 @@ func TestHelmChartDefaultConfigLoads(t *testing.T) {
 		t.Fatalf("marshal Helm defaultConfig: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "liveforge.yaml")
-	if err := os.WriteFile(path, rendered, 0o600); err != nil {
+	if err = os.WriteFile(path, rendered, 0o600); err != nil {
 		t.Fatalf("write Helm defaultConfig: %v", err)
 	}
 	cfg, err := Load(path)

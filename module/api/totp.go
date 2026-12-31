@@ -71,7 +71,7 @@ func totpCodeAt(secret string, at time.Time) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return hotpCode(raw, uint64(totpStep(at)), totpDigits), nil
+	return hotpCode(raw, uint64(totpStep(at)), totpDigits), nil // #nosec G115 -- TOTP steps are non-negative.
 }
 
 // validateTOTPCode checks code against the current step plus one step of clock
@@ -98,7 +98,7 @@ func validateTOTPCode(secret, code string, at time.Time, afterStep int64) (int64
 		if step <= afterStep {
 			continue
 		}
-		candidate := hotpCode(raw, uint64(step), totpDigits)
+		candidate := hotpCode(raw, uint64(step), totpDigits) // #nosec G115 -- steps at or before afterStep are skipped above.
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(code)) == 1 {
 			return step, true
 		}

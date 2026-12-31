@@ -44,7 +44,7 @@ func TestValidateNotifyConfigFormats(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("validation error = %v, want %q", err, tc.want)
 			}
-			if err != nil && !strings.Contains(err.Error(), "notify.http.endpoints[0]") {
+			if !strings.Contains(err.Error(), "notify.http.endpoints[0]") {
 				t.Fatalf("validation error %q does not name the endpoint path", err)
 			}
 		})

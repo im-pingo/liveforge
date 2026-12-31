@@ -43,7 +43,7 @@ func TestWatchPageShowsChatPanelForEnabledStream(t *testing.T) {
 	h := newWatchChatHandlers(t, &fakeChatPageModule{
 		enabled: func(key string) bool { return key == "live/demo" },
 	})
-	w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+	w := serveWatchPage(h.handleWatchPage, "live/demo")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -73,7 +73,7 @@ func TestWatchPageMarksSignedChat(t *testing.T) {
 		enabled: func(string) bool { return true },
 		signed:  true,
 	})
-	w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+	w := serveWatchPage(h.handleWatchPage, "live/demo")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -89,7 +89,7 @@ func TestWatchPageMarksSignedChat(t *testing.T) {
 func TestWatchPageHidesChatForDisabledOrUnmatchedStream(t *testing.T) {
 	t.Run("no chat module", func(t *testing.T) {
 		h := newWatchChatHandlers(t, nil)
-		w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+		w := serveWatchPage(h.handleWatchPage, "live/demo")
 		if strings.Contains(w.Body.String(), "liveforge-chat") {
 			t.Fatal("watch page must not render chat without a chat module")
 		}
@@ -98,7 +98,7 @@ func TestWatchPageHidesChatForDisabledOrUnmatchedStream(t *testing.T) {
 		h := newWatchChatHandlers(t, &fakeChatPageModule{
 			enabled: func(key string) bool { return key == "live/other" },
 		})
-		w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+		w := serveWatchPage(h.handleWatchPage, "live/demo")
 		body := w.Body.String()
 		if strings.Contains(body, `id="liveforge-chat"`) {
 			t.Fatal("watch page must not render chat for a stream outside the pattern")
@@ -114,7 +114,7 @@ func TestEmbedPageNeverShowsChat(t *testing.T) {
 		enabled: func(string) bool { return true },
 		signed:  true,
 	})
-	w := serveWatchPage(h, h.handleEmbedPage, "live/demo")
+	w := serveWatchPage(h.handleEmbedPage, "live/demo")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -135,11 +135,11 @@ func TestWatchPageChatUsesChatModuleConfig(t *testing.T) {
 		signed:  true,
 	})
 	h := NewHandlers(srv)
-	w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+	w := serveWatchPage(h.handleWatchPage, "live/demo")
 	if !strings.Contains(w.Body.String(), `data-signed="true"`) {
 		t.Fatal("signed access must mark the chat panel")
 	}
-	w = serveWatchPage(h, h.handleWatchPage, "other/demo")
+	w = serveWatchPage(h.handleWatchPage, "other/demo")
 	if strings.Contains(w.Body.String(), `id="liveforge-chat"`) {
 		t.Fatal("chat panel must be hidden for streams outside the pattern")
 	}

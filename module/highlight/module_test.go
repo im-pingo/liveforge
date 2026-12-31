@@ -774,7 +774,7 @@ func TestAPIListGetStatus(t *testing.T) {
 	b, _ := m.store.create(Highlight{StreamKey: "live/b", Trigger: triggerModeration})
 	m.store.update(b.ID, func(h *Highlight) { h.State = StateReady })
 
-	w := performRequest(t, m.handleList, http.MethodGet, "/api/v1/highlights", "")
+	w := performRequest(t, m.handleList, "/api/v1/highlights")
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("status = %d headers=%v", w.Code, w.Header())
 	}
@@ -788,7 +788,7 @@ func TestAPIListGetStatus(t *testing.T) {
 		t.Fatalf("list = %+v", list.Highlights)
 	}
 
-	w = performRequest(t, m.handleList, http.MethodGet, "/api/v1/highlights?stream_key=live/a&state=pending&limit=1", "")
+	w = performRequest(t, m.handleList, "/api/v1/highlights?stream_key=live/a&state=pending&limit=1")
 	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
@@ -801,12 +801,12 @@ func TestAPIListGetStatus(t *testing.T) {
 		"/api/v1/highlights?limit=0",
 		"/api/v1/highlights?limit=abc",
 	} {
-		if w := performRequest(t, m.handleList, http.MethodGet, target, ""); w.Code != http.StatusBadRequest {
+		if w = performRequest(t, m.handleList, target); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d", target, w.Code)
 		}
 	}
 
-	w = performRequest(t, m.handleGet, http.MethodGet, "/api/v1/highlights/"+a.ID, "")
+	w = performRequest(t, m.handleGet, "/api/v1/highlights/"+a.ID)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get status = %d", w.Code)
 	}
@@ -817,11 +817,11 @@ func TestAPIListGetStatus(t *testing.T) {
 	if got.ID != a.ID || got.StreamKey != "live/a" {
 		t.Fatalf("get = %+v", got)
 	}
-	if w := performRequest(t, m.handleGet, http.MethodGet, "/api/v1/highlights/hl_missing", ""); w.Code != http.StatusNotFound {
+	if w = performRequest(t, m.handleGet, "/api/v1/highlights/hl_missing"); w.Code != http.StatusNotFound {
 		t.Fatalf("missing get status = %d", w.Code)
 	}
 
-	w = performRequest(t, m.handleStatus, http.MethodGet, "/api/v1/highlights/status", "")
+	w = performRequest(t, m.handleStatus, "/api/v1/highlights/status")
 	var st Status
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
 		t.Fatal(err)
@@ -836,14 +836,14 @@ func TestAPIDisabledReturnsEmpty(t *testing.T) {
 	cfg := testConfig()
 	cfg.Enabled = false
 	m := newTestModule(t, cfg)
-	w := performRequest(t, m.handleList, http.MethodGet, "/api/v1/highlights", "")
+	w := performRequest(t, m.handleList, "/api/v1/highlights")
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != `{"highlights":[]}` {
 		t.Fatalf("disabled list = %d %s", w.Code, w.Body.String())
 	}
-	if w := performRequest(t, m.handleGet, http.MethodGet, "/api/v1/highlights/hl_x", ""); w.Code != http.StatusNotFound {
+	if w = performRequest(t, m.handleGet, "/api/v1/highlights/hl_x"); w.Code != http.StatusNotFound {
 		t.Fatalf("disabled get status = %d", w.Code)
 	}
-	w = performRequest(t, m.handleStatus, http.MethodGet, "/api/v1/highlights/status", "")
+	w = performRequest(t, m.handleStatus, "/api/v1/highlights/status")
 	var st Status
 	if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
 		t.Fatal(err)
@@ -853,9 +853,9 @@ func TestAPIDisabledReturnsEmpty(t *testing.T) {
 	}
 }
 
-func performRequest(t *testing.T, handler http.HandlerFunc, method, target, body string) *httptest.ResponseRecorder {
+func performRequest(t *testing.T, handler http.HandlerFunc, target string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(method, target, strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodGet, target, nil)
 	if id := strings.TrimPrefix(target, "/api/v1/highlights/"); id != target && id != "" {
 		if cut := strings.IndexByte(id, '?'); cut >= 0 {
 			id = id[:cut]

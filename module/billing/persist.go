@@ -62,7 +62,7 @@ func newBillingPersister(cfg config.BillingPersistConfig) (*billingPersister, *p
 		return nil, nil, fmt.Errorf("resolve billing persist path: %w", err)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, nil, fmt.Errorf("create billing persist directory: %w", err)
 	}
 	root, err := os.OpenRoot(dir)
@@ -236,7 +236,7 @@ func (p *billingPersister) write(data []byte) error {
 		if !info.Mode().IsRegular() {
 			return errors.New("billing state temp file must be a regular file")
 		}
-		if err := p.root.Remove(tmp); err != nil {
+		if err = p.root.Remove(tmp); err != nil {
 			return fmt.Errorf("remove stale billing state temp file: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

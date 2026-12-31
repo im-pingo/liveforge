@@ -17,7 +17,7 @@ func TestStreamDetailIncludesSimulcastLayers(t *testing.T) {
 		t.Fatal(err)
 	}
 	pub := &testPublisher{id: "pub-layers", info: &avframe.MediaInfo{VideoCodec: avframe.CodecVP8, AudioCodec: avframe.CodecOpus}}
-	if err := stream.SetPublisher(pub); err != nil {
+	if err = stream.SetPublisher(pub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -29,7 +29,7 @@ func TestStreamDetailIncludesSimulcastLayers(t *testing.T) {
 		t.Fatalf("detail status = %d", w.Code)
 	}
 	var info StreamInfo
-	if err := json.Unmarshal(decodeAPIData(t, w.Body.Bytes()), &info); err != nil {
+	if err = json.Unmarshal(decodeAPIData(t, w.Body.Bytes()), &info); err != nil {
 		t.Fatal(err)
 	}
 	if len(info.SimulcastLayers) != 0 {

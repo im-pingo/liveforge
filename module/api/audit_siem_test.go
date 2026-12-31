@@ -257,9 +257,7 @@ func TestAuditSIEMStatusReportsFailure(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := exporter.close(); err != nil {
-		t.Fatalf("close: %v", err)
-	}
+	exporter.close()
 	exporter.enqueue(AuditEntry{RequestID: "req-2", Action: "stream.delete", Result: "success"})
 	if status := exporter.status(); status.Enabled {
 		t.Fatalf("status after close = %+v", status)

@@ -332,7 +332,7 @@ func Start(ctx context.Context, kind SpanKind, name string, attrs ...Attribute) 
 
 func startSpan(ctx context.Context, tr *tracer, parent SpanContext, hasParent bool, kind SpanKind, name string, attrs ...Attribute) (context.Context, *Span) {
 	var traceID [16]byte
-	sampled := false
+	var sampled bool
 	parentSpanID := ""
 	if hasParent && parent.IsValid() {
 		traceID = parent.TraceID

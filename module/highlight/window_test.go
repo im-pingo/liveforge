@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -191,7 +192,7 @@ func TestTriggerAfterCloseIsIgnored(t *testing.T) {
 	if m.store.count() != 0 || len(m.jobs) != 0 || m.triggered.Load() != 0 {
 		t.Fatalf("trigger after close: retained = %d queued = %d", m.store.count(), len(m.jobs))
 	}
-	if queued, err := m.enqueue(highlightJob{id: "hl_0000000000000000"}); queued || err != errDisabled {
+	if queued, err := m.enqueue(highlightJob{id: "hl_0000000000000000"}); queued || !errors.Is(err, errDisabled) {
 		t.Fatalf("enqueue after close = %v, %v", queued, err)
 	}
 }

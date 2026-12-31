@@ -81,7 +81,7 @@ func TestNewStorageForConfigExpandsUserHome(t *testing.T) {
 	if err != nil {
 		t.Fatalf("newStorageForConfig returned error: %v", err)
 	}
-	defer closeRecordStorage(storage)
+	defer func() { _ = closeRecordStorage(storage) }()
 	wantRoot, err := filepath.EvalSymlinks(filepath.Join(home, "record"))
 	if err != nil {
 		t.Fatalf("resolve expected root: %v", err)
@@ -523,7 +523,7 @@ func TestStorageTemplateDefaultsToMP4WhenFormatIsUnset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeRecordStorage(storage)
+	defer func() { _ = closeRecordStorage(storage) }()
 	if filepath.Ext(template) != ".mp4" {
 		t.Fatalf("default recording template = %q, want .mp4", template)
 	}
@@ -551,7 +551,7 @@ func TestHLSRecordFormatUsesTSStorageSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closeRecordStorage(storage)
+	defer func() { _ = closeRecordStorage(storage) }()
 	if filepath.Ext(template) != ".ts" {
 		t.Fatalf("hls recording template = %q, want .ts", template)
 	}

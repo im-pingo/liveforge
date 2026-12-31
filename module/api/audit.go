@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -162,7 +161,7 @@ func (s *AuditStore) Close() error {
 		}
 	}
 	if s.siem != nil {
-		s.closeErr = errors.Join(s.closeErr, s.siem.close())
+		s.siem.close()
 	}
 	return s.closeErr
 }

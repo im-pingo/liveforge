@@ -72,7 +72,7 @@ func newQuotaPersister(cfg config.QuotaPersistConfig) (*quotaPersister, *persist
 		return nil, nil, fmt.Errorf("resolve quota persist path: %w", err)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err = os.MkdirAll(dir, 0700); err != nil {
 		return nil, nil, fmt.Errorf("create quota persist directory: %w", err)
 	}
 	root, err := os.OpenRoot(dir)
@@ -205,7 +205,7 @@ func (p *quotaPersister) write(data []byte) error {
 		if !info.Mode().IsRegular() {
 			return errors.New("quota state temp file must be a regular file")
 		}
-		if err := p.root.Remove(tmp); err != nil {
+		if err = p.root.Remove(tmp); err != nil {
 			return fmt.Errorf("remove stale quota state temp file: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {

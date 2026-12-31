@@ -39,14 +39,17 @@ func handleLoginWithAuth(w http.ResponseWriter, r *http.Request, cfg config.APIC
 	case http.MethodGet:
 		redirect := consoleLoginRedirect(r.URL.Query().Get("redirect"))
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderLoginVariant(loginHTML, redirect, cfg.Auth.OIDC.Enabled, passwordEnabled))
+		_, _ = w.Write(renderLoginVariant(loginHTML, redirect, cfg.Auth.OIDC.Enabled, passwordEnabled)) // #nosec G705 -- renderLoginPage HTML-escapes the sanitized redirect target.
 		return
 	case http.MethodPost:
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
 	if r.FormValue("stage") == mfaPendingStage {
 		handleMFALoginStep(w, r, cfg, state, secure, audit)
 		return
@@ -64,7 +67,7 @@ func handleLoginWithAuth(w http.ResponseWriter, r *http.Request, cfg config.APIC
 	}
 	if state.enabled() {
 		if enrolled, _ := state.mfaStatus(); enrolled {
-			http.SetCookie(w, &http.Cookie{
+			http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows the console's TLS policy, including explicitly configured HTTP listeners.
 				Name:     mfaPendingCookie,
 				Value:    signMFAPending(state.sessionSecretValue(), redirect, time.Now()),
 				Path:     "/",
@@ -118,7 +121,7 @@ func handleMFALoginStep(w http.ResponseWriter, r *http.Request, cfg config.APICo
 }
 
 func clearConsoleCookie(name string, secure bool) *http.Cookie {
-	return &http.Cookie{
+	return &http.Cookie{ // #nosec G124 -- Secure follows the console's TLS policy, including explicitly configured HTTP listeners.
 		Name: name, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
 	}
@@ -131,7 +134,7 @@ func issueConsoleSession(w http.ResponseWriter, r *http.Request, cfg config.APIC
 	} else {
 		token = generateSessionToken(cfg.Console)
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows the console's TLS policy, including explicitly configured HTTP listeners.
 		Name:     "lf_session",
 		Value:    token,
 		Path:     "/",

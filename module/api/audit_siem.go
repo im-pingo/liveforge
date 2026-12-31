@@ -169,14 +169,13 @@ func (e *siemExporter) enqueue(entry AuditEntry) {
 	}
 }
 
-func (e *siemExporter) close() error {
+func (e *siemExporter) close() {
 	if !e.closed.CompareAndSwap(false, true) {
-		return nil
+		return
 	}
 	close(e.stop)
 	e.dropConn()
 	<-e.done
-	return nil
 }
 
 func (e *siemExporter) status() AuditSIEMStatus {

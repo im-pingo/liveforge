@@ -220,7 +220,7 @@ func extractPlayerConfig(t *testing.T, body string) playerPageConfig {
 	return cfg
 }
 
-func serveWatchPage(h *Handlers, handler func(http.ResponseWriter, *http.Request), key string) *httptest.ResponseRecorder {
+func serveWatchPage(handler func(http.ResponseWriter, *http.Request), key string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, "/watch/page", nil)
 	req.SetPathValue("key", key)
 	w := httptest.NewRecorder()
@@ -237,7 +237,7 @@ func TestWatchPageRendersPlayerConfig(t *testing.T) {
 		cfg.RTMP.Enabled = true
 		cfg.RTMP.Listen = ":1935"
 	})
-	w := serveWatchPage(h, h.handleWatchPage, "live/demo")
+	w := serveWatchPage(h.handleWatchPage, "live/demo")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -280,7 +280,7 @@ func TestWatchPageRendersPlayerConfig(t *testing.T) {
 func TestWatchPageMarksAuthRequiredAndEscapesStreamKey(t *testing.T) {
 	h := newWatchTestHandlers(t, enableViewerTokenAuth)
 	key := "live/<b>&demo"
-	w := serveWatchPage(h, h.handleWatchPage, key)
+	w := serveWatchPage(h.handleWatchPage, key)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -303,7 +303,7 @@ func TestWatchPageMarksAuthRequiredAndEscapesStreamKey(t *testing.T) {
 
 func TestEmbedPageIsMinimalAndNoIndex(t *testing.T) {
 	h := newWatchTestHandlers(t, nil)
-	w := serveWatchPage(h, h.handleEmbedPage, "live/demo")
+	w := serveWatchPage(h.handleEmbedPage, "live/demo")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", w.Code)
 	}
@@ -323,11 +323,11 @@ func TestEmbedPageIsMinimalAndNoIndex(t *testing.T) {
 func TestPlayerPageRejectsInvalidStreamKey(t *testing.T) {
 	h := newWatchTestHandlers(t, nil)
 	for _, key := range []string{"../etc", "live//demo", "", "live demo"} {
-		w := serveWatchPage(h, h.handleWatchPage, key)
+		w := serveWatchPage(h.handleWatchPage, key)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("key %q: status = %d, want 400", key, w.Code)
 		}
-		w = serveWatchPage(h, h.handleEmbedPage, key)
+		w = serveWatchPage(h.handleEmbedPage, key)
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("embed key %q: status = %d, want 400", key, w.Code)
 		}
@@ -399,7 +399,7 @@ func TestWatchEmbedAndQoERoutesWithAPIAuth(t *testing.T) {
 	cfg.API.Auth.Tokens = []config.APIAuthToken{{Name: "viewer", Token: "view-token", Role: "viewer"}}
 	_, _, addr := newTestModule(t, cfg)
 
-	do := func(method, path, body, bearer string) *http.Response {
+	do := func(method, path, body, bearer string) int {
 		t.Helper()
 		var reader *strings.Reader
 		if body != "" {
@@ -422,35 +422,35 @@ func TestWatchEmbedAndQoERoutesWithAPIAuth(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		return resp
+		return resp.StatusCode
 	}
 
-	if resp := do(http.MethodGet, "/api/v1/streams", "", ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated streams status = %d, want 401", resp.StatusCode)
+	if got := do(http.MethodGet, "/api/v1/streams", "", ""); got != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated streams status = %d, want 401", got)
 	}
-	if resp := do(http.MethodGet, "/watch/live/demo", "", ""); resp.StatusCode != http.StatusOK {
-		t.Fatalf("watch page status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodGet, "/watch/live/demo", "", ""); got != http.StatusOK {
+		t.Fatalf("watch page status = %d, want 200", got)
 	}
-	if resp := do(http.MethodGet, "/embed/live/demo", "", ""); resp.StatusCode != http.StatusOK {
-		t.Fatalf("embed page status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodGet, "/embed/live/demo", "", ""); got != http.StatusOK {
+		t.Fatalf("embed page status = %d, want 200", got)
 	}
-	if resp := do(http.MethodGet, "/sdk/liveforge-player.js", "", ""); resp.StatusCode != http.StatusOK {
-		t.Fatalf("sdk asset status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodGet, "/sdk/liveforge-player.js", "", ""); got != http.StatusOK {
+		t.Fatalf("sdk asset status = %d, want 200", got)
 	}
 	qoeBody := `{"stream_key":"live/demo","session_id":"sess-1","protocol":"hls","event":"start"}`
-	if resp := do(http.MethodPost, "/api/v1/qoe", qoeBody, ""); resp.StatusCode != http.StatusOK {
-		t.Fatalf("public qoe beacon status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodPost, "/api/v1/qoe", qoeBody, ""); got != http.StatusOK {
+		t.Fatalf("public qoe beacon status = %d, want 200", got)
 	}
-	if resp := do(http.MethodGet, "/api/v1/qoe/summary", "", ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("qoe summary without auth status = %d, want 401", resp.StatusCode)
+	if got := do(http.MethodGet, "/api/v1/qoe/summary", "", ""); got != http.StatusUnauthorized {
+		t.Fatalf("qoe summary without auth status = %d, want 401", got)
 	}
-	if resp := do(http.MethodGet, "/api/v1/qoe/summary?stream_key=live/demo", "", "view-token"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("qoe summary with viewer status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodGet, "/api/v1/qoe/summary?stream_key=live/demo", "", "view-token"); got != http.StatusOK {
+		t.Fatalf("qoe summary with viewer status = %d, want 200", got)
 	}
-	if resp := do(http.MethodPost, "/api/v1/watch/tokens", `{"stream_key":"live/demo"}`, ""); resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("watch token without auth status = %d, want 401", resp.StatusCode)
+	if got := do(http.MethodPost, "/api/v1/watch/tokens", `{"stream_key":"live/demo"}`, ""); got != http.StatusUnauthorized {
+		t.Fatalf("watch token without auth status = %d, want 401", got)
 	}
-	if resp := do(http.MethodPost, "/api/v1/watch/tokens", `{"stream_key":"live/demo","ttl_seconds":60}`, "view-token"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("watch token with viewer status = %d, want 200", resp.StatusCode)
+	if got := do(http.MethodPost, "/api/v1/watch/tokens", `{"stream_key":"live/demo","ttl_seconds":60}`, "view-token"); got != http.StatusOK {
+		t.Fatalf("watch token with viewer status = %d, want 200", got)
 	}
 }

@@ -22,7 +22,7 @@ func TestValidStreamKey(t *testing.T) {
 }
 
 func TestCleanTextRemovesControlAndBidiCharacters(t *testing.T) {
-	got, ok := cleanText("  hello\x00\tworld‮!\r\n ")
+	got, ok := cleanText("  hello\x00\tworld\u202e!\r\n ")
 	if !ok || got != "hello world!" {
 		t.Fatalf("cleanText = %q, %v", got, ok)
 	}
@@ -88,8 +88,11 @@ func TestNormalizeProduct(t *testing.T) {
 func TestTokenBucket(t *testing.T) {
 	var bucket tokenBucket
 	now := time.Unix(100, 0)
-	if !bucket.allow(now, 1, 2) || !bucket.allow(now, 1, 2) {
-		t.Fatal("burst tokens were not available")
+	if !bucket.allow(now, 1, 2) {
+		t.Fatal("first burst token was not available")
+	}
+	if !bucket.allow(now, 1, 2) {
+		t.Fatal("second burst token was not available")
 	}
 	if bucket.allow(now, 1, 2) {
 		t.Fatal("bucket allowed more than burst")

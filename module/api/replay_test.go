@@ -37,24 +37,24 @@ func newReplayTestServer(t *testing.T, share config.RecordShareConfig) (*core.Se
 	return server, module, root
 }
 
-func writeReplayTestRecording(t *testing.T, root, rel, streamKey, format, content string, state record.RecordingState) {
+func writeReplayTestRecording(t *testing.T, root, rel, content string, state record.RecordingState) {
 	t.Helper()
 	full := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil { // #nosec G306 -- test recording fixture under t.TempDir.
 		t.Fatal(err)
 	}
 	completed := time.Date(2026, 12, 30, 10, 30, 0, 0, time.UTC)
 	meta, err := json.Marshal(record.RecordingInfo{
-		ID: rel, StreamKey: streamKey, Format: format, State: state,
+		ID: rel, StreamKey: "live/demo", Format: "mp4", State: state,
 		Size: int64(len(content)), StartedAt: completed.Add(-time.Minute), CompletedAt: completed,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(full+".liveforge.json", meta, 0o644); err != nil {
+	if err := os.WriteFile(full+".liveforge.json", meta, 0o644); err != nil { // #nosec G306 -- test recording metadata fixture under t.TempDir.
 		t.Fatal(err)
 	}
 }
@@ -70,8 +70,8 @@ func decodeReplayResponse[T any](t *testing.T, body []byte) T {
 
 func TestHandleReplaysListsCompletedRecordingsWithShareCounts(t *testing.T) {
 	server, module, root := newReplayTestServer(t, config.RecordShareConfig{Enabled: true, Secret: "replay-secret"})
-	writeReplayTestRecording(t, root, "live/demo/2026-12-30_10-00.mp4", "live/demo", "mp4", "video-bytes", record.RecordingCompleted)
-	writeReplayTestRecording(t, root, "live/demo/2026-12-30_11-00.mp4.failed", "live/demo", "mp4", "broken", record.RecordingFailed)
+	writeReplayTestRecording(t, root, "live/demo/2026-12-30_10-00.mp4", "video-bytes", record.RecordingCompleted)
+	writeReplayTestRecording(t, root, "live/demo/2026-12-30_11-00.mp4.failed", "broken", record.RecordingFailed)
 	if _, err := module.ShareReplay(context.Background(), "live/demo/2026-12-30_10-00.mp4", 0, "ops"); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestHandleReplaysListsCompletedRecordingsWithShareCounts(t *testing.T) {
 
 func TestReplayShareAPIAndPublicRoutes(t *testing.T) {
 	server, _, root := newReplayTestServer(t, config.RecordShareConfig{Enabled: true, Secret: "replay-secret", DefaultTTL: time.Hour, MaxTTL: 24 * time.Hour})
-	writeReplayTestRecording(t, root, "live/demo/2026-12-30_10-00.mp4", "live/demo", "mp4", "0123456789", record.RecordingCompleted)
+	writeReplayTestRecording(t, root, "live/demo/2026-12-30_10-00.mp4", "0123456789", record.RecordingCompleted)
 	mux := http.NewServeMux()
 	RegisterRoutes(mux, server)
 
@@ -226,8 +226,8 @@ func TestReplayShareAPIAndPublicRoutes(t *testing.T) {
 
 func TestReplayShareCreateValidation(t *testing.T) {
 	server, _, root := newReplayTestServer(t, config.RecordShareConfig{Enabled: true, Secret: "replay-secret", MaxTTL: time.Hour})
-	writeReplayTestRecording(t, root, "live/demo/a.mp4", "live/demo", "mp4", "video", record.RecordingCompleted)
-	writeReplayTestRecording(t, root, "live/demo/b.mp4.failed", "live/demo", "mp4", "broken", record.RecordingFailed)
+	writeReplayTestRecording(t, root, "live/demo/a.mp4", "video", record.RecordingCompleted)
+	writeReplayTestRecording(t, root, "live/demo/b.mp4.failed", "broken", record.RecordingFailed)
 	h := NewHandlers(server)
 	cases := []struct {
 		name string
@@ -264,7 +264,7 @@ func TestReplayShareCreateValidation(t *testing.T) {
 	}
 
 	disabledServer, _, disabledRoot := newReplayTestServer(t, config.RecordShareConfig{})
-	writeReplayTestRecording(t, disabledRoot, "live/demo/a.mp4", "live/demo", "mp4", "video", record.RecordingCompleted)
+	writeReplayTestRecording(t, disabledRoot, "live/demo/a.mp4", "video", record.RecordingCompleted)
 	disabled := NewHandlers(disabledServer)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/replays/shares", strings.NewReader(`{"recording_id":"live/demo/a.mp4"}`))
 	w := httptest.NewRecorder()

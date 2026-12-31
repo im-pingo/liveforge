@@ -69,7 +69,7 @@ func writeMediaFile(t *testing.T, dir, rel string) string {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", full, err)
 	}
-	if err := os.WriteFile(full, []byte("media"), 0o644); err != nil {
+	if err := os.WriteFile(full, []byte("media"), 0o644); err != nil { // #nosec G306 -- test media fixture under t.TempDir.
 		t.Fatalf("write %s: %v", full, err)
 	}
 	return full
@@ -147,11 +147,11 @@ func channelStatusOf(t *testing.T, m *Module, name string) ChannelStatus {
 	return ChannelStatus{}
 }
 
-func waitForChannel(t *testing.T, m *Module, name string, desc string, cond func(ChannelStatus) bool) ChannelStatus {
+func waitForChannel(t *testing.T, m *Module, desc string, cond func(ChannelStatus) bool) ChannelStatus {
 	t.Helper()
 	var last ChannelStatus
 	waitFor(t, 3*time.Second, desc, func() bool {
-		last = channelStatusOf(t, m, name)
+		last = channelStatusOf(t, m, "news")
 		return cond(last)
 	})
 	return last
@@ -222,7 +222,7 @@ func processAlive(pid int) bool {
 func TestModuleAutoStartsLoopingChannel(t *testing.T) {
 	fake := &fakeCommands{}
 	m, server := setupTestPlayout(t, nil, fake)
-	st := waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool {
+	st := waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	if st.StreamKey != "playout/news" || !st.Loop || !st.Enabled || st.ItemCount != 3 {
@@ -293,7 +293,7 @@ func TestModuleAutoStartsLoopingChannel(t *testing.T) {
 func TestModuleSwitchRestartsFromChosenItem(t *testing.T) {
 	fake := &fakeCommands{}
 	m, server := setupTestPlayout(t, nil, fake)
-	first := waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool {
+	first := waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	mux := apiMux(server)
@@ -354,7 +354,7 @@ func TestModuleSwitchRestartsFromChosenItem(t *testing.T) {
 func TestModuleStopAndStart(t *testing.T) {
 	fake := &fakeCommands{}
 	m, server := setupTestPlayout(t, nil, fake)
-	running := waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool {
+	running := waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	mux := apiMux(server)
@@ -408,7 +408,7 @@ func TestModuleRestartsAfterProcessFailure(t *testing.T) {
 		cfg.RestartDelay = 150 * time.Millisecond
 	}, fake)
 
-	failed := waitForChannel(t, m, "news", "channel restarting after failure", func(cs ChannelStatus) bool {
+	failed := waitForChannel(t, m, "channel restarting after failure", func(cs ChannelStatus) bool {
 		return cs.State == stateRestarting
 	})
 	if !strings.Contains(failed.LastError, "boom-missing-file") {
@@ -417,7 +417,7 @@ func TestModuleRestartsAfterProcessFailure(t *testing.T) {
 	if failed.Restarts != 0 {
 		t.Errorf("restarts before retry = %d, want 0", failed.Restarts)
 	}
-	recovered := waitForChannel(t, m, "news", "channel running after retry", func(cs ChannelStatus) bool {
+	recovered := waitForChannel(t, m, "channel running after retry", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	if recovered.Restarts != 1 || recovered.PID <= 0 || recovered.LastError != "" {
@@ -431,7 +431,7 @@ func TestModuleRestartsAfterProcessFailure(t *testing.T) {
 func TestModuleStartFailureRetries(t *testing.T) {
 	fake := &fakeCommands{handler: func(ctx context.Context, _ fakeCall, n int) *exec.Cmd {
 		if n == 0 {
-			return exec.CommandContext(ctx, filepath.Join(t.TempDir(), "missing-ffmpeg"))
+			return exec.CommandContext(ctx, filepath.Join(t.TempDir(), "missing-ffmpeg")) // #nosec G204 -- test fake command with a temp path.
 		}
 		return exec.CommandContext(ctx, "/bin/sleep", "60")
 	}}
@@ -439,13 +439,13 @@ func TestModuleStartFailureRetries(t *testing.T) {
 		cfg.RestartDelay = 30 * time.Millisecond
 	}, fake)
 
-	failed := waitForChannel(t, m, "news", "channel restarting after start failure", func(cs ChannelStatus) bool {
+	failed := waitForChannel(t, m, "channel restarting after start failure", func(cs ChannelStatus) bool {
 		return cs.State == stateRestarting
 	})
 	if failed.LastError == "" {
 		t.Errorf("last_error empty after start failure")
 	}
-	recovered := waitForChannel(t, m, "news", "channel running after start retry", func(cs ChannelStatus) bool {
+	recovered := waitForChannel(t, m, "channel running after start retry", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning && cs.Restarts >= 1
 	})
 	if recovered.PID <= 0 {
@@ -460,7 +460,7 @@ func TestModuleNonLoopingFinishesAfterCleanExit(t *testing.T) {
 	m, server := setupTestPlayout(t, func(cfg *config.PlayoutConfig) {
 		cfg.Channels[0].Loop = playoutBool(false)
 	}, fake)
-	finished := waitForChannel(t, m, "news", "non-looping channel finished", func(cs ChannelStatus) bool {
+	finished := waitForChannel(t, m, "non-looping channel finished", func(cs ChannelStatus) bool {
 		return cs.State == stateFinished
 	})
 	if finished.ItemIndex != -1 || finished.Current != nil || finished.LastError != "" || finished.Restarts != 0 {
@@ -481,7 +481,7 @@ func TestModuleNonLoopingFinishesAfterCleanExit(t *testing.T) {
 	if fake.count() != 2 {
 		t.Errorf("command calls after manual start = %d, want 2", fake.count())
 	}
-	waitForChannel(t, m, "news", "channel finished again", func(cs ChannelStatus) bool {
+	waitForChannel(t, m, "channel finished again", func(cs ChannelStatus) bool {
 		return cs.State == stateFinished
 	})
 }
@@ -505,7 +505,7 @@ func TestModuleNonLoopingScheduledStart(t *testing.T) {
 	if fake.count() != 0 {
 		t.Fatalf("command calls before anchor = %d, want 0", fake.count())
 	}
-	waitForChannel(t, m, "news", "scheduled channel running at anchor", func(cs ChannelStatus) bool {
+	waitForChannel(t, m, "scheduled channel running at anchor", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	if fake.count() != 1 {
@@ -539,7 +539,7 @@ func TestModuleDisabledChannel(t *testing.T) {
 			},
 		})
 	}, fake)
-	waitForChannel(t, m, "news", "enabled channel running", func(cs ChannelStatus) bool {
+	waitForChannel(t, m, "enabled channel running", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning
 	})
 	off := channelStatusOf(t, m, "off")
@@ -652,7 +652,7 @@ func TestModuleResolvesRecordingAndDVRItems(t *testing.T) {
 			{Title: "DVR", DVR: "live/studio", Duration: 30 * time.Minute},
 		}
 	}, fake, rec, dvr)
-	waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool {
+	waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool {
 		return cs.State == stateRunning && cs.ItemCount == 2
 	})
 	calls := fake.snapshot()
@@ -674,7 +674,7 @@ func TestModuleReportsUnresolvableItems(t *testing.T) {
 			{Title: "Missing", File: "news/missing.mp4", Duration: time.Hour},
 		}
 	}, fake)
-	cs := waitForChannel(t, m, "news", "channel restarting on missing media", func(cs ChannelStatus) bool {
+	cs := waitForChannel(t, m, "channel restarting on missing media", func(cs ChannelStatus) bool {
 		return cs.State == stateRestarting
 	})
 	if !strings.Contains(cs.LastError, "missing.mp4") {
@@ -688,7 +688,7 @@ func TestModuleReportsUnresolvableItems(t *testing.T) {
 			{Title: "Recorded", Recording: "live-show.mp4", Duration: time.Hour},
 		}
 	}, fake2)
-	cs = waitForChannel(t, m2, "news", "channel restarting without record module", func(cs ChannelStatus) bool {
+	cs = waitForChannel(t, m2, "channel restarting without record module", func(cs ChannelStatus) bool {
 		return cs.State == stateRestarting
 	})
 	if !strings.Contains(cs.LastError, "record") {
@@ -696,7 +696,7 @@ func TestModuleReportsUnresolvableItems(t *testing.T) {
 	}
 }
 
-func fixedClockModule(t *testing.T, now time.Time, mutate func(*config.PlayoutConfig), fake *fakeCommands) (*Module, *core.Server) {
+func fixedClockModule(t *testing.T, now time.Time, mutate func(*config.PlayoutConfig), fake *fakeCommands) *core.Server {
 	t.Helper()
 	mediaDir := t.TempDir()
 	for _, rel := range []string{"news/headlines.mp4", "news/recap.mp4", "news/promo.mp4"} {
@@ -715,13 +715,13 @@ func fixedClockModule(t *testing.T, now time.Time, mutate func(*config.PlayoutCo
 		t.Fatalf("Init: %v", err)
 	}
 	t.Cleanup(func() { _ = m.Close() })
-	waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
-	return m, server
+	waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
+	return server
 }
 
 func TestEPGJSONEndpoint(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	_, server := fixedClockModule(t, now, nil, &fakeCommands{})
+	server := fixedClockModule(t, now, nil, &fakeCommands{})
 	mux := apiMux(server)
 
 	rec := doRequest(t, mux, http.MethodGet, "/api/v1/playout/epg?hours=2", "")
@@ -782,7 +782,7 @@ func TestEPGJSONEndpoint(t *testing.T) {
 
 func TestEPGXMLTVEndpoint(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	_, server := fixedClockModule(t, now, func(cfg *config.PlayoutConfig) {
+	server := fixedClockModule(t, now, func(cfg *config.PlayoutConfig) {
 		cfg.Channels[0].Items[0].Description = "Top stories"
 	}, &fakeCommands{})
 	mux := apiMux(server)
@@ -852,7 +852,7 @@ func TestEPGXMLTVEndpoint(t *testing.T) {
 
 func TestEPGTruncated(t *testing.T) {
 	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
-	_, server := fixedClockModule(t, now, func(cfg *config.PlayoutConfig) {
+	server := fixedClockModule(t, now, func(cfg *config.PlayoutConfig) {
 		cfg.Channels[0].Items = []config.PlayoutItemConfig{
 			{Title: "Second", File: "news/headlines.mp4", Duration: time.Second},
 		}
@@ -870,7 +870,7 @@ func TestEPGTruncated(t *testing.T) {
 func TestSwitchValidation(t *testing.T) {
 	fake := &fakeCommands{}
 	m, server := setupTestPlayout(t, nil, fake)
-	waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
+	waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
 	mux := apiMux(server)
 	cases := []struct {
 		body string
@@ -900,7 +900,7 @@ func TestSwitchValidation(t *testing.T) {
 
 func TestRoutesAndPermissions(t *testing.T) {
 	m, server := setupTestPlayout(t, nil, &fakeCommands{})
-	waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
+	waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
 	want := map[string]string{
 		"GET /api/v1/playout/status":                  "server:read",
 		"GET /api/v1/playout/epg":                     "streams:read",
@@ -943,7 +943,7 @@ func TestModuleCloseStopsProcesses(t *testing.T) {
 	if err := m.Init(server); err != nil {
 		t.Fatalf("Init: %v", err)
 	}
-	running := waitForChannel(t, m, "news", "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
+	running := waitForChannel(t, m, "channel running", func(cs ChannelStatus) bool { return cs.State == stateRunning })
 	if err := m.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}

@@ -149,11 +149,11 @@ func TestTokenRejectsNonTokenMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	replaced := strings.Replace(string(raw), "mode: token", "mode: callback", -1)
+	replaced := strings.ReplaceAll(string(raw), "mode: token", "mode: callback")
 	if replaced == string(raw) {
 		t.Fatal("generated config did not contain token mode")
 	}
-	if err := os.WriteFile(path, []byte(replaced), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(replaced), 0o600); err != nil { // #nosec G703 -- path is the test temp config.
 		t.Fatalf("write: %v", err)
 	}
 	code, _, stderr := runSubcommand(t, "test", "token", "-c", path, "--action", "publish", "--stream", "live/demo")

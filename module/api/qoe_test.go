@@ -30,18 +30,18 @@ func TestHandleQoEReportAndSummary(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"accepted":true`) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
-	if w := post(`{"stream_key":"live/a","session_id":"s1","event":"bogus"}`); w.Code != http.StatusBadRequest {
+	if w = post(`{"stream_key":"live/a","session_id":"s1","event":"bogus"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid event status = %d, want 400", w.Code)
 	}
-	if w := post(`{"stream_key":`); w.Code != http.StatusBadRequest {
+	if w = post(`{"stream_key":`); w.Code != http.StatusBadRequest {
 		t.Fatalf("invalid json status = %d, want 400", w.Code)
 	}
 	oversized := `{"stream_key":"live/a","session_id":"s1","event":"error","error":"` + strings.Repeat("a", qoeBodyLimit+64) + `"}`
-	if w := post(oversized); w.Code != http.StatusRequestEntityTooLarge {
+	if w = post(oversized); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("oversized status = %d, want 413", w.Code)
 	}
 
-	if w := post(`{"stream_key":"live/b","session_id":"s2","protocol":"webrtc","event":"start"}`); w.Code != http.StatusOK {
+	if w = post(`{"stream_key":"live/b","session_id":"s2","protocol":"webrtc","event":"start"}`); w.Code != http.StatusOK {
 		t.Fatalf("live/b status = %d", w.Code)
 	}
 

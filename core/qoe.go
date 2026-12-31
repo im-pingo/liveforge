@@ -695,7 +695,7 @@ func (s *QoEStore) SummaryRange(from, to time.Time) QoESummary {
 			item.StallCount += bucket.stallCount
 			item.Errors += bucket.errors
 			item.WatchMsTotal += bucket.watchMsTotal
-			summary.TotalReports += uint64(bucket.reports)
+			summary.TotalReports += uint64(bucket.reports) // #nosec G115 -- bucket reports are non-negative counters.
 			latencySamples += bucket.latencySamples
 			latencyTotal += bucket.latencyMsTotal
 			bufferSamples += bucket.bufferSamples

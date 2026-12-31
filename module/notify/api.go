@@ -52,7 +52,7 @@ func decodeWebhookTestRequest(w http.ResponseWriter, r *http.Request) (webhookTe
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWebhookTestRequestBytes))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&req); err != nil {
-		return req, fmt.Errorf("invalid request body: %v", err)
+		return req, fmt.Errorf("invalid request body: %w", err)
 	}
 	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
 		return req, errors.New("invalid request body: unexpected trailing data")
@@ -81,7 +81,7 @@ func (m *Module) resolveWebhookTestEndpoint(req webhookTestRequest) (config.Noti
 		ep := endpoints[index]
 		if err := config.ValidateNotifyEndpoint(ep); err != nil {
 			return config.NotifyEndpointConfig{}, http.StatusBadRequest,
-				fmt.Errorf("configured webhook endpoint is invalid: %v", err)
+				fmt.Errorf("configured webhook endpoint is invalid: %w", err)
 		}
 		return ep, http.StatusOK, nil
 	}

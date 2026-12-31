@@ -79,7 +79,7 @@ func TestConsoleLocalizationMarkupContract(t *testing.T) {
 	if i18nIndex == -1 || zhIndex == -1 || themeScriptIndex == -1 {
 		t.Fatal("console must load console-i18n.js, console-i18n.zh-CN.js, and console-theme.js")
 	}
-	if !(i18nIndex < zhIndex && zhIndex < themeScriptIndex && themeScriptIndex < mediaIndex) {
+	if i18nIndex >= zhIndex || zhIndex >= themeScriptIndex || themeScriptIndex >= mediaIndex {
 		t.Error("localization runtime and dictionaries must load before theme and view scripts")
 	}
 

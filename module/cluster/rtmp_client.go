@@ -56,7 +56,7 @@ func dialRTMPScheme(ctx context.Context, scheme, addr string) (*rtmpConn, error)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
 	}
-	var conn net.Conn = rawConn
+	conn := rawConn
 	if scheme == "rtmps" {
 		host, _, splitErr := net.SplitHostPort(addr)
 		if splitErr != nil {

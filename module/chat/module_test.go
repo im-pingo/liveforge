@@ -69,7 +69,7 @@ func (h *chatHarness) dial(path string) (*websocket.Conn, map[string]any) {
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testWait)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, h.wsURL(path), nil)
+	conn, resp, err := websocket.Dial(ctx, h.wsURL(path), nil) //nolint:bodyclose // coder/websocket Dial closes the response body.
 	if err != nil {
 		status := 0
 		if resp != nil {
@@ -91,7 +91,7 @@ func (h *chatHarness) dialStatus(path string, header http.Header) int {
 	h.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testWait)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, h.wsURL(path), &websocket.DialOptions{HTTPHeader: header})
+	conn, resp, err := websocket.Dial(ctx, h.wsURL(path), &websocket.DialOptions{HTTPHeader: header}) //nolint:bodyclose // coder/websocket Dial closes the response body.
 	if err == nil {
 		_ = conn.CloseNow()
 		h.t.Fatalf("dial %s unexpectedly succeeded", path)
@@ -406,28 +406,28 @@ func TestChatBotPostDeleteAndProduct(t *testing.T) {
 		t.Fatalf("bot message = %+v", msg)
 	}
 
-	if code, body := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":"x","kind":"chat"}`); code != http.StatusBadRequest {
-		t.Fatalf("chat kind via API = %d %+v", code, body)
+	if respCode, body := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":"x","kind":"chat"}`); respCode != http.StatusBadRequest {
+		t.Fatalf("chat kind via API = %d %+v", respCode, body)
 	}
-	if code, _ := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":"x","extra":1}`); code != http.StatusBadRequest {
-		t.Fatalf("unknown field = %d", code)
+	if respCode, _ := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":"x","extra":1}`); respCode != http.StatusBadRequest {
+		t.Fatalf("unknown field = %d", respCode)
 	}
-	if code, _ := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":""}`); code != http.StatusBadRequest {
-		t.Fatalf("empty text = %d", code)
+	if respCode, _ := h.request(http.MethodPost, "/api/v1/chat/streams/live/shop", `{"text":""}`); respCode != http.StatusBadRequest {
+		t.Fatalf("empty text = %d", respCode)
 	}
 
 	id := posted["id"].(string)
-	if code, body := h.request(http.MethodDelete, "/api/v1/chat/messages/"+id, ""); code != http.StatusOK || body["stream_key"] != "live/shop" {
-		t.Fatalf("delete = %d %+v", code, body)
+	if respCode, body := h.request(http.MethodDelete, "/api/v1/chat/messages/"+id, ""); respCode != http.StatusOK || body["stream_key"] != "live/shop" {
+		t.Fatalf("delete = %d %+v", respCode, body)
 	}
 	if event := readEventType(t, viewer, "delete"); event["id"] != id {
 		t.Fatalf("delete event = %+v", event)
 	}
-	if code, _ := h.request(http.MethodDelete, "/api/v1/chat/messages/"+id, ""); code != http.StatusNotFound {
-		t.Fatalf("second delete = %d", code)
+	if respCode, _ := h.request(http.MethodDelete, "/api/v1/chat/messages/"+id, ""); respCode != http.StatusNotFound {
+		t.Fatalf("second delete = %d", respCode)
 	}
-	if code, _ := h.request(http.MethodDelete, "/api/v1/chat/messages/bogus", ""); code != http.StatusBadRequest {
-		t.Fatalf("invalid id = %d", code)
+	if respCode, _ := h.request(http.MethodDelete, "/api/v1/chat/messages/bogus", ""); respCode != http.StatusBadRequest {
+		t.Fatalf("invalid id = %d", respCode)
 	}
 
 	code, product := h.request(http.MethodPut, "/api/v1/chat/products/live/shop",
@@ -518,7 +518,7 @@ func TestChatAllowedOrigins(t *testing.T) {
 	h := newChatHarness(t, func(c *config.ChatConfig) { c.AllowedOrigins = []string{"app.example.com"} })
 	ctx, cancel := context.WithTimeout(context.Background(), testWait)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, h.wsURL("/chat/live/demo"), &websocket.DialOptions{
+	conn, _, err := websocket.Dial(ctx, h.wsURL("/chat/live/demo"), &websocket.DialOptions{ //nolint:bodyclose // coder/websocket Dial closes the response body.
 		HTTPHeader: http.Header{"Origin": []string{"https://app.example.com"}},
 	})
 	if err != nil {

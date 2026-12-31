@@ -117,7 +117,7 @@ func TestModuleLocalRecordingPath(t *testing.T) {
 	if want := filepath.Join(storage.Root(), "live", "cam", "record.flv"); got != want {
 		t.Errorf("LocalRecordingPath = %q, want %q", got, want)
 	}
-	if _, err := local.LocalRecordingPath("live/cam/missing.flv"); !errors.Is(err, ErrRecordingNotFound) {
+	if _, err = local.LocalRecordingPath("live/cam/missing.flv"); !errors.Is(err, ErrRecordingNotFound) {
 		t.Errorf("missing recording error = %v, want %v", err, ErrRecordingNotFound)
 	}
 

@@ -306,7 +306,7 @@ func TestModuleSearchAPI(t *testing.T) {
 		"/api/v1/transcripts/search?q=hello&limit=abc",
 		"/api/v1/transcripts/search?q=" + strings.Repeat("a", maxSearchBytes+1),
 	} {
-		if w := performRequest(t, m.handleSearch, http.MethodGet, target, "", ""); w.Code != http.StatusBadRequest {
+		if w = performRequest(t, m.handleSearch, http.MethodGet, target, "", ""); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s status = %d", target, w.Code)
 		}
 	}

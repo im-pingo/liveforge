@@ -60,7 +60,7 @@ type capturedPayload struct {
 
 // newOTLPCollector starts an OTLP/HTTP JSON receiver that records every
 // exported payload.
-func newOTLPCollector(t *testing.T) (*httptest.Server, string, func() []capturedPayload) {
+func newOTLPCollector(t *testing.T) (string, func() []capturedPayload) {
 	t.Helper()
 	var mu sync.Mutex
 	var payloads []capturedPayload
@@ -99,7 +99,7 @@ func newOTLPCollector(t *testing.T) (*httptest.Server, string, func() []captured
 		copy(out, payloads)
 		return out
 	}
-	return srv, srv.URL + "/v1/traces", collect
+	return srv.URL + "/v1/traces", collect
 }
 
 func allCapturedSpans(payloads []capturedPayload) []capturedSpan {
@@ -145,9 +145,9 @@ func capturedAttrs(t *testing.T, attrs []capturedKV) map[string]any {
 	return out
 }
 
-func enableTracing(t *testing.T, endpoint, service string, ratio float64) {
+func enableTracing(t *testing.T, endpoint string, ratio float64) {
 	t.Helper()
-	if err := Configure(Config{Enabled: true, Endpoint: endpoint, ServiceName: service, SampleRatio: ratio}); err != nil {
+	if err := Configure(Config{Enabled: true, Endpoint: endpoint, ServiceName: "liveforge-test", SampleRatio: ratio}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	t.Cleanup(func() {
@@ -181,7 +181,7 @@ func TestDisabledTracingIsNoop(t *testing.T) {
 	span.SetStatusError("failed")
 	span.End()
 
-	nilCtx, span2 := Start(nil, SpanKindInternal, "nil context")
+	nilCtx, span2 := Start(nil, SpanKindInternal, "nil context") //nolint:staticcheck // Start must tolerate a nil context.
 	if span2.IsRecording() {
 		t.Fatal("span records with nil context while tracing is disabled")
 	}
@@ -267,8 +267,8 @@ func TestConfigureFillsDefaults(t *testing.T) {
 }
 
 func TestExportsSpanPayload(t *testing.T) {
-	srv, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	before := time.Now()
 	_, span := Start(context.Background(), SpanKindServer, "initial",
@@ -372,12 +372,11 @@ func TestExportsSpanPayload(t *testing.T) {
 	if rs.ScopeSpans[0].Scope.Name != "liveforge" {
 		t.Fatalf("scope name = %q, want liveforge", rs.ScopeSpans[0].Scope.Name)
 	}
-	_ = srv
 }
 
 func TestChildSpansInheritParentTrace(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	ctx, root := Start(context.Background(), SpanKindServer, "root")
 	ctx, child := Start(ctx, SpanKindInternal, "child")
@@ -415,8 +414,8 @@ func TestChildSpansInheritParentTrace(t *testing.T) {
 }
 
 func TestSamplingDropsWhenRatioZero(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 0)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 0)
 
 	ctx, span := Start(context.Background(), SpanKindInternal, "dropped")
 	if span.IsRecording() {
@@ -442,8 +441,8 @@ func TestSamplingDropsWhenRatioZero(t *testing.T) {
 }
 
 func TestRecordErrorAddsExceptionEvent(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	_, span := Start(context.Background(), SpanKindClient, "backend call")
 	span.RecordError(errors.New("connection refused"))
@@ -523,8 +522,8 @@ func TestParseTraceparent(t *testing.T) {
 }
 
 func TestInjectPropagatesCurrentSpan(t *testing.T) {
-	_, endpoint, _ := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, _ := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	ctx, span := Start(context.Background(), SpanKindServer, "root")
 	sc, ok := SpanContextFromContext(ctx)
@@ -546,7 +545,7 @@ func TestInjectPropagatesCurrentSpan(t *testing.T) {
 
 	empty := http.Header{}
 	Inject(context.Background(), empty)
-	Inject(nil, empty)
+	Inject(nil, empty) //nolint:staticcheck // Inject must tolerate a nil context.
 	Inject(ctx, nil)
 	if got := empty.Get("traceparent"); got != "" {
 		t.Fatalf("Inject wrote %q without a span context", got)
@@ -554,8 +553,8 @@ func TestInjectPropagatesCurrentSpan(t *testing.T) {
 }
 
 func TestHTTPMiddlewareRecordsServerSpans(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/things/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -687,8 +686,8 @@ func TestHTTPMiddlewareRecordsServerSpans(t *testing.T) {
 }
 
 func TestHTTPMiddlewareRespectsUnsampledParent(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 
 	var seen *Span
 	mux := http.NewServeMux()
@@ -754,8 +753,8 @@ func TestHTTPMiddlewareDisabledPassesThrough(t *testing.T) {
 }
 
 func TestShutdownFlushesBatchedSpans(t *testing.T) {
-	_, endpoint, collect := newOTLPCollector(t)
-	enableTracing(t, endpoint, "liveforge-test", 1)
+	endpoint, collect := newOTLPCollector(t)
+	enableTracing(t, endpoint, 1)
 	const total = 150
 	for i := 0; i < total; i++ {
 		_, sp := Start(context.Background(), SpanKindInternal, "burst")
@@ -780,7 +779,7 @@ func TestExporterFailureDoesNotFailShutdown(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer srv.Close()
-	enableTracing(t, srv.URL+"/v1/traces", "liveforge-test", 1)
+	enableTracing(t, srv.URL+"/v1/traces", 1)
 	_, span := Start(context.Background(), SpanKindInternal, "fails")
 	span.End()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -794,7 +793,7 @@ func TestShutdownWithUnreachableExporter(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	url := srv.URL + "/v1/traces"
 	srv.Close()
-	enableTracing(t, url, "liveforge-test", 1)
+	enableTracing(t, url, 1)
 	_, span := Start(context.Background(), SpanKindInternal, "unreachable")
 	span.End()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -869,8 +868,8 @@ func TestQueueOverflowDropsSpans(t *testing.T) {
 }
 
 func TestConfigureReplacesPreviousTracer(t *testing.T) {
-	_, firstURL, firstCollect := newOTLPCollector(t)
-	_, secondURL, secondCollect := newOTLPCollector(t)
+	firstURL, firstCollect := newOTLPCollector(t)
+	secondURL, secondCollect := newOTLPCollector(t)
 	if err := Configure(Config{Enabled: true, Endpoint: firstURL, ServiceName: "first", SampleRatio: 1}); err != nil {
 		t.Fatalf("Configure first: %v", err)
 	}
@@ -898,7 +897,7 @@ func TestEnabledReflectsConfiguration(t *testing.T) {
 	if Enabled() {
 		t.Fatal("tracing reports enabled before Configure")
 	}
-	_, endpoint, _ := newOTLPCollector(t)
+	endpoint, _ := newOTLPCollector(t)
 	if err := Configure(Config{Enabled: true, Endpoint: endpoint, ServiceName: "enabled-test", SampleRatio: 1}); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}

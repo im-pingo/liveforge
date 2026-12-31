@@ -115,7 +115,7 @@ func main() {
 	}
 
 	logger.InitWithFormat(cfg.Server.LogLevel, cfg.Server.LogFormat)
-	if err := tracing.Configure(tracing.Config{
+	if err = tracing.Configure(tracing.Config{
 		Enabled:     cfg.Tracing.Enabled,
 		Endpoint:    cfg.Tracing.Endpoint,
 		ServiceName: cfg.Tracing.ServiceName,

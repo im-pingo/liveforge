@@ -68,12 +68,12 @@ func (p clipPoint) sub(other clipPoint) time.Duration {
 		return p.at.Sub(other.at)
 	}
 	delta := p.dts - other.dts
-	const maxDeltaMS = int64(math.MaxInt64 / int64(time.Millisecond))
+	const maxDeltaMS = math.MaxInt64 / int64(time.Millisecond)
 	switch {
 	case delta > maxDeltaMS:
-		return time.Duration(math.MaxInt64)
+		return math.MaxInt64
 	case delta < -maxDeltaMS:
-		return time.Duration(math.MinInt64)
+		return math.MinInt64
 	}
 	return time.Duration(delta) * time.Millisecond
 }

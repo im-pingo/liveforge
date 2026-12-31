@@ -177,7 +177,7 @@ func TestClientQoEReportAndSummary(t *testing.T) {
 	if gotReport["event"] != "first_frame" || gotReport["startup_ms"] != float64(500) {
 		t.Fatalf("report = %+v", gotReport)
 	}
-	if err := client.ReportQoE(ctx, QoEReport{StreamKey: "live/demo"}); err == nil {
+	if err = client.ReportQoE(ctx, QoEReport{StreamKey: "live/demo"}); err == nil {
 		t.Fatal("expected validation error for empty session_id and event")
 	}
 	summary, err := client.QoESummary(ctx, "live/demo")

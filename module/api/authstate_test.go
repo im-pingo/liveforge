@@ -65,7 +65,7 @@ func TestAuthStateCreatesPrivateFileAndStoresOnlyHashes(t *testing.T) {
 		SessionSecret string         `json:"session_secret"`
 		APIKeys       []apiKeyRecord `json:"api_keys"`
 	}
-	if err := json.Unmarshal(raw, &stored); err != nil {
+	if err = json.Unmarshal(raw, &stored); err != nil {
 		t.Fatalf("state file is not valid JSON: %v", err)
 	}
 	if stored.Version != 1 || len(stored.APIKeys) != 1 || len(stored.APIKeys[0].Hash) != 64 {
@@ -151,7 +151,7 @@ func TestAuthStateRejectsUnsafeOrCorruptFiles(t *testing.T) {
 	}{
 		{"world readable", func(t *testing.T, path string) {
 			t.Helper()
-			if err := os.WriteFile(path, []byte(`{"version":1,"session_secret":"00"}`), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(`{"version":1,"session_secret":"00"}`), 0o644); err != nil { // #nosec G306 -- intentional world-readable fixture verifies rejection.
 				t.Fatal(err)
 			}
 		}},
@@ -201,7 +201,7 @@ func TestAuthStateMFAEnrollmentLifecycle(t *testing.T) {
 	if enrolled, _ := state.mfaStatus(); enrolled {
 		t.Fatalf("fresh state reports MFA enrolled")
 	}
-	secret, uri, err := state.beginMFAEnrollment("LiveForge", "admin", now)
+	secret, uri, err := state.beginMFAEnrollment("LiveForge", "admin")
 	if err != nil {
 		t.Fatalf("beginMFAEnrollment: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestAuthStateMFAEnrollmentLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("totpCodeAt: %v", err)
 	}
-	if err := state.activateMFA("000000", 8, now); err == nil {
+	if err = state.activateMFA("000000", 8, now); err == nil {
 		t.Fatalf("activateMFA accepted a wrong code")
 	}
 	recovery, err := state.activateMFAAndReturnCodes(code, 8, now)

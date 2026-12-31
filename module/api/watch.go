@@ -230,7 +230,7 @@ func (h *Handlers) playerPageData(streamKey, mode string) (playerPageData, error
 	data := playerPageData{
 		Title:      streamKey,
 		StreamKey:  streamKey,
-		ConfigJSON: template.JS(encoded),
+		ConfigJSON: template.JS(encoded), // #nosec G203 -- json.Marshal escapes <, >, and & so the payload cannot close the script element.
 	}
 	if mode == "watch" {
 		data.EmbedPath = "/embed/" + streamKeyPath(streamKey)

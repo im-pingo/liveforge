@@ -101,7 +101,7 @@ func TestBuildWebhookRequestFormats(t *testing.T) {
 	})
 
 	t.Run("slack text message", func(t *testing.T) {
-		req, err := buildWebhookRequest(config.NotifyEndpointConfig{URL: "https://hooks.slack.com/services/T/B/X", Format: "slack", Secret: "ignored-for-url"}, p, now)
+		req, err := buildWebhookRequest(config.NotifyEndpointConfig{URL: "https://hooks.slack.com/services/T/B/X", Format: "slack", Secret: "ignored-for-url"}, p, now) // #nosec G101 -- synthetic Slack webhook URL without real credentials.
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -259,7 +259,7 @@ func TestHTTPSenderUsesFormatTemplateAndSignsBody(t *testing.T) {
 		gotQuery = r.URL.Query()
 		gotSig = r.Header.Get("X-Signature")
 		mu.Unlock()
-		w.Write([]byte(`{"code":0,"msg":"success"}`))
+		_, _ = w.Write([]byte(`{"code":0,"msg":"success"}`))
 	}))
 	defer ts.Close()
 
@@ -289,7 +289,7 @@ func TestSendTestWebhookReportsSuccessAndFormat(t *testing.T) {
 	var gotBody []byte
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotBody, _ = io.ReadAll(r.Body)
-		w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
+		_, _ = w.Write([]byte(`{"errcode":0,"errmsg":"ok"}`))
 	}))
 	defer ts.Close()
 
@@ -311,7 +311,7 @@ func TestSendTestWebhookReportsSuccessAndFormat(t *testing.T) {
 
 func TestSendTestWebhookReportsPlatformError(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"code":19021,"msg":"sign match fail"}`))
+		_, _ = w.Write([]byte(`{"code":19021,"msg":"sign match fail"}`))
 	}))
 	defer ts.Close()
 

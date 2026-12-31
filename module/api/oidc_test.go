@@ -469,7 +469,6 @@ func TestOIDCCallbackRejections(t *testing.T) {
 		name       string
 		setup      func(p *fakeOIDCProvider, cfg *config.Config)
 		callback   func(p *fakeOIDCProvider, q url.Values, cookie *http.Cookie) (url.Values, *http.Cookie)
-		loginCode  int
 		statusCode int
 	}
 	valid := func(p *fakeOIDCProvider, q url.Values, cookie *http.Cookie) (url.Values, *http.Cookie) {
@@ -497,7 +496,7 @@ func TestOIDCCallbackRejections(t *testing.T) {
 			name: "tampered state cookie",
 			callback: func(p *fakeOIDCProvider, q url.Values, cookie *http.Cookie) (url.Values, *http.Cookie) {
 				code := p.issueCode(q)
-				tampered := *cookie
+				tampered := *cookie // #nosec G124 -- test tampering with a response cookie copy; attributes are unchanged.
 				tampered.Value = cookie.Value + "00"
 				return url.Values{"code": {code}, "state": {q.Get("state")}}, &tampered
 			},
@@ -626,7 +625,7 @@ func TestOIDCKeyRotationRefetchesJWKS(t *testing.T) {
 	_, _, state, handler := newAuthAPITestServer(t, func(cfg *config.Config) {
 		withOIDCConfig(cfg, provider.srv.URL, provider.clientID)
 	})
-	login := func() string {
+	login := func() {
 		loc, cookie := startOIDCLogin(t, handler, "")
 		q := loc.Query()
 		code := provider.issueCode(q)
@@ -641,7 +640,6 @@ func TestOIDCKeyRotationRefetchesJWKS(t *testing.T) {
 		if _, ok := parseSessionTokenV2(state.sessionSecretValue(), session.Value, time.Now()); !ok {
 			t.Fatal("issued session token is invalid")
 		}
-		return session.Value
 	}
 	login()
 	firstFetch := provider.jwksFetchCount()
@@ -772,7 +770,7 @@ func TestOIDCDiscoveryFailuresRejectLogin(t *testing.T) {
 		var insecure *httptest.Server
 		insecure = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/.well-known/openid-configuration" {
-				writeJSONBody(w, map[string]any{
+				writeJSONBody(w, map[string]any{ // #nosec G101 -- synthetic discovery document for an insecure-endpoint test.
 					"issuer":                 insecure.URL,
 					"authorization_endpoint": "https://idp.example.com/authorize",
 					"token_endpoint":         "http://idp.example.com/token",

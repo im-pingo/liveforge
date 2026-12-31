@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"errors"
 	"strings"
 	"unicode/utf8"
 
@@ -188,7 +189,7 @@ func (m *Module) trigger(cfg *config.HighlightConfig, streamKey, trigger string,
 	job.id = record.ID
 	if queued, reason := m.enqueue(job); !queued {
 		m.releaseCooldown(streamKey, now)
-		if reason != errDisabled {
+		if !errors.Is(reason, errDisabled) {
 			m.dropped.Add(1)
 			m.setLastError(reason.Error())
 		}

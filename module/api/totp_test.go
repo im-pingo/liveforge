@@ -22,7 +22,7 @@ func TestHOTPMatchesRFC6238Vectors(t *testing.T) {
 		{20000000000, "65353130"},
 	}
 	for _, v := range vectors {
-		if got := hotpCode(secret, uint64(v.at/30), 8); got != v.code {
+		if got := hotpCode(secret, uint64(v.at/30), 8); got != v.code { // #nosec G115 -- RFC 6238 test vectors use non-negative times.
 			t.Errorf("hotpCode(at=%d)=%q want %q", v.at, got, v.code)
 		}
 	}
@@ -72,9 +72,9 @@ func TestGenerateTOTPSecretIsBase32AndValidatesCodes(t *testing.T) {
 		t.Fatalf("step = %d, want %d", step, totpStep(now))
 	}
 	for _, offset := range []time.Duration{-30 * time.Second, 30 * time.Second} {
-		skewed, err := totpCodeAt(secret, now.Add(offset))
-		if err != nil {
-			t.Fatalf("totpCodeAt: %v", err)
+		skewed, skewErr := totpCodeAt(secret, now.Add(offset))
+		if skewErr != nil {
+			t.Fatalf("totpCodeAt: %v", skewErr)
 		}
 		if _, ok := validateTOTPCode(secret, skewed, now, 0); !ok {
 			t.Errorf("validateTOTPCode rejected a code within one period (%s)", offset)

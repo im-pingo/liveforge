@@ -125,7 +125,7 @@ func (m *Module) restore() error {
 				segments = append(segments, cleaned)
 			}
 		}
-		insight := restoredInsight(streamKey, persisted.Insight, *cfg, doc.ModTime)
+		insight := restoredInsight(streamKey, persisted.Insight, doc.ModTime)
 		if len(segments) == 0 && insight == nil {
 			continue
 		}
@@ -169,7 +169,7 @@ func (m *Module) restore() error {
 
 // restoredInsight validates one persisted insight against the current bounds.
 // Invalid chapters are skipped; an insight with no usable content is dropped.
-func restoredInsight(streamKey string, insight *core.TranscriptInsight, cfg config.TranscriptConfig, fallback time.Time) *core.TranscriptInsight {
+func restoredInsight(streamKey string, insight *core.TranscriptInsight, fallback time.Time) *core.TranscriptInsight {
 	if insight == nil {
 		return nil
 	}

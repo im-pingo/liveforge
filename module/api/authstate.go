@@ -159,7 +159,7 @@ func openAuthState(cfg config.APIAuthConfig) (*authState, error) {
 		return nil, fmt.Errorf("api.auth.state_path: %w", err)
 	}
 	state.path = path
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create auth state directory: %w", err)
 	}
 	data, exists, err := readAuthStateFile(path)
@@ -252,7 +252,7 @@ func (a *authState) saveLocked() error {
 		APIKeys:       a.keys,
 		MFA:           a.mfa,
 	}
-	data, err := json.MarshalIndent(document, "", "  ")
+	data, err := json.MarshalIndent(document, "", "  ") // #nosec G117 -- the state file persists the session signing secret across restarts.
 	if err != nil {
 		return fmt.Errorf("encode auth state: %w", err)
 	}
@@ -304,7 +304,7 @@ func writeAuthStateFile(path string, data []byte) error {
 	}
 	defer root.Close()
 	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
+	if _, err = rand.Read(nonce[:]); err != nil {
 		return err
 	}
 	tmp := ".auth-state-" + hex.EncodeToString(nonce[:]) + ".tmp"
@@ -555,7 +555,7 @@ func (a *authState) mfaSummary() (enrolled bool, activatedAt time.Time, pending 
 	return a.mfa.Enabled, activatedAt, a.mfa.PendingSecret != "", len(a.mfa.RecoveryHashes)
 }
 
-func (a *authState) beginMFAEnrollment(issuer, account string, now time.Time) (string, string, error) {
+func (a *authState) beginMFAEnrollment(issuer, account string) (string, string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.path == "" {

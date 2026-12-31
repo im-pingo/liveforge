@@ -264,7 +264,11 @@ func (h *hub) close() []*client {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.closed = true
-	var all []*client
+	total := 0
+	for _, r := range h.rooms {
+		total += len(r.clients)
+	}
+	all := make([]*client, 0, total)
 	for _, r := range h.rooms {
 		all = append(all, clientsLocked(r)...)
 	}

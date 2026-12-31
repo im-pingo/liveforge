@@ -203,7 +203,7 @@ func TestCompileDestinationsDefaults(t *testing.T) {
 }
 
 func TestRedactEndpoint(t *testing.T) {
-	cases := map[string]string{
+	cases := map[string]string{ // #nosec G101 -- synthetic endpoint strings verify redaction.
 		"rtmps://a.rtmp.youtube.com/live2/SECRET":       "rtmps://a.rtmp.youtube.com/***",
 		"rtmp://user:pass@host:1935/live/key?token=abc": "rtmp://host:1935/***",
 		"srt://ingest.example.com:6000?streamid=SECRET": "srt://ingest.example.com:6000/***",

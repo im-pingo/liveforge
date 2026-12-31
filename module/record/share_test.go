@@ -13,7 +13,7 @@ import (
 	"github.com/im-pingo/liveforge/core"
 )
 
-func newShareTestModule(t *testing.T, share config.RecordShareConfig) (*Module, *core.Server, string) {
+func newShareTestModule(t *testing.T, share config.RecordShareConfig) (*Module, *core.Server) {
 	t.Helper()
 	root := t.TempDir()
 	cfg := &config.Config{Record: config.RecordConfig{
@@ -28,17 +28,17 @@ func newShareTestModule(t *testing.T, share config.RecordShareConfig) (*Module, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = m.Close() })
-	return m, server, root
+	return m, server
 }
 
-func createCompletedTestRecording(t *testing.T, m *Module, id string) RecordingInfo {
+func createCompletedTestRecording(t *testing.T, m *Module) RecordingInfo {
 	t.Helper()
 	runtime := m.runtime.Load()
-	object, err := runtime.storage.Create(context.Background(), id, RecordingInfo{StreamKey: "live/demo", Format: "mp4"})
+	object, err := runtime.storage.Create(context.Background(), "live/demo/a.mp4", RecordingInfo{StreamKey: "live/demo", Format: "mp4"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := object.Write([]byte("media-bytes")); err != nil {
+	if _, err = object.Write([]byte("media-bytes")); err != nil {
 		t.Fatal(err)
 	}
 	info, err := object.Complete(context.Background(), RecordingInfo{DurationSec: 5})
@@ -111,8 +111,8 @@ func TestShareStorePrunesRetiredEntriesAndIgnoresCorruptFile(t *testing.T) {
 }
 
 func TestModuleShareReplayLifecycle(t *testing.T) {
-	m, _, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "share-secret", DefaultTTL: time.Hour, MaxTTL: 24 * time.Hour})
-	recording := createCompletedTestRecording(t, m, "live/demo/a.mp4")
+	m, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "share-secret", DefaultTTL: time.Hour, MaxTTL: 24 * time.Hour})
+	recording := createCompletedTestRecording(t, m)
 
 	share, err := m.ShareReplay(context.Background(), recording.ID, 0, "operator-1")
 	if err != nil {
@@ -168,8 +168,8 @@ func TestModuleShareReplayLifecycle(t *testing.T) {
 }
 
 func TestModuleShareReplayExpiredAndSecretRotation(t *testing.T) {
-	m, server, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "first-secret", MaxTTL: 24 * time.Hour})
-	recording := createCompletedTestRecording(t, m, "live/demo/a.mp4")
+	m, server := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "first-secret", MaxTTL: 24 * time.Hour})
+	recording := createCompletedTestRecording(t, m)
 	now := time.Now().UTC()
 	expired := ShareLink{ID: "expired-link", RecordingID: recording.ID, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)}
 	if err := m.shares.add(expired); err != nil {
@@ -195,8 +195,8 @@ func TestModuleShareReplayExpiredAndSecretRotation(t *testing.T) {
 }
 
 func TestModuleShareReplayValidation(t *testing.T) {
-	disabled, _, _ := newShareTestModule(t, config.RecordShareConfig{})
-	recording := createCompletedTestRecording(t, disabled, "live/demo/a.mp4")
+	disabled, _ := newShareTestModule(t, config.RecordShareConfig{})
+	recording := createCompletedTestRecording(t, disabled)
 	if _, err := disabled.ShareReplay(context.Background(), recording.ID, 0, ""); !errors.Is(err, ErrShareDisabled) {
 		t.Fatalf("disabled share err = %v", err)
 	}
@@ -204,8 +204,8 @@ func TestModuleShareReplayValidation(t *testing.T) {
 		t.Fatalf("disabled resolve err = %v", err)
 	}
 
-	m, _, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "secret", DefaultTTL: time.Minute, MaxTTL: time.Hour})
-	completed := createCompletedTestRecording(t, m, "live/demo/a.mp4")
+	m, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "secret", DefaultTTL: time.Minute, MaxTTL: time.Hour})
+	completed := createCompletedTestRecording(t, m)
 	if _, err := m.ShareReplay(context.Background(), completed.ID, 10*time.Second, ""); !errors.Is(err, ErrInvalidShareTTL) {
 		t.Fatalf("short ttl err = %v", err)
 	}
@@ -220,13 +220,13 @@ func TestModuleShareReplayValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := active.Write([]byte("partial")); err != nil {
+	if _, err = active.Write([]byte("partial")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.ShareReplay(context.Background(), "live/demo/active.mp4.partial", 0, ""); !errors.Is(err, ErrRecordingNotReady) {
+	if _, err = m.ShareReplay(context.Background(), "live/demo/active.mp4.partial", 0, ""); !errors.Is(err, ErrRecordingNotReady) {
 		t.Fatalf("active recording err = %v", err)
 	}
-	if _, err := active.Fail(context.Background(), errors.New("boom")); err != nil {
+	if _, err = active.Fail(context.Background(), errors.New("boom")); err != nil {
 		t.Fatal(err)
 	}
 	failed, err := m.ListRecordings(context.Background())
@@ -243,13 +243,13 @@ func TestModuleShareReplayValidation(t *testing.T) {
 }
 
 func TestModuleDeleteRecordingRemovesShares(t *testing.T) {
-	m, _, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "secret"})
-	recording := createCompletedTestRecording(t, m, "live/demo/a.mp4")
+	m, _ := newShareTestModule(t, config.RecordShareConfig{Enabled: true, Secret: "secret"})
+	recording := createCompletedTestRecording(t, m)
 	share, err := m.ShareReplay(context.Background(), recording.ID, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.DeleteRecording(context.Background(), recording.ID); err != nil {
+	if err = m.DeleteRecording(context.Background(), recording.ID); err != nil {
 		t.Fatal(err)
 	}
 	shares, err := m.ListReplayShares(context.Background())
@@ -272,18 +272,18 @@ func TestRecordStorageSkipsInternalBookkeepingPaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := object.Write([]byte("media")); err != nil {
+	if _, err = object.Write([]byte("media")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := object.Complete(context.Background(), RecordingInfo{}); err != nil {
+	if _, err = object.Complete(context.Background(), RecordingInfo{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{shareRegistryName, shareRegistryName + ".tmp-123", filepath.Join(s3RecordStagingDir, "leftover.mp4")} {
 		full := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		if err = os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(full, []byte("bookkeeping"), 0o600); err != nil {
+		if err = os.WriteFile(full, []byte("bookkeeping"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

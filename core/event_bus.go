@@ -213,7 +213,7 @@ func (b *EventBus) completeAsync() {
 func (b *EventBus) runTrackedAsyncHook(hook HookRegistration, ctx *EventContext) {
 	defer b.completeAsync()
 	if !tracing.Enabled() {
-		runAsyncHook(hook, ctx)
+		_ = runAsyncHook(hook, ctx)
 		return
 	}
 	_, span := tracing.Start(context.Background(), tracing.SpanKindInternal, "event.hook", eventTraceAttrs(hook.Event, ctx)...)

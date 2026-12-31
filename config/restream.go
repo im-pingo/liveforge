@@ -318,7 +318,7 @@ func NormalizeLanguageTag(raw string) (string, bool) {
 			return "", false
 		}
 		for _, r := range part {
-			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')) {
+			if !isASCIIAlphanumeric(r) {
 				return "", false
 			}
 		}
@@ -327,7 +327,7 @@ func NormalizeLanguageTag(raw string) (string, bool) {
 				return "", false
 			}
 			for _, r := range part {
-				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+				if !isASCIIAlpha(r) {
 					return "", false
 				}
 			}
@@ -336,7 +336,7 @@ func NormalizeLanguageTag(raw string) (string, bool) {
 		}
 		allAlpha := true
 		for _, r := range part {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
+			if !isASCIIAlpha(r) {
 				allAlpha = false
 				break
 			}
@@ -351,4 +351,12 @@ func NormalizeLanguageTag(raw string) (string, bool) {
 		}
 	}
 	return strings.Join(out, "-"), true
+}
+
+func isASCIIAlpha(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+func isASCIIAlphanumeric(r rune) bool {
+	return isASCIIAlpha(r) || r >= '0' && r <= '9'
 }

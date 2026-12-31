@@ -139,15 +139,7 @@ func (m AIGCMetadata) GB45438Metadata() AIGCGB45438Metadata {
 }
 
 func (g AIGCGB45438Metadata) override() AIGCGB45438Override {
-	return AIGCGB45438Override{
-		Label:             g.Label,
-		ContentProducer:   g.ContentProducer,
-		ProduceID:         g.ProduceID,
-		ReservedCode1:     g.ReservedCode1,
-		ContentPropagator: g.ContentPropagator,
-		PropagateID:       g.PropagateID,
-		ReservedCode2:     g.ReservedCode2,
-	}
+	return AIGCGB45438Override(g)
 }
 
 // metadata converts parsed GB 45438 metadata into declaration metadata so the

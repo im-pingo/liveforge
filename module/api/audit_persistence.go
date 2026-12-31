@@ -61,7 +61,7 @@ func OpenAuditStore(cfg config.AuditConfig) (*AuditStore, error) {
 		if cleanup {
 			_ = p.close()
 			if store.siem != nil {
-				_ = store.siem.close()
+				store.siem.close()
 			}
 		}
 	}()

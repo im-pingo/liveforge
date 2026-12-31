@@ -134,20 +134,20 @@ func newStorageForConfig(cfg config.RecordConfig, s3 config.S3Config) (Storage, 
 		return nil, "", err
 	}
 	if strings.EqualFold(strings.TrimSpace(cfg.Storage), "s3") {
-		objects, err := objectstore.NewS3Store(s3)
-		if err != nil {
-			return nil, "", fmt.Errorf("record.storage: %w", err)
+		objects, s3Err := objectstore.NewS3Store(s3)
+		if s3Err != nil {
+			return nil, "", fmt.Errorf("record.storage: %w", s3Err)
 		}
-		staging, err := NewLocalStorage(filepath.Join(root, s3RecordStagingDir))
-		if err != nil {
+		staging, s3Err := NewLocalStorage(filepath.Join(root, s3RecordStagingDir))
+		if s3Err != nil {
 			_ = objects.Close()
-			return nil, "", err
+			return nil, "", s3Err
 		}
-		storage, err := NewS3Storage(staging, objects)
-		if err != nil {
+		storage, s3Err := NewS3Storage(staging, objects)
+		if s3Err != nil {
 			_ = staging.Close()
 			_ = objects.Close()
-			return nil, "", err
+			return nil, "", s3Err
 		}
 		storage.recoverStaging(context.Background())
 		return storage, template, nil

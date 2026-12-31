@@ -34,7 +34,7 @@ func TestSecurityStatusReportsEnterpriseAuthState(t *testing.T) {
 	}
 	mustCreateAPIKey(t, handler, "root-token", map[string]any{"name": "ci", "role": "operator"})
 	now := time.Now()
-	secret, _, err := state.beginMFAEnrollment("LiveForge", "admin", now)
+	secret, _, err := state.beginMFAEnrollment("LiveForge", "admin")
 	if err != nil {
 		t.Fatalf("beginMFAEnrollment: %v", err)
 	}

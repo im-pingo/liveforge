@@ -164,7 +164,7 @@ func parseOIDCState(secret []byte, value string, now time.Time) (oidcPendingStat
 }
 
 func oidcStateCookie(value string, secure bool, maxAge int) *http.Cookie {
-	return &http.Cookie{
+	return &http.Cookie{ // #nosec G124 -- Secure follows the console's TLS policy, including explicitly configured HTTP listeners.
 		Name:     oidcStateCookieName,
 		Value:    value,
 		Path:     oidcStateCookiePath,
@@ -462,11 +462,19 @@ func oidcPublicKey(key oidcJWK) (any, bool) {
 		if err != nil || len(yBytes) == 0 {
 			return nil, false
 		}
-		x, y := new(big.Int).SetBytes(xBytes), new(big.Int).SetBytes(yBytes)
-		if !curve.IsOnCurve(x, y) {
+		size := (curve.Params().BitSize + 7) / 8
+		if len(xBytes) > size || len(yBytes) > size {
 			return nil, false
 		}
-		return &ecdsa.PublicKey{Curve: curve, X: x, Y: y}, true
+		point := make([]byte, 1+2*size)
+		point[0] = 4
+		copy(point[1+size-len(xBytes):1+size], xBytes)
+		copy(point[1+2*size-len(yBytes):], yBytes)
+		pub, err := ecdsa.ParseUncompressedPublicKey(curve, point)
+		if err != nil {
+			return nil, false
+		}
+		return pub, true
 	case "OKP":
 		if key.Crv != "Ed25519" {
 			return nil, false
@@ -553,7 +561,7 @@ func (c *oidcClient) verifyIDToken(ctx context.Context, disc *oidcDiscovery, raw
 		Alg string `json:"alg"`
 		Kid string `json:"kid"`
 	}
-	if err := json.Unmarshal(headerBytes, &header); err != nil {
+	if err = json.Unmarshal(headerBytes, &header); err != nil {
 		return nil, errors.New("id token header is not json")
 	}
 	hash, ok := oidcJWTAlg(header.Alg)
@@ -705,8 +713,11 @@ func oidcClaimValues(v any) []string {
 // oidcPrincipalName resolves the console principal from the username claim,
 // falling back to email and then subject.
 func oidcPrincipalName(cfg config.OIDCConfig, claims map[string]any) (string, bool) {
-	candidates := []string{oidcClaimString(oidcClaimPath(claims, cfg.UsernameClaim))}
-	candidates = append(candidates, oidcClaimString(claims["email"]), oidcClaimString(claims["sub"]))
+	candidates := []string{
+		oidcClaimString(oidcClaimPath(claims, cfg.UsernameClaim)),
+		oidcClaimString(claims["email"]),
+		oidcClaimString(claims["sub"]),
+	}
 	for _, candidate := range candidates {
 		if candidate != "" && validSessionName(candidate) {
 			return candidate, true
@@ -905,7 +916,7 @@ func (h *Handlers) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 		ttl = oidcDefaultSessionTTL
 	}
 	session := generateSessionTokenV2(h.auth.sessionSecretValue(), name, role, ttl, true, now)
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- Secure follows the console's TLS policy, including explicitly configured HTTP listeners.
 		Name:     "lf_session",
 		Value:    session,
 		Path:     "/",

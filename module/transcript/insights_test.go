@@ -370,10 +370,10 @@ func TestTranscriptPersistInsightAcrossRestart(t *testing.T) {
 		t.Fatalf("ingest status = %d body=%s", w.Code, w.Body.String())
 	}
 	insightBody := `{"language":"en","summary":"Summary A","chapters":[{"start_ms":0,"end_ms":60000,"title":"Intro","summary":"Welcome"},{"id":"c2","start_ms":60000,"end_ms":120000,"title":"Demo"}]}`
-	if w := performRequest(t, m.handlePutInsight, http.MethodPut, "/api/v1/transcripts/insights/live/a", insightBody, "live/a"); w.Code != http.StatusOK {
+	if w = performRequest(t, m.handlePutInsight, http.MethodPut, "/api/v1/transcripts/insights/live/a", insightBody, "live/a"); w.Code != http.StatusOK {
 		t.Fatalf("put insight a status = %d body=%s", w.Code, w.Body.String())
 	}
-	if w := performRequest(t, m.handlePutInsight, http.MethodPut, "/api/v1/transcripts/insights/live/b", `{"summary":"Insight only"}`, "live/b"); w.Code != http.StatusOK {
+	if w = performRequest(t, m.handlePutInsight, http.MethodPut, "/api/v1/transcripts/insights/live/b", `{"summary":"Insight only"}`, "live/b"); w.Code != http.StatusOK {
 		t.Fatalf("put insight b status = %d body=%s", w.Code, w.Body.String())
 	}
 	before, ok := m.store.insight("live/a", cfg.Transcript.Retention)

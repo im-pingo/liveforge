@@ -88,14 +88,14 @@ func initPersistErr(t *testing.T, cfg config.QuotaConfig) error {
 	return nil
 }
 
-func tenantStatus(t *testing.T, m *Module, name string) core.QuotaTenantStatus {
+func tenantStatus(t *testing.T, m *Module) core.QuotaTenantStatus {
 	t.Helper()
 	for _, status := range m.status().Tenants {
-		if status.Name == name {
+		if status.Name == "a" {
 			return status
 		}
 	}
-	t.Fatalf("tenant %q missing from status", name)
+	t.Fatalf("tenant %q missing from status", "a")
 	return core.QuotaTenantStatus{}
 }
 
@@ -144,38 +144,38 @@ func TestQuotaPersistSavesAndRestoresState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
-	if _, err := subscribe(t, server, stream, "flv"); !errors.Is(err, core.ErrQuotaExceeded) {
+	if _, err = subscribe(t, server, stream, "flv"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("second subscribe error = %v, want ErrQuotaExceeded", err)
 	}
 	release()
-	if err := m.AcquireAnalyzeSession("a/live", "s1"); err != nil {
+	if err = m.AcquireAnalyzeSession("a/live", "s1"); err != nil {
 		t.Fatalf("analyze s1: %v", err)
 	}
-	if err := m.AcquireAnalyzeSession("a/live", "s2"); !errors.Is(err, core.ErrQuotaExceeded) {
+	if err = m.AcquireAnalyzeSession("a/live", "s2"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("analyze s2 error = %v, want ErrQuotaExceeded", err)
 	}
 	m.ReleaseAnalyzeSession("s1")
-	if err := m.AcquireVoiceCall("a/live", "c1"); err != nil {
+	if err = m.AcquireVoiceCall("a/live", "c1"); err != nil {
 		t.Fatalf("voice c1: %v", err)
 	}
-	if err := m.AcquireVoiceCall("a/live", "c2"); !errors.Is(err, core.ErrQuotaExceeded) {
+	if err = m.AcquireVoiceCall("a/live", "c2"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("voice c2 error = %v, want ErrQuotaExceeded", err)
 	}
 	m.ReleaseVoiceCall("c1")
 	m.RecordCaptureBytes("a/live", 1234)
 	m.RecordAnalyzeBytes("a/live", 500)
 	m.RecordVoiceSeconds("a/live", 7)
-	if err := m.AllowCapture("a/live"); !errors.Is(err, core.ErrQuotaExceeded) {
+	if err = m.AllowCapture("a/live"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("AllowCapture error = %v, want ErrQuotaExceeded", err)
 	}
-	if err := m.AllowRestream("a/live", 2); !errors.Is(err, core.ErrQuotaExceeded) {
+	if err = m.AllowRestream("a/live", 2); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("AllowRestream error = %v, want ErrQuotaExceeded", err)
 	}
 
-	if err := m.Close(); err != nil {
+	if err = m.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if err := m.Close(); err != nil {
+	if err = m.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)
 	}
 	info, err := os.Stat(path)
@@ -205,7 +205,7 @@ func TestQuotaPersistSavesAndRestoresState(t *testing.T) {
 	if st == nil || !st.Enabled || !st.Healthy || st.LastSavedAt == nil || st.LastError != "" {
 		t.Fatalf("persist status after restore = %+v", st)
 	}
-	got := tenantStatus(t, restored, "a")
+	got := tenantStatus(t, restored)
 	wantCounters := core.QuotaCounters{
 		AdmittedPublishers:  1,
 		AdmittedSubscribers: 1,
@@ -243,7 +243,7 @@ func TestQuotaPersistSavesAndRestoresState(t *testing.T) {
 	if _, _, err := publish(t, server2, "a/second", "p2"); !errors.Is(err, core.ErrQuotaExceeded) {
 		t.Fatalf("second publish after restore error = %v, want ErrQuotaExceeded", err)
 	}
-	if got := tenantStatus(t, restored, "a"); got.Counters.AdmittedPublishers != 2 || got.Counters.RejectedPublishers != 2 {
+	if got := tenantStatus(t, restored); got.Counters.AdmittedPublishers != 2 || got.Counters.RejectedPublishers != 2 {
 		t.Fatalf("counters after restore = %+v", got.Counters)
 	}
 }
@@ -451,7 +451,7 @@ func TestQuotaPersistExpiredBucketsAreDropped(t *testing.T) {
 
 	later := start.Add(2*time.Hour + time.Minute)
 	restored, _ := newPersistModule(t, cfg, func() time.Time { return later })
-	got := tenantStatus(t, restored, "a")
+	got := tenantStatus(t, restored)
 	if got.Usage.CaptureBytes != 0 || got.Usage.AnalyzeBytes != 0 || got.Usage.VoiceSeconds != 0 {
 		t.Fatalf("expired window usage restored: %+v", got.Usage)
 	}
@@ -476,7 +476,7 @@ func TestQuotaPersistWindowChangeKeepsCounters(t *testing.T) {
 	narrow := cfg
 	narrow.Window = 15 * time.Minute
 	restored, _ := newPersistModule(t, narrow, nil)
-	got := tenantStatus(t, restored, "a")
+	got := tenantStatus(t, restored)
 	if got.Counters.AdmittedPublishers != 1 {
 		t.Fatalf("counters after window change = %+v", got.Counters)
 	}

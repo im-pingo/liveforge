@@ -179,12 +179,22 @@ func collectDoctorChecks(configPath string, skipPorts bool, deps doctorDeps) []d
 			Hint:   "fix the configuration error or generate a starter file with \"liveforge init\"",
 		}}
 	}
-	checks := []doctorCheck{{Name: "config", Status: statusOK, Detail: "loaded " + configPath}}
-	checks = append(checks, securityChecks(cfg)...)
-	checks = append(checks, portChecks(cfg, skipPorts, deps)...)
-	checks = append(checks, ffmpegChecks(cfg, deps)...)
-	checks = append(checks, storageChecks(cfg, deps)...)
-	checks = append(checks, directoryChecks(cfg, deps)...)
+	groups := [][]doctorCheck{
+		securityChecks(cfg),
+		portChecks(cfg, skipPorts, deps),
+		ffmpegChecks(cfg, deps),
+		storageChecks(cfg, deps),
+		directoryChecks(cfg, deps),
+	}
+	total := 1
+	for _, group := range groups {
+		total += len(group)
+	}
+	checks := make([]doctorCheck, 0, total)
+	checks = append(checks, doctorCheck{Name: "config", Status: statusOK, Detail: "loaded " + configPath})
+	for _, group := range groups {
+		checks = append(checks, group...)
+	}
 	return checks
 }
 
@@ -510,7 +520,7 @@ func storageChecks(cfg *config.Config, deps doctorDeps) []doctorCheck {
 func TemplateDirPrefix(path string) string {
 	if idx := strings.Index(path, "{"); idx >= 0 {
 		prefix := path[:idx]
-		prefix = strings.TrimRight(prefix, string(filepath.Separator)+"/")
+		prefix = strings.TrimRightFunc(prefix, func(r rune) bool { return r == '/' || r == filepath.Separator })
 		if prefix == "" {
 			prefix = "."
 		}

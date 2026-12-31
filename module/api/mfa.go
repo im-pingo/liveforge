@@ -88,7 +88,7 @@ func (h *Handlers) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	if account == "" {
 		account = p.Name
 	}
-	secret, uri, err := h.auth.beginMFAEnrollment(h.mfaIssuer(), account, time.Now())
+	secret, uri, err := h.auth.beginMFAEnrollment(h.mfaIssuer(), account)
 	if err != nil {
 		switch {
 		case errors.Is(err, errMFAEnrolled):
