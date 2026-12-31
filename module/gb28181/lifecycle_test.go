@@ -29,7 +29,7 @@ type failingACKDialog struct {
 func TestGB28181StalePublisherCallbackCannotWriteReplacementGeneration(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{GOPCache: true, GOPCacheNum: 1, RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42190, 42191)
+	ports, err := portalloc.New(21290, 21291)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func (failingInviteService) Domain() string    { return "3402000000" }
 func TestInboundReceiverFailureRollsBackAllResources(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42110, 42111)
+	ports, err := portalloc.New(21210, 21211)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestOutboundACKFailureTerminatesDialogAndRollsBack(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			bus := core.NewEventBus()
 			hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-			ports, err := portalloc.New(42140, 42141)
+			ports, err := portalloc.New(21240, 21241)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -479,13 +479,13 @@ func TestOutboundACKFailureTerminatesDialogAndRollsBack(t *testing.T) {
 					t.Fatalf("ACK failure left publisher on %s", key)
 				}
 			}
-			reused, err := NewRTPReceiver(42140, NewPublisher("reuse", nil))
+			reused, err := NewRTPReceiver(21240, NewPublisher("reuse", nil))
 			if err != nil {
 				t.Fatalf("ACK failure left receiver socket open: %v", err)
 			}
 			reused.Close()
 			rtpPort, rtcpPort, err := ports.AllocatePair()
-			if err != nil || rtpPort != 42140 || rtcpPort != 42141 {
+			if err != nil || rtpPort != 21240 || rtcpPort != 21241 {
 				t.Fatalf("ACK failure did not release allocator pair: %d/%d, %v", rtpPort, rtcpPort, err)
 			}
 			ports.Free(rtpPort, rtcpPort)
@@ -500,7 +500,7 @@ func TestOutboundACKFailureTerminatesDialogAndRollsBack(t *testing.T) {
 func TestPlaybackSuccessfulDialogIsOwnedUntilSessionStops(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42200, 42201)
+	ports, err := portalloc.New(21300, 21301)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,7 +570,7 @@ func TestOutboundPublisherConflictTerminatesAcceptedDialogAndRollsBack(t *testin
 		t.Run(test.name, func(t *testing.T) {
 			bus := core.NewEventBus()
 			hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-			ports, err := portalloc.New(42180, 42181)
+			ports, err := portalloc.New(21280, 21281)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -617,13 +617,13 @@ func TestOutboundPublisherConflictTerminatesAcceptedDialogAndRollsBack(t *testin
 			if existingClosed {
 				t.Fatal("rollback closed the existing publisher")
 			}
-			reused, err := NewRTPReceiver(42180, NewPublisher("reuse", nil))
+			reused, err := NewRTPReceiver(21280, NewPublisher("reuse", nil))
 			if err != nil {
 				t.Fatalf("publisher conflict left receiver socket open: %v", err)
 			}
 			reused.Close()
 			rtpPort, rtcpPort, err := ports.AllocatePair()
-			if err != nil || rtpPort != 42180 || rtcpPort != 42181 {
+			if err != nil || rtpPort != 21280 || rtcpPort != 21281 {
 				t.Fatalf("publisher conflict did not release allocator pair: %d/%d, %v", rtpPort, rtcpPort, err)
 			}
 			ports.Free(rtpPort, rtcpPort)
@@ -660,7 +660,7 @@ func TestOutboundSendFailureClosesOwnedReceiverAndRollsBack(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			bus := core.NewEventBus()
 			hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-			ports, err := portalloc.New(42120, 42121)
+			ports, err := portalloc.New(21220, 21221)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -796,7 +796,7 @@ func TestMediaSessionPublishLifecycleRejectsAdmissionError(t *testing.T) {
 func TestInboundPublishStopWaitsForBlockedStart(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42160, 42161)
+	ports, err := portalloc.New(21260, 21261)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -854,7 +854,7 @@ func TestOutboundPublishStopWaitsForBlockedStart(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			bus := core.NewEventBus()
 			hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-			ports, err := portalloc.New(42170, 42171)
+			ports, err := portalloc.New(21270, 21271)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -928,7 +928,7 @@ func assertGBStopBlocked(t *testing.T, stops <-chan *core.EventContext, name str
 func TestHandlerCloseSessionEmitsOneGenerationTaggedStop(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42100, 42101)
+	ports, err := portalloc.New(21200, 21201)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1035,7 +1035,7 @@ func TestHandlerCleanupRemovesOnlyMatchingSession(t *testing.T) {
 func TestConcurrentSessionCleanupAndSnapshotReads(t *testing.T) {
 	bus := core.NewEventBus()
 	hub := core.NewStreamHub(config.StreamConfig{RingBufferSize: 16}, config.LimitsConfig{}, bus)
-	ports, err := portalloc.New(42150, 42151)
+	ports, err := portalloc.New(21250, 21251)
 	if err != nil {
 		t.Fatal(err)
 	}

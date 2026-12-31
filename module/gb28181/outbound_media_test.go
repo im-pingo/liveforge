@@ -38,7 +38,7 @@ func TestGBOutboundNegotiationCancelsWithPublisherGeneration(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("SetPublisher: %v", err)
 	}
-	ports, err := portalloc.New(42290, 42291)
+	ports, err := portalloc.New(21390, 21391)
 	if err != nil {
 		t.Fatalf("New port allocator: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestGBOutboundWaitsForPublisherReadinessBeforeSendingInvite(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("SetPublisher: %v", err)
 	}
-	ports, err := portalloc.New(42320, 42321)
+	ports, err := portalloc.New(21420, 21421)
 	if err != nil {
 		t.Fatalf("New port allocator: %v", err)
 	}
@@ -176,7 +176,7 @@ func TestGBOutboundGenerationRetirementAfterAccepted2xxSendsBYE(t *testing.T) {
 	}}); err != nil {
 		t.Fatalf("SetPublisher: %v", err)
 	}
-	ports, err := portalloc.New(42300, 42301)
+	ports, err := portalloc.New(21400, 21401)
 	if err != nil {
 		t.Fatalf("New port allocator: %v", err)
 	}

@@ -422,3 +422,7 @@ Do not claim Docker images, release assets, optional audio transcoding, or Simul
 Ring-buffer overwrite tests assert exact lost-position counts only when the reader cannot consume concurrently: before it starts, or while it is paused inside the overwrite observer. A running reader may consume a frame between writes, so those tests assert ordering and the recovery restart instead.
 
 Analysis sampling tests wait for the session media-bytes counter after receiving a job: `emitWindow` increments the counter after the job is accepted by the buffered queue, so receiving the job does not imply the counter has already been updated.
+
+fMP4 transcoded-audio muxers emit history audio that arrives more than one fragment duration behind the pending live video batch as separate audio-only backfill fragments instead of stalling the live fragment; `TestFMP4MuxerFlushesHistoryAudioRegardlessOfArrivalOrder` replays audio-first, video-first, and videos-first delivery orders and asserts history audio reaches the output before the inputs close.
+
+Test RTP port bands stay below 32768, the Linux ephemeral port floor: gb28181 lab tests randomize in 22000-29999 with fixed ports in 21000-21999, tools/testkit/testutil randomizes in 12000-19999, and RTSP fixed test ports use 10100-10103 and 10200-10219. Ports at or above the ephemeral range can be stolen by kernel-assigned sockets from the lab's own fake devices or from parallel package test binaries.

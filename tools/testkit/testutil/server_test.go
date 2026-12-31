@@ -189,6 +189,18 @@ func TestAllocUDPPortRangeRandomizesStart(t *testing.T) {
 	}
 }
 
+func TestAllocUDPPortRangeStaysBelowEphemeralRange(t *testing.T) {
+	// Linux assigns ephemeral ports from 32768-60999 and macOS and Windows
+	// from 49152-65535. A test band at or above 32768 can have its ports
+	// stolen by kernel-assigned sockets from parallel package test binaries.
+	for i := 0; i < 32; i++ {
+		portRange := allocUDPPortRange(1)
+		if portRange[1] >= 32768 {
+			t.Fatalf("allocUDPPortRange(1) = %v, want ports below the ephemeral range floor 32768", portRange)
+		}
+	}
+}
+
 func TestProbeUDPPortRangeSkipsOccupiedPairs(t *testing.T) {
 	base := freeTestUDPBlock(t, 6)
 	occupyTestUDPPorts(t, base, base+1)

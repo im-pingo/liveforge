@@ -1352,10 +1352,15 @@ func freeGBLabRTPPortRange(t *testing.T, pairCount int, excludedRanges ...[]int)
 	}
 
 	const (
-		// The 40000-59999 band belongs to tools/testkit/testutil; disjoint
-		// bands keep parallel package test binaries off each other's ports.
-		minPort = 35000
-		maxPort = 39999
+		// Stay below 32768: Linux assigns ephemeral ports from 32768-60999
+		// (macOS and Windows from 49152), so a band inside that range can
+		// have ports stolen by kernel-assigned sockets from the lab's own
+		// fake devices or from parallel package test binaries. The band sits
+		// above the 20000-20100 cluster RTP relay default and below the
+		// 30000-40000 RTSP default range; 12000-19999 belongs to
+		// tools/testkit/testutil and 21000-21999 to fixed gb28181 test ports.
+		minPort = 22000
+		maxPort = 29999
 	)
 	portCount := pairCount * 2
 	if portCount > maxPort-minPort+1 {
