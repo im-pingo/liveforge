@@ -384,47 +384,106 @@ func allocUDPAddr() string {
 	return addr
 }
 
-// allocUDPPortPair allocates a free even-numbered UDP port suitable as the
-// base of an RTP port range. The result is clamped so that base+100 stays
-// within the valid port space.
+// allocUDPPortRange returns a free even-aligned range of pairCount RTP/RTCP
+// pairs for a test server. The starting port is randomized so test binaries of
+// different packages, which go test runs in parallel, do not probe and bind
+// the same ports.
 func allocUDPPortRange(pairCount int, excluded ...[]int) []int {
 	const (
-		minimumPort = 35000
+		// The 35000-39999 band belongs to the gb28181 lab tests; disjoint
+		// bands keep parallel package test binaries off each other's ports.
+		minimumPort = 40000
 		maximumPort = 59999
 	)
 	portCount := pairCount * 2
-	loopback := net.ParseIP("127.0.0.1")
-	for start := minimumPort; start+portCount-1 <= maximumPort; start += 2 {
+	if pairCount <= 0 || portCount > maximumPort-minimumPort+1 {
+		panic("allocUDPPortRange: invalid pair count")
+	}
+	startCount := (maximumPort-minimumPort-portCount+1)/2 + 1
+	startPort := minimumPort + 2*allocUDPPortRangeOffset(startCount)
+	ports, ok := probeUDPPortRange(minimumPort, maximumPort, pairCount, startPort, excluded...)
+	if !ok {
+		panic("allocUDPPortRange: no contiguous UDP range available")
+	}
+	return ports
+}
+
+// allocUDPPortRangeOffset returns an offset in [0, count) derived from the
+// kernel's ephemeral UDP port assignment.
+func allocUDPPortRangeOffset(count int) int {
+	if count <= 1 {
+		return 0
+	}
+	probe, err := net.ListenUDP("udp", &net.UDPAddr{})
+	if err != nil {
+		return 0
+	}
+	port := probe.LocalAddr().(*net.UDPAddr).Port
+	_ = probe.Close()
+	return port % count
+}
+
+// probeUDPPortRange scans even-aligned starts from startPort through maxPort
+// and wraps around to minPort. It returns the first block of pairCount
+// RTP/RTCP pairs that overlaps no excluded range and whose ports can all be
+// bound on the wildcard address at once, matching how the modules bind their
+// RTP ports. The probe reservations are released before it returns.
+func probeUDPPortRange(minPort, maxPort, pairCount, startPort int, excluded ...[]int) ([]int, bool) {
+	portCount := pairCount * 2
+	if pairCount <= 0 || minPort < 1 || maxPort > 65535 || portCount > maxPort-minPort+1 {
+		return nil, false
+	}
+	firstStart := minPort
+	if firstStart%2 != 0 {
+		firstStart++
+	}
+	startCount := (maxPort-portCount+1-firstStart)/2 + 1
+	if startCount <= 0 {
+		return nil, false
+	}
+	index := 0
+	if startPort > firstStart {
+		index = (startPort - firstStart + 1) / 2
+	}
+	index %= startCount
+	for attempt := 0; attempt < startCount; attempt++ {
+		start := firstStart + 2*((index+attempt)%startCount)
 		end := start + portCount - 1
-		overlaps := false
-		for _, other := range excluded {
-			if len(other) == 2 && start <= other[1] && other[0] <= end {
-				overlaps = true
-				break
-			}
-		}
-		if overlaps {
+		if overlapsExcludedUDPRange(start, end, excluded) {
 			continue
 		}
-
-		reservations := make([]*net.UDPConn, 0, portCount)
-		available := true
-		for port := start; port <= end; port++ {
-			conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: port})
-			if err != nil {
-				available = false
-				break
-			}
-			reservations = append(reservations, conn)
-		}
-		for _, conn := range reservations {
-			_ = conn.Close()
-		}
-		if available {
-			return []int{start, end}
+		if udpRangeBindable(start, end) {
+			return []int{start, end}, true
 		}
 	}
-	panic("allocUDPPortRange: no contiguous loopback UDP range available")
+	return nil, false
+}
+
+func overlapsExcludedUDPRange(start, end int, excluded [][]int) bool {
+	for _, other := range excluded {
+		if len(other) == 2 && start <= other[1] && other[0] <= end {
+			return true
+		}
+	}
+	return false
+}
+
+// udpRangeBindable reports whether every port in [start, end] can be bound on
+// the wildcard UDP address at once. The reservations are released before it
+// returns.
+func udpRangeBindable(start, end int) bool {
+	reservations := make([]*net.UDPConn, 0, end-start+1)
+	for port := start; port <= end; port++ {
+		conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+		if err != nil {
+			break
+		}
+		reservations = append(reservations, conn)
+	}
+	for _, conn := range reservations {
+		_ = conn.Close()
+	}
+	return len(reservations) == end-start+1
 }
 
 func addressPortRange(address string) []int {

@@ -1352,12 +1352,65 @@ func freeGBLabRTPPortRange(t *testing.T, pairCount int, excludedRanges ...[]int)
 	}
 
 	const (
+		// The 40000-59999 band belongs to tools/testkit/testutil; disjoint
+		// bands keep parallel package test binaries off each other's ports.
 		minPort = 35000
 		maxPort = 39999
 	)
 	portCount := pairCount * 2
-	loopback := net.ParseIP("127.0.0.1")
-	for start := minPort; start+portCount-1 <= maxPort; start += 2 {
+	if portCount > maxPort-minPort+1 {
+		t.Fatalf("RTP pair count %d does not fit in %d-%d", pairCount, minPort, maxPort)
+	}
+	startCount := (maxPort-minPort-portCount+1)/2 + 1
+	startPort := minPort + 2*randomGBLabRTPRangeOffset(startCount)
+	if ports, ok := probeGBLabRTPPortRange(minPort, maxPort, pairCount, startPort, excludedRanges...); ok {
+		return ports
+	}
+	t.Fatalf("could not find %d contiguous RTP/RTCP pairs in %d-%d", pairCount, minPort, maxPort)
+	return nil
+}
+
+// randomGBLabRTPRangeOffset returns an offset in [0, count) derived from the
+// kernel's ephemeral UDP port assignment. A fixed start makes concurrent
+// package test binaries probe and bind the same ports.
+func randomGBLabRTPRangeOffset(count int) int {
+	if count <= 1 {
+		return 0
+	}
+	probe, err := net.ListenUDP("udp", &net.UDPAddr{})
+	if err != nil {
+		return 0
+	}
+	port := probe.LocalAddr().(*net.UDPAddr).Port
+	_ = probe.Close()
+	return port % count
+}
+
+// probeGBLabRTPPortRange scans even-aligned starts from startPort through
+// maxPort and wraps around to minPort. It returns the first block of pairCount
+// RTP/RTCP pairs that overlaps no excluded range and whose ports can all be
+// bound on the wildcard address at once, matching how the modules bind their
+// RTP ports. The probe reservations are released before it returns.
+func probeGBLabRTPPortRange(minPort, maxPort, pairCount, startPort int, excludedRanges ...[]int) ([]int, bool) {
+	portCount := pairCount * 2
+	if pairCount <= 0 || minPort < 1 || maxPort > 65535 || portCount > maxPort-minPort+1 {
+		return nil, false
+	}
+	firstStart := minPort
+	if firstStart%2 != 0 {
+		firstStart++
+	}
+	startCount := (maxPort-portCount+1-firstStart)/2 + 1
+	if startCount <= 0 {
+		return nil, false
+	}
+	index := 0
+	if startPort > firstStart {
+		index = (startPort - firstStart + 1) / 2
+	}
+	index %= startCount
+	for attempt := 0; attempt < startCount; attempt++ {
+		start := firstStart + 2*((index+attempt)%startCount)
 		end := start + portCount - 1
 		excluded := false
 		for _, other := range excludedRanges {
@@ -1369,26 +1422,29 @@ func freeGBLabRTPPortRange(t *testing.T, pairCount int, excludedRanges ...[]int)
 		if excluded {
 			continue
 		}
-
-		reservations := make([]*net.UDPConn, 0, portCount)
-		available := true
-		for port := start; port <= end; port++ {
-			conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: port})
-			if err != nil {
-				available = false
-				break
-			}
-			reservations = append(reservations, conn)
-		}
-		for _, conn := range reservations {
-			_ = conn.Close()
-		}
-		if available {
-			return []int{start, end}
+		if gbLabUDPRangeBindable(start, end) {
+			return []int{start, end}, true
 		}
 	}
-	t.Fatalf("could not find %d contiguous RTP/RTCP pairs in %d-%d", pairCount, minPort, maxPort)
-	return nil
+	return nil, false
+}
+
+// gbLabUDPRangeBindable reports whether every port in [start, end] can be
+// bound on the wildcard UDP address at once. The reservations are released
+// before it returns.
+func gbLabUDPRangeBindable(start, end int) bool {
+	reservations := make([]*net.UDPConn, 0, end-start+1)
+	for port := start; port <= end; port++ {
+		conn, err := net.ListenUDP("udp", &net.UDPAddr{Port: port})
+		if err != nil {
+			break
+		}
+		reservations = append(reservations, conn)
+	}
+	for _, conn := range reservations {
+		_ = conn.Close()
+	}
+	return len(reservations) == end-start+1
 }
 
 func deterministicGBLabTestFrame(timestamp int64) *avframe.AVFrame {
